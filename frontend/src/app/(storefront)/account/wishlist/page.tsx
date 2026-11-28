@@ -14,10 +14,10 @@ export default function WishlistPage() {
   const { items, fetchWishlist, isLoading } = useWishlistStore();
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated) {
+    if (!authLoading && isAuthenticated && items.length === 0) {
       fetchWishlist();
     }
-  }, [isAuthenticated, authLoading, fetchWishlist]);
+  }, [isAuthenticated, authLoading, fetchWishlist, items.length]);
 
   if (authLoading) {
     return (
@@ -26,27 +26,35 @@ export default function WishlistPage() {
         tabIndex={-1}
         className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-4 sm:pt-6 md:pt-6 pb-12 sm:pb-16 lg:pb-10 outline-none"
       >
-        <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse">
-          <AccountNav currentTab="wishlist" />
+        <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[720px]">
+          <AccountNav currentTab="wishlist" activeCount={items.length > 0 ? items.length : undefined} />
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
             <div>
               <div className="flex items-center gap-3 mb-1.5 flex-wrap">
-                <div className="h-9 w-48 bg-surface-container rounded" />
+                <div className="h-10 w-48 bg-surface-container rounded" />
                 <div className="h-5 w-14 bg-surface-container rounded" />
               </div>
               <div className="h-4 w-72 bg-surface-container rounded mt-2" />
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[380px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[460px] sm:min-h-[520px]">
             {[1, 2].map((skeletonIdx) => (
               <div
                 key={skeletonIdx}
-                className="bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40"
+                className="bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40 flex flex-col justify-between h-full"
               >
                 <div className="aspect-[3/4] bg-surface-container" />
-                <div className="p-3 space-y-2">
-                  <div className="h-4 w-3/4 bg-surface-container rounded" />
-                  <div className="h-4 w-1/3 bg-surface-container rounded" />
+                <div className="p-2.5 sm:p-3 space-y-2.5 flex flex-col justify-between flex-1">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-5/6 bg-surface-container rounded" />
+                    <div className="h-4 w-3/5 bg-surface-container rounded" />
+                    <div className="h-3 w-2/5 bg-surface-container-low rounded mt-1" />
+                  </div>
+                  <div className="flex items-baseline gap-2 pt-1">
+                    <div className="h-5 w-20 bg-surface-container rounded" />
+                    <div className="h-4 w-14 bg-surface-container-low rounded" />
+                  </div>
+                  <div className="h-9 w-full bg-surface-container-low rounded-md mt-1" />
                 </div>
               </div>
             ))}
@@ -66,7 +74,7 @@ export default function WishlistPage() {
       tabIndex={-1}
       className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-4 sm:pt-6 md:pt-6 pb-12 sm:pb-16 lg:pb-10 outline-none"
     >
-      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8">
+      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 min-h-[620px]">
         <AccountNav currentTab="wishlist" activeCount={items.length} />
 
         {/* Header Section */}
@@ -97,16 +105,24 @@ export default function WishlistPage() {
 
         {/* Loading Skeleton */}
         {isLoading && items.length === 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[380px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[460px] sm:min-h-[520px]">
             {[1, 2].map((skeletonIdx) => (
               <div
                 key={skeletonIdx}
-                className="bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40 animate-pulse"
+                className="bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40 flex flex-col justify-between h-full animate-pulse"
               >
                 <div className="aspect-[3/4] bg-surface-container" />
-                <div className="p-3 space-y-2">
-                  <div className="h-4 w-3/4 bg-surface-container rounded" />
-                  <div className="h-4 w-1/3 bg-surface-container rounded" />
+                <div className="p-2.5 sm:p-3 space-y-2.5 flex flex-col justify-between flex-1">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-5/6 bg-surface-container rounded" />
+                    <div className="h-4 w-3/5 bg-surface-container rounded" />
+                    <div className="h-3 w-2/5 bg-surface-container-low rounded mt-1" />
+                  </div>
+                  <div className="flex items-baseline gap-2 pt-1">
+                    <div className="h-5 w-20 bg-surface-container rounded" />
+                    <div className="h-4 w-14 bg-surface-container-low rounded" />
+                  </div>
+                  <div className="h-9 w-full bg-surface-container-low rounded-md mt-1" />
                 </div>
               </div>
             ))}
@@ -130,7 +146,7 @@ export default function WishlistPage() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[380px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[460px] sm:min-h-[520px]">
             {items.map((item, idx) => {
               const product = item.productId as unknown as any;
 

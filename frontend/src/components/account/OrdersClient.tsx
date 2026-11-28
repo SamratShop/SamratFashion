@@ -318,38 +318,77 @@ export function OrdersClient() {
 
   if (authLoading) {
     return (
-      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse">
+      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[720px]">
         {/* Navigation Tabs Skeleton */}
         <div className="relative mb-6 sm:mb-8">
           <div className="overflow-x-auto hide-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-1.5 sm:gap-2 pb-1 border-b border-outline-variant/40">
-            {ACCOUNT_TABS.map((tab) => (
-              <div
-                key={tab.href}
-                className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider min-h-[40px] ${
-                  tab.active ? "bg-neutral-950 text-white" : "text-neutral-600"
-                }`}
-              >
-                <span>{tab.label}</span>
-              </div>
-            ))}
+            {ACCOUNT_TABS.map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <div
+                  key={tab.href}
+                  className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider min-h-[40px] ${
+                    tab.active ? "bg-neutral-950 text-white" : "text-neutral-600"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                  <span>{tab.label}</span>
+                  {tab.active && (
+                    <span className="bg-white/20 text-white text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block">
+                      {orders.length > 0 ? orders.length : <span className="inline-block w-2.5 h-2 bg-white/40 rounded-full" />}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 
         {/* Header Section Skeleton */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
           <div>
-            <div className="h-9 w-48 bg-surface-container rounded mb-2" />
+            <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
+              <div className="h-9 w-48 bg-surface-container rounded" />
+              <div className="h-5 w-20 bg-surface-container rounded-md" />
+            </div>
             <div className="h-4 w-72 bg-surface-container rounded" />
           </div>
         </div>
 
-        {/* Empty State Shell Skeleton */}
-        <div className="text-center py-10 px-6 sm:px-10 bg-surface-container-lowest border border-outline-variant/50 rounded-2xl max-w-lg mx-auto shadow-xs space-y-5">
-          <div className="w-24 h-28 mx-auto rounded-xl bg-surface-container" />
-          <div className="space-y-2">
-            <div className="h-6 w-48 bg-surface-container rounded mx-auto" />
-            <div className="h-4 w-64 bg-surface-container rounded mx-auto" />
-          </div>
+        {/* Order Card Rows Skeleton */}
+        <div className="space-y-6">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="bg-surface-container-lowest border border-outline-variant/60 rounded-2xl overflow-hidden shadow-xs"
+            >
+              <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="h-5 w-24 bg-surface-container rounded" />
+                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <div className="h-4 w-20 bg-surface-container rounded" />
+                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <div className="h-4 w-28 bg-surface-container rounded" />
+                </div>
+                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                  <div className="h-6 w-32 bg-surface-container rounded-full" />
+                  <div className="h-8 w-28 bg-surface-container rounded-lg" />
+                </div>
+              </div>
+              <div className="p-4 sm:p-5 flex items-start sm:items-center gap-4">
+                <div className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container rounded-xl shrink-0" />
+                <div className="flex-1 space-y-2.5">
+                  <div className="h-5 w-3/4 max-w-sm bg-surface-container rounded" />
+                  <div className="h-4 w-32 bg-surface-container rounded" />
+                  <div className="h-3.5 w-48 bg-surface-container-low rounded" />
+                </div>
+              </div>
+              <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex justify-between items-center">
+                <div className="h-4 w-44 bg-surface-container rounded" />
+                <div className="h-4 w-28 bg-surface-container rounded" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -360,7 +399,7 @@ export function OrdersClient() {
   }
 
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8">
+    <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 min-h-[620px]">
       {/* Account Navigation Tabs */}
       <div className="relative mb-6 sm:mb-8">
         <div className="overflow-x-auto hide-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-1.5 sm:gap-2 pb-1 border-b border-outline-variant/40">
@@ -377,11 +416,13 @@ export function OrdersClient() {
                     : "text-neutral-600 hover:text-neutral-950 hover:bg-surface-container-low"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
-                {isActive && orders.length > 0 && (
-                  <span className="bg-white/20 text-white text-[10px] px-1.5 py-0.2 rounded-full font-mono">
-                    {orders.length}
+                {isActive && (
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block ${
+                    orders.length > 0 ? "bg-white/20 text-white" : "bg-transparent text-transparent"
+                  }`}>
+                    {orders.length > 0 ? orders.length : ""}
                   </span>
                 )}
               </Link>
@@ -395,15 +436,19 @@ export function OrdersClient() {
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
         <div>
-          <div className="flex items-center gap-3 mb-1.5">
+          <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
             <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
               ORDER HISTORY
             </h1>
-            {!isLoading && orders.length > 0 && (
-              <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md">
-                {orders.length} {orders.length === 1 ? "Order" : "Orders"}
-              </span>
-            )}
+            <span className="inline-flex items-center min-h-[22px]">
+              {isLoading ? (
+                <span className="h-5 w-20 bg-surface-container rounded-md inline-block animate-pulse" />
+              ) : orders.length > 0 ? (
+                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
+                  {orders.length} {orders.length === 1 ? "Order" : "Orders"}
+                </span>
+              ) : null}
+            </span>
           </div>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl leading-relaxed">
             See where your order is, download your GST invoice, and manage returns — all in one place.
@@ -457,7 +502,7 @@ export function OrdersClient() {
                   setVisibleCount(INITIAL_VISIBLE_COUNT);
                 }}
                 placeholder="Search order # or item name..."
-                className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-neutral-400 focus:outline-none focus:border-brand focus:bg-white transition-colors"
+                className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-neutral-500 focus:outline-none focus:border-brand focus:bg-white transition-colors"
               />
               <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5 pointer-events-none" />
               {searchQuery && (
@@ -495,14 +540,40 @@ export function OrdersClient() {
 
       {/* Main Content: Loading, Empty, or Order Cards */}
       {isLoading && orders.length === 0 ? (
-        /* Skeleton Matching Empty State Shell to Prevent Speed Index Lag */
-        <div className="text-center py-10 px-6 sm:px-10 bg-surface-container-lowest border border-outline-variant/50 rounded-2xl max-w-lg mx-auto shadow-xs space-y-5 animate-pulse min-h-[360px]">
-          <div className="w-24 h-28 mx-auto rounded-xl bg-surface-container" />
-          <div className="space-y-2">
-            <div className="h-6 w-48 bg-surface-container rounded mx-auto" />
-            <div className="h-4 w-64 bg-surface-container rounded mx-auto" />
-          </div>
-          <div className="p-4 bg-surface-container-low/80 rounded-xl border border-outline-variant/40 h-24" />
+        /* Skeleton Order Cards */
+        <div className="space-y-6 animate-pulse">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="bg-surface-container-lowest border border-outline-variant/60 rounded-2xl overflow-hidden shadow-xs"
+            >
+              <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="h-5 w-24 bg-surface-container rounded" />
+                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <div className="h-4 w-20 bg-surface-container rounded" />
+                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <div className="h-4 w-28 bg-surface-container rounded" />
+                </div>
+                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                  <div className="h-6 w-32 bg-surface-container rounded-full" />
+                  <div className="h-8 w-28 bg-surface-container rounded-lg" />
+                </div>
+              </div>
+              <div className="p-4 sm:p-5 flex items-start sm:items-center gap-4">
+                <div className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container rounded-xl shrink-0" />
+                <div className="flex-1 space-y-2.5">
+                  <div className="h-5 w-3/4 max-w-sm bg-surface-container rounded" />
+                  <div className="h-4 w-32 bg-surface-container rounded" />
+                  <div className="h-3.5 w-48 bg-surface-container-low rounded" />
+                </div>
+              </div>
+              <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex justify-between items-center">
+                <div className="h-4 w-44 bg-surface-container rounded" />
+                <div className="h-4 w-28 bg-surface-container rounded" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : orders.length === 0 ? (
         /* Warm & Reassuring Empty State */
@@ -538,7 +609,7 @@ export function OrdersClient() {
                 <a href={`mailto:${SITE_CONFIG.email}`} className="hover:text-brand transition-colors underline">
                   {SITE_CONFIG.email}
                 </a>
-                <span>·</span>
+                <span aria-hidden="true" className="text-neutral-500">·</span>
                 <a href={`tel:${SITE_CONFIG.telephone}`} className="hover:text-brand transition-colors">
                   {SITE_CONFIG.telephone}
                 </a>
@@ -578,6 +649,7 @@ export function OrdersClient() {
       ) : (
         /* Orders List */
         <div className="space-y-6">
+          <h2 className="sr-only">Your Orders</h2>
           {visibleOrders.map((order, index) => {
             const itemCount = order.items.reduce((acc, item) => acc + (item.quantity || 1), 0);
             const statusBadges = getOrderStatusBadges(order);
@@ -596,7 +668,7 @@ export function OrdersClient() {
                     <span className="font-bold text-neutral-950 text-sm tracking-tight">
                       #{order.orderNumber}
                     </span>
-                    <span className="text-neutral-300">·</span>
+                    <span aria-hidden="true" className="text-neutral-500">·</span>
                     <span className="text-neutral-600">
                       {new Date(order.createdAt).toLocaleDateString("en-IN", {
                         day: "numeric",
@@ -604,7 +676,7 @@ export function OrdersClient() {
                         year: "numeric",
                       })}
                     </span>
-                    <span className="text-neutral-300">·</span>
+                    <span aria-hidden="true" className="text-neutral-500">·</span>
                     <span className="font-bold text-neutral-950">
                       <span className="text-neutral-500 font-normal mr-1">Paid:</span>
                       ₹{order.total.toLocaleString("en-IN")}
@@ -671,9 +743,9 @@ export function OrdersClient() {
                       {/* Product Metadata — Wrap title naturally, never truncate */}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-4">
-                          <h4 className="font-headline-sm font-bold text-sm sm:text-base text-on-surface leading-snug break-words">
+                          <h3 className="font-headline-sm font-bold text-sm sm:text-base text-on-surface leading-snug break-words">
                             {item.productName}
-                          </h4>
+                          </h3>
                           <div className="flex items-baseline gap-1.5 shrink-0 sm:pt-0.5">
                             <span className="font-mono text-xs sm:text-sm font-bold text-neutral-950">
                               ₹{item.lineTotal.toLocaleString("en-IN")}
@@ -692,7 +764,7 @@ export function OrdersClient() {
                               Color: {item.selectedColor}
                             </span>
                           )}
-                          <span className="text-neutral-400">·</span>
+                          <span aria-hidden="true" className="text-neutral-500">·</span>
                           <span>
                             Qty: <strong className="text-on-surface">{item.quantity}</strong>
                           </span>
@@ -768,7 +840,7 @@ export function OrdersClient() {
                     </div>
                     {fulfilmentInfo.pendingNote && !fulfilmentInfo.isShipped && (
                       <div className="flex items-center gap-2 text-neutral-500">
-                        <span className="hidden sm:inline text-neutral-300">·</span>
+                        <span aria-hidden="true" className="hidden sm:inline text-neutral-500">·</span>
                         <span className="text-[11px] sm:text-xs text-neutral-500 italic">
                           {fulfilmentInfo.pendingNote}
                         </span>
