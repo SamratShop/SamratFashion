@@ -85,6 +85,7 @@ export function ShopCatalogLayout({
   // Desktop sidebar resizable & collapsible state
   const [sidebarWidth, setSidebarWidth] = useState<number>(DEFAULT_WIDTH);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [isDesktop, setIsDesktop] = useState<boolean>(false);
 
   // Mobile / Tablet drawer state (<1024px)
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
@@ -160,6 +161,7 @@ export function ShopCatalogLayout({
   // Read saved user preferences from localStorage on mount
   useEffect(() => {
     try {
+      setIsDesktop(window.innerWidth >= 1024);
       const savedWidth = localStorage.getItem(STORAGE_KEY_WIDTH);
       if (savedWidth) {
         const parsed = Number(savedWidth);
@@ -805,7 +807,7 @@ export function ShopCatalogLayout({
         </aside>
 
         {/* Draggable Vertical Divider (Only active on desktop when expanded) */}
-        {!isCollapsed && (
+        {!isCollapsed && isDesktop && (
           <ShopSidebarResizer
             sidebarWidth={sidebarWidth}
             onWidthChange={setSidebarWidth}
@@ -848,6 +850,7 @@ export function ShopCatalogLayout({
                     key={product.cardKey || (product.selectedColor ? `${product._id}-${product.selectedColor}` : product._id)}
                     priority={idx < 3}
                     fetchPriority={idx === 0 ? "high" : "auto"}
+                    belowFold={idx >= 4}
                     {...product}
                   />
                 ))}
