@@ -2,12 +2,17 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Star, Heart, Share2, Loader2, X } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import { useState, useEffect } from "react";
-import { ProductShareModal } from "@/components/catalog/ProductShareModal";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+
+const ProductShareModal = dynamic(
+  () => import("@/components/catalog/ProductShareModal").then((m) => m.ProductShareModal),
+  { ssr: false }
+);
 
 export interface ProductCardProps {
   _id: string;
@@ -37,6 +42,7 @@ export interface ProductCardProps {
   variantId?: string | null;
   priority?: boolean;
   fetchPriority?: "high" | "low" | "auto";
+  belowFold?: boolean;
 }
 
 export function ProductCard({
@@ -61,6 +67,7 @@ export function ProductCard({
   variantId,
   priority = false,
   fetchPriority,
+  belowFold = false,
 }: ProductCardProps) {
   const actualProductId = productId || (/^[0-9a-fA-F]{24}-/.test(_id) ? _id.slice(0, 24) : _id);
   const variantImages = (variants || []).flatMap((v) => (v && "images" in v && Array.isArray(v.images) ? (v.images as string[]) : [])).filter(Boolean);
@@ -135,11 +142,12 @@ export function ProductCard({
   return (
     <div
       aria-busy={Boolean(pendingHref)}
+      style={belowFold ? { contentVisibility: "auto", containIntrinsicSize: "auto 420px" } : undefined}
       className="group relative flex flex-col justify-between h-full bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40 streetwear-card transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-lg"
     >
       {/* Image Container with Streetwear Aspect Ratio */}
       <div className="relative aspect-[3/4] bg-neutral-900 overflow-hidden">
-        <Link href={targetUrl} onClick={() => markNavigating(targetUrl)} aria-label={`View details for ${name}`} className="block w-full h-full relative">
+        <Link href={targetUrl} prefetch={false} onClick={() => markNavigating(targetUrl)} aria-label={`View details for ${name}`} className="block w-full h-full relative">
           <Image
             src={primaryImage}
             alt={name}
@@ -227,6 +235,7 @@ export function ProductCard({
               </p>
               <Link
                 href={`/login?redirect=${encodeURIComponent(targetUrl)}&reason=wishlist`}
+                prefetch={false}
                 className="inline-block font-mono text-[10px] text-primary underline underline-offset-2 font-bold mt-0.5 hover:text-white"
               >
                 Sign in &rarr;
@@ -248,7 +257,7 @@ export function ProductCard({
       <div className="flex flex-col flex-grow p-3 sm:p-4 space-y-1.5 sm:space-y-2">
         <div className="space-y-0.5 sm:space-y-1">
           <div className="flex justify-between items-start gap-1.5">
-            <Link href={targetUrl} onClick={() => markNavigating(targetUrl)} className="flex-1 min-w-0">
+            <Link href={targetUrl} prefetch={false} onClick={() => markNavigating(targetUrl)} className="flex-1 min-w-0">
               <h3 className="font-headline-sm text-xs sm:text-sm md:text-base font-bold text-on-surface line-clamp-2 group-hover:text-primary transition-colors tracking-tight leading-snug">
                 {name}
               </h3>
@@ -343,6 +352,7 @@ export function ProductCard({
                 <Link
                   key={idx}
                   href={swatchHref}
+                  prefetch={false}
                   onClick={(e) => {
                     e.stopPropagation();
                     // Already showing this colourway – nothing to navigate to.
@@ -381,6 +391,7 @@ export function ProductCard({
         <div className="pt-2 mt-auto">
           <Link
             href={targetUrl}
+            prefetch={false}
             onClick={() => markNavigating(targetUrl)}
             className="w-full flex items-center justify-center gap-1.5 py-2 sm:py-2.5 px-2 sm:px-3 border border-outline-variant text-on-surface font-mono text-[10px] sm:text-[11px] uppercase tracking-wider font-bold rounded-md hover:bg-neutral-900 hover:text-white hover:border-neutral-900 active:scale-95 transition-[background-color,border-color,color] min-h-[38px]"
           >
