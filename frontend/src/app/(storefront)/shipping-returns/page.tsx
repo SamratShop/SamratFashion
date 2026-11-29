@@ -66,7 +66,7 @@ export default async function ShippingReturnsPage() {
               , open the delivered order, and submit a return request. Doorstep reverse pickup is scheduled for serviceable pincodes.
             </li>
             <li>
-              <strong>Need another size?</strong> After your refund, re-order the correct size — or raise a &apos;Size Exchange &amp; Returns&apos; support ticket for a manual size swap.
+              <strong>Direct Exchange or Refund:</strong> Choose <strong>Direct Exchange</strong> right from your Order Details page to swap for another size or color (replacement order ships automatically after reverse pickup &amp; check), or choose <strong>Return &amp; Refund</strong> to get your money back.
             </li>
             <li>
               <strong>Custom Apparel:</strong> Custom-printed or personalized garments are non-returnable and non-refundable unless delivered damaged, defective, or incorrect.

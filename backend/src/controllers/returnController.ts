@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Order } from '../models/Order';
+import { Product } from '../models/Product';
 import { Invoice } from '../models/Invoice';
 import { CreditNote, generateCreditNoteNumber } from '../models/CreditNote';
 import { ReturnRequest, IReturnRequest } from '../models/ReturnRequest';
@@ -26,9 +27,65 @@ const getRETURN_WINDOW_DAYS = (): number => {
   return Number.isFinite(raw) && raw > 0 ? raw : 7;
 };
 
+export const getExchangeOptions = catchAsync(async (req: AuthRequest, res: Response) => {
+  const orderId = req.params.id as string;
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    throw new AppError('Invalid order ID', 400);
+  }
+
+  const order = await Order.findOne({ _id: orderId, userId: req.user!.id }).lean();
+  if (!order) throw new AppError('Order not found', 404);
+
+  if (order.status !== 'DELIVERED') {
+    throw new AppError('Only DELIVERED orders are eligible for exchange', 400);
+  }
+
+  const productIds = Array.from(new Set(order.items.map((it) => it.productId.toString())));
+  const products = await Product.find({ _id: { $in: productIds } })
+    .select('name variants')
+    .lean();
+
+  const productMap = new Map<string, any>();
+  for (const p of products) {
+    productMap.set(p._id.toString(), p);
+  }
+
+  const optionsByProduct: Record<
+    string,
+    Array<{
+      _id: string;
+      size: string;
+      color: string;
+      sku: string;
+      stock: number;
+      additionalPrice: number;
+      isAvailable: boolean;
+    }>
+  > = {};
+
+  for (const pid of productIds) {
+    const prod = productMap.get(pid);
+    optionsByProduct[pid] = (prod?.variants || []).map((v: any) => ({
+      _id: v._id.toString(),
+      size: v.size || '',
+      color: v.color || '',
+      sku: v.sku || '',
+      stock: Number(v.stock || 0),
+      additionalPrice: Number(v.additionalPrice || 0),
+      isAvailable: v.isAvailable !== false,
+    }));
+  }
+
+  res.status(200).json({ success: true, data: optionsByProduct });
+});
+
 export const createReturn = catchAsync(async (req: AuthRequest, res: Response) => {
   const orderId = req.params.id as string;
-  const { items, customerNote } = req.body;
+  const { items, customerNote, requestType: rawRequestType } = req.body;
+  const requestType: 'RETURN' | 'EXCHANGE' = rawRequestType === 'EXCHANGE' ? 'EXCHANGE' : 'RETURN';
+  if (rawRequestType !== undefined && rawRequestType !== 'RETURN' && rawRequestType !== 'EXCHANGE') {
+    throw new AppError('Invalid requestType. Must be RETURN or EXCHANGE.', 400);
+  }
 
   if (!mongoose.Types.ObjectId.isValid(orderId)) {
     throw new AppError('Invalid order ID', 400);
@@ -95,8 +152,9 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
     }
 
     const processedItems = [];
+    const productCache = new Map<string, any>();
     for (const item of items) {
-      const { variantId, quantity, reason } = item;
+      const { variantId, quantity, reason, exchangeVariantId } = item;
       if (!variantId || !Number.isInteger(quantity) || quantity <= 0 || !reason) {
         throw new AppError('Each return item must include variantId, quantity, and reason', 400);
       }
@@ -124,18 +182,65 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
         throw new AppError(`Cannot return ${quantity} of variant ${variantId}. Only ${returnableQuantity} remaining available.`, 400);
       }
 
+      let exchangeFields: Record<string, unknown> = {};
+      if (requestType === 'EXCHANGE') {
+        if (!exchangeVariantId || !mongoose.Types.ObjectId.isValid(String(exchangeVariantId))) {
+          throw new AppError('Please select a replacement size/color variant for each exchange item.', 400);
+        }
+        const pidStr = orderItem.productId.toString();
+        let product = productCache.get(pidStr);
+        if (!product) {
+          product = await Product.findById(orderItem.productId).lean();
+          productCache.set(pidStr, product);
+        }
+        if (!product) {
+          throw new AppError('Product is no longer available for exchange.', 400);
+        }
+        const targetVariant = (product.variants || []).find(
+          (v: any) => v._id?.toString() === String(exchangeVariantId)
+        );
+        if (!targetVariant) {
+          throw new AppError('Selected replacement variant does not belong to this product.', 400);
+        }
+        if (targetVariant.isAvailable === false || Number(targetVariant.stock || 0) < quantity) {
+          throw new AppError(
+            `Replacement variant (${targetVariant.color || ''} / ${targetVariant.size || ''}) does not have enough stock (${targetVariant.stock || 0} available).`,
+            409
+          );
+        }
+        const origVariant = (product.variants || []).find(
+          (v: any) => v._id?.toString() === variantId.toString()
+        );
+        const origAdditional = Number(origVariant?.additionalPrice || 0);
+        const targetAdditional = Number(targetVariant.additionalPrice || 0);
+        if (origAdditional !== targetAdditional) {
+          throw new AppError(
+            'Selected replacement variant has a different price. Please submit a Return & Refund and place a new order.',
+            400
+          );
+        }
+        exchangeFields = {
+          exchangeVariantId: targetVariant._id,
+          exchangeSize: targetVariant.size || orderItem.selectedSize,
+          exchangeColor: targetVariant.color || orderItem.selectedColor,
+          exchangeSku: targetVariant.sku || orderItem.sku,
+        };
+      }
+
       returnedQuantities[variantId.toString()] = previouslyReturned + quantity;
       processedItems.push({
         productId: orderItem.productId,
         variantId,
         quantity,
-        reason
+        reason,
+        ...exchangeFields,
       });
     }
 
     const returnRequest = await ReturnRequest.create({
       orderId: order._id,
       userId: order.userId,
+      requestType,
       items: processedItems,
       customerNote,
       pickupAddress: order.shippingAddress ? {
@@ -155,10 +260,10 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
     await AuditLog.create({
       actorId: req.user!.id,
       actorRole: req.user!.role,
-      action: 'RETURN_REQUESTED',
+      action: requestType === 'EXCHANGE' ? 'EXCHANGE_REQUESTED' : 'RETURN_REQUESTED',
       entityType: 'ORDER',
       entityId: order._id,
-      metadata: { returnId: returnRequest._id, items: processedItems }
+      metadata: { returnId: returnRequest._id, requestType, items: processedItems }
     });
 
     res.status(201).json({ success: true, data: serializeCustomerReturn(returnRequest) });
@@ -334,57 +439,135 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
   const order = await Order.findById(returnRequest.orderId);
   if (!order) throw new AppError('Associated order not found', 404);
 
-  // Proportional refund computed using invariant initial subtotal and discount,
-  // matching cancelOrderItemsWithRefund with exact integer paise math and remainder-paise assignment.
-  // This prevents under-refunding or skewing refunds after partial cancellations.
-  const initialSubtotal = order.initialSubtotal !== undefined && order.initialSubtotal > 0
-    ? order.initialSubtotal
-    : order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
-  const initialDiscount = order.initialDiscount !== undefined
-    ? order.initialDiscount
-    : (order.discount || 0);
-
-  const initialSubtotalPaise = Math.round(initialSubtotal * 100);
-  const initialDiscountPaise = Math.round(initialDiscount * 100);
-
-  let totalReturnRefundPaise = 0;
-  for (const item of returnRequest.items) {
-    // N-L22: Match by orderItemId if present, or search all items matching the variant
-    const orderItem =
-      order.items.find(oi => (item as any).orderItemId && oi._id?.toString() === (item as any).orderItemId.toString()) ||
-      order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
-    if (orderItem) {
-      const itemTotalQty = orderItem.quantity || 1;
-      const lineTotalPaise = Math.round((orderItem.lineTotal || 0) * 100);
-
-      // Proportional coupon discount allocated to this line (in paise) based on invariant initial values
-      const lineDiscountPaise = initialSubtotalPaise > 0
-        ? Math.round((lineTotalPaise * initialDiscountPaise) / initialSubtotalPaise)
-        : 0;
-
-      // Net payable amount for this entire line (in paise)
-      const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise);
-
-      // Base unit refund in integer paise (floored)
-      const unitRefundPaise = Math.floor(netLinePayablePaise / itemTotalQty);
-
-      // Remainder paise for this line
-      const lineRemainderPaise = netLinePayablePaise - (unitRefundPaise * itemTotalQty);
-
-      // Total quantity of this line that has been cancelled
-      const previouslyCancelledQty = orderItem.cancelledQuantity || 0;
-      const isFinalUnitsForLine = (previouslyCancelledQty + item.quantity) >= itemTotalQty;
-
-      // Assign the remaining paise to the final units so line totals are exact
-      const thisLineRefundPaise = (unitRefundPaise * item.quantity) + (isFinalUnitsForLine ? lineRemainderPaise : 0);
-      totalReturnRefundPaise += thisLineRefundPaise;
-    }
+  const isExchange = returnRequest.requestType === 'EXCHANGE';
+  if (isExchange && returnRequest.exchangeOrderId) {
+    return res.status(200).json({ success: true, data: returnRequest });
   }
 
-  const calculatedRefund = totalReturnRefundPaise / 100;
+  let calculatedRefund = 0;
+  const replacementOrderItems: any[] = [];
+  const replacementAllocations: Array<{
+    productId: mongoose.Types.ObjectId;
+    variantId: mongoose.Types.ObjectId;
+    sku?: string;
+    size?: string;
+    color?: string;
+    totalQuantity: number;
+  }> = [];
 
-  if (!Number.isFinite(calculatedRefund) || calculatedRefund <= 0) {
-    throw new AppError('Calculated refund amount is zero or negative', 400);
+  if (isExchange) {
+    const productIds = Array.from(new Set(returnRequest.items.map((it) => it.productId.toString())));
+    const products = await Product.find({ _id: { $in: productIds } }).lean();
+    const productMap = new Map<string, any>();
+    for (const p of products) {
+      productMap.set(p._id.toString(), p);
+    }
+
+    const allocMap = new Map<string, {
+      productId: mongoose.Types.ObjectId;
+      variantId: mongoose.Types.ObjectId;
+      sku?: string;
+      size?: string;
+      color?: string;
+      totalQuantity: number;
+    }>();
+
+    for (const item of returnRequest.items) {
+      const orderItem =
+        order.items.find(oi => (item as any).orderItemId && oi._id?.toString() === (item as any).orderItemId.toString()) ||
+        order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
+      const product = productMap.get(item.productId.toString());
+      const targetVariantId = item.exchangeVariantId || item.variantId;
+      const targetVariant = product?.variants?.find((v: any) => v._id?.toString() === targetVariantId.toString());
+
+      if (!product || !targetVariant || targetVariant.isAvailable === false) {
+        throw new AppError('Replacement variant is no longer available.', 409);
+      }
+
+      const key = `${product._id.toString()}:${targetVariant._id.toString()}`;
+      const existingAlloc = allocMap.get(key);
+      if (existingAlloc) {
+        existingAlloc.totalQuantity += item.quantity;
+      } else {
+        allocMap.set(key, {
+          productId: product._id as mongoose.Types.ObjectId,
+          variantId: targetVariant._id as mongoose.Types.ObjectId,
+          sku: targetVariant.sku,
+          size: targetVariant.size || item.exchangeSize,
+          color: targetVariant.color || item.exchangeColor,
+          totalQuantity: item.quantity,
+        });
+      }
+
+      replacementOrderItems.push({
+        productId: item.productId,
+        variantId: targetVariant._id,
+        productName: orderItem?.productName || product.name,
+        productImage: orderItem?.productImage || targetVariant.images?.[0] || product.images?.[0] || '/placeholder.png',
+        sku: targetVariant.sku || item.exchangeSku || orderItem?.sku,
+        selectedSize: targetVariant.size || item.exchangeSize || orderItem?.selectedSize || '',
+        selectedColor: targetVariant.color || item.exchangeColor || orderItem?.selectedColor || '',
+        quantity: item.quantity,
+        unitPrice: 0,
+        lineTotal: 0,
+      });
+    }
+
+    replacementAllocations.push(...allocMap.values());
+    await InventoryAllocationService.validateAvailability(replacementAllocations);
+  } else {
+    // Proportional refund computed using invariant initial subtotal and discount,
+    // matching cancelOrderItemsWithRefund with exact integer paise math and remainder-paise assignment.
+    // This prevents under-refunding or skewing refunds after partial cancellations.
+    const initialSubtotal = order.initialSubtotal !== undefined && order.initialSubtotal > 0
+      ? order.initialSubtotal
+      : order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
+    const initialDiscount = order.initialDiscount !== undefined
+      ? order.initialDiscount
+      : (order.discount || 0);
+
+    const initialSubtotalPaise = Math.round(initialSubtotal * 100);
+    const initialDiscountPaise = Math.round(initialDiscount * 100);
+
+    let totalReturnRefundPaise = 0;
+    for (const item of returnRequest.items) {
+      // N-L22: Match by orderItemId if present, or search all items matching the variant
+      const orderItem =
+        order.items.find(oi => (item as any).orderItemId && oi._id?.toString() === (item as any).orderItemId.toString()) ||
+        order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
+      if (orderItem) {
+        const itemTotalQty = orderItem.quantity || 1;
+        const lineTotalPaise = Math.round((orderItem.lineTotal || 0) * 100);
+
+        // Proportional coupon discount allocated to this line (in paise) based on invariant initial values
+        const lineDiscountPaise = initialSubtotalPaise > 0
+          ? Math.round((lineTotalPaise * initialDiscountPaise) / initialSubtotalPaise)
+          : 0;
+
+        // Net payable amount for this entire line (in paise)
+        const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise);
+
+        // Base unit refund in integer paise (floored)
+        const unitRefundPaise = Math.floor(netLinePayablePaise / itemTotalQty);
+
+        // Remainder paise for this line
+        const lineRemainderPaise = netLinePayablePaise - (unitRefundPaise * itemTotalQty);
+
+        // Total quantity of this line that has been cancelled
+        const previouslyCancelledQty = orderItem.cancelledQuantity || 0;
+        const isFinalUnitsForLine = (previouslyCancelledQty + item.quantity) >= itemTotalQty;
+
+        // Assign the remaining paise to the final units so line totals are exact
+        const thisLineRefundPaise = (unitRefundPaise * item.quantity) + (isFinalUnitsForLine ? lineRemainderPaise : 0);
+        totalReturnRefundPaise += thisLineRefundPaise;
+      }
+    }
+
+    calculatedRefund = totalReturnRefundPaise / 100;
+
+    if (!Number.isFinite(calculatedRefund) || calculatedRefund <= 0) {
+      throw new AppError('Calculated refund amount is zero or negative', 400);
+    }
   }
 
   let claimedReturn: IReturnRequest | null = null;
@@ -419,7 +602,56 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     );
   }
 
-  // Step 2: Create internal refund intent and submit to gateway.
+  // Step 2 (EXCHANGE): Deduct replacement stock and create ₹0 CONFIRMED/PAID replacement order
+  if (isExchange) {
+    const exchangeOrderId = new mongoose.Types.ObjectId();
+    const deductResult = await InventoryAllocationService.deductInventory(exchangeOrderId, replacementAllocations);
+    if (!deductResult.success) {
+      throw new AppError('Replacement variant went out of stock during processing.', 409);
+    }
+
+    const exchangeOrderNumber = `EXC-${order.orderNumber}-${String(Date.now()).slice(-4)}`;
+    const exchangeOrder = await Order.create({
+      _id: exchangeOrderId,
+      orderNumber: exchangeOrderNumber,
+      userId: order.userId,
+      items: replacementOrderItems,
+      shippingAddress: order.shippingAddress,
+      subtotal: 0,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 0,
+      currency: order.currency || 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'EXCHANGE',
+      exchangeForReturnId: claimedReturn._id,
+      exchangeSourceOrderNumber: order.orderNumber,
+    });
+
+    claimedReturn.exchangeOrderId = exchangeOrder._id as mongoose.Types.ObjectId;
+    claimedReturn.exchangeOrderNumber = exchangeOrder.orderNumber;
+    claimedReturn.status = 'COMPLETED';
+    claimedReturn.completedAt = new Date();
+    await claimedReturn.save();
+
+    await AuditLog.create({
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      action: 'ADMIN_EXCHANGE_ACCEPTED',
+      entityType: 'RETURN',
+      entityId: returnRequest._id,
+      metadata: {
+        exchangeOrderId: exchangeOrder._id,
+        exchangeOrderNumber: exchangeOrder.orderNumber,
+      },
+    });
+
+    return res.status(200).json({ success: true, data: claimedReturn });
+  }
+
+  // Step 2 (RETURN): Create internal refund intent and submit to gateway.
   // If the refund encounters an error, DO NOT rollback ReturnRequest status to INSPECTING;
   // the return remains ACCEPTED with refundStatus recording the error state.
   const refund = await createInternalRefund({

@@ -210,7 +210,9 @@ export default function AdminReturnsPage() {
                 className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-2.5 shadow-xs cursor-pointer hover:border-primary transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-primary">Return #{ret._id?.slice(-8).toUpperCase()}</span>
+                  <span className="font-mono text-xs font-bold text-primary">
+                    {ret.requestType === "EXCHANGE" ? "Exchange" : "Return"} #{ret._id?.slice(-8).toUpperCase()}
+                  </span>
                   <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase ${getStatusColor(ret.status)}`}>
                     <span className="material-symbols-outlined text-[13px]">{getStatusIcon(ret.status)}</span>
                     <span>{ret.status}</span>
@@ -318,7 +320,14 @@ export default function AdminReturnsPage() {
                     onClick={() => router.push(`/admin/returns/${ret._id}`)}
                   >
                     <td className="py-3 px-4 font-label-caps text-[11px] text-on-surface-variant tracking-wider">
-                      {ret._id?.slice(-8).toUpperCase()}
+                      <div className="flex items-center gap-1.5">
+                        <span>{ret._id?.slice(-8).toUpperCase()}</span>
+                        {ret.requestType === "EXCHANGE" && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-bold">
+                            EXCHANGE
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <button

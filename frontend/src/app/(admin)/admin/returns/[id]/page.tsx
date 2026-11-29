@@ -84,18 +84,31 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
       {/* Return Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/20 shadow-[0_4px_20px_rgba(15,23,42,0.02)]">
         <div>
-          <div className="flex items-center gap-3 mb-1">
-            <h2 className="font-headline-lg text-headline-lg text-on-surface">Return #{ret._id}</h2>
+          <div className="flex flex-wrap items-center gap-3 mb-1">
+            <h2 className="font-headline-lg text-headline-lg text-on-surface">
+              {ret.requestType === "EXCHANGE" ? "Exchange" : "Return"} #{ret._id}
+            </h2>
             <span className={`px-3 py-1 border rounded-full font-label-caps text-[10px] flex items-center gap-1 ${getStatusColor(ret.status)}`}>
               {ret.status}
             </span>
+            {ret.requestType === "EXCHANGE" && (
+              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold uppercase">
+                Direct Exchange
+              </span>
+            )}
           </div>
           <p className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-2">
             <span className="material-symbols-outlined text-[16px]">calendar_today</span>
             {new Date(ret.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
           </p>
         </div>
-        <div className="flex items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
+          {ret.exchangeOrderId && (
+            <Link href={`/admin/orders/${ret.exchangeOrderId}`} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-label-caps text-[12px] hover:bg-emerald-700 transition-colors flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+              Replacement Order #{ret.exchangeOrderNumber}
+            </Link>
+          )}
           <Link href={`/admin/orders/${ret.orderId}`} className="px-4 py-2 bg-surface-container-low text-on-surface border border-outline-variant/30 rounded-lg font-label-caps text-[12px] hover:bg-surface-container-high transition-colors flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px]">receipt_long</span>
             View Original Order
@@ -131,9 +144,19 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
                       </div>
                     </div>
                     <div className="mt-4 p-3 bg-error/5 border border-error/10 rounded-lg">
-                      <p className="font-label-caps text-[10px] text-error mb-1">RETURN REASON</p>
+                      <p className="font-label-caps text-[10px] text-error mb-1">
+                        {ret.requestType === "EXCHANGE" ? "EXCHANGE REASON" : "RETURN REASON"}
+                      </p>
                       <p className="font-body-sm text-body-sm text-on-surface">{item.reason}</p>
                     </div>
+                    {ret.requestType === "EXCHANGE" && (item.exchangeSize || item.exchangeColor || item.exchangeSku) && (
+                      <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                        <p className="font-label-caps text-[10px] text-blue-800 mb-1">REPLACEMENT VARIANT REQUESTED</p>
+                        <p className="font-body-sm text-body-sm text-blue-950 font-semibold">
+                          Size: {item.exchangeSize || "—"} {item.exchangeColor ? `· Color: ${item.exchangeColor}` : ""} {item.exchangeSku ? `· SKU: ${item.exchangeSku}` : ""}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -226,15 +249,26 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
               )}
               {ret.status === 'INSPECTING' && (
                 <>
-                  <button onClick={async () => {
-                    if (confirm('Accepting will AUTOMATICALLY trigger a Razorpay refund and restore inventory. Proceed?')) {
-                      handleAction('accept');
-                    }
-                  }} disabled={statusLoading} className="w-full py-2.5 bg-primary text-on-primary rounded-lg font-label-caps text-[12px] hover:opacity-90 transition-opacity disabled:opacity-50 flex flex-col items-center leading-tight">
-                    <span>Accept & Auto-Refund</span>
-                    <span className="text-[9px] opacity-80 normal-case font-body-sm font-normal mt-0.5">(Refunds via Razorpay & restores inventory)</span>
-                  </button>
-                  <button onClick={() => handleAction('reject-after-inspection')} disabled={statusLoading} className="w-full py-2.5 bg-error-container/20 text-error border border-error/20 rounded-lg font-label-caps text-[12px] hover:bg-error-container/30 transition-colors disabled:opacity-50">
+                  {ret.requestType === 'EXCHANGE' ? (
+                    <button onClick={async () => {
+                      if (confirm('Accepting will restore returned stock, deduct replacement stock, and create a confirmed replacement order. Proceed?')) {
+                        handleAction('accept');
+                      }
+                    }} disabled={statusLoading} className="w-full py-2.5 bg-primary text-on-primary rounded-lg font-label-caps text-[12px] hover:opacity-90 transition-opacity disabled:opacity-50 flex flex-col items-center leading-tight cursor-pointer">
+                      <span>Accept &amp; Create Replacement</span>
+                      <span className="text-[9px] opacity-80 normal-case font-body-sm font-normal mt-0.5">(Swaps stock &amp; creates replacement order)</span>
+                    </button>
+                  ) : (
+                    <button onClick={async () => {
+                      if (confirm('Accepting will AUTOMATICALLY trigger a Razorpay refund and restore inventory. Proceed?')) {
+                        handleAction('accept');
+                      }
+                    }} disabled={statusLoading} className="w-full py-2.5 bg-primary text-on-primary rounded-lg font-label-caps text-[12px] hover:opacity-90 transition-opacity disabled:opacity-50 flex flex-col items-center leading-tight cursor-pointer">
+                      <span>Accept &amp; Auto-Refund</span>
+                      <span className="text-[9px] opacity-80 normal-case font-body-sm font-normal mt-0.5">(Refunds via Razorpay &amp; restores inventory)</span>
+                    </button>
+                  )}
+                  <button onClick={() => handleAction('reject-after-inspection')} disabled={statusLoading} className="w-full py-2.5 bg-error-container/20 text-error border border-error/20 rounded-lg font-label-caps text-[12px] hover:bg-error-container/30 transition-colors disabled:opacity-50 cursor-pointer">
                     Reject (Failed Inspection)
                   </button>
                 </>

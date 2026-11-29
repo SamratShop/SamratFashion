@@ -662,14 +662,16 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
         {order.returns && order.returns.length > 0 && (
           <section className="bg-surface-container-lowest p-4 sm:p-6 rounded-xl border border-outline-variant/20">
             <h2 className="font-title-lg text-lg sm:text-title-lg font-bold text-on-surface mb-4 flex items-center gap-2">
-              Returns ({order.returns.length})
+              Returns &amp; Exchanges ({order.returns.length})
             </h2>
             <div className="space-y-3 sm:space-y-4">
               {order.returns.map((r: any) => (
                 <div key={r._id} className="bg-surface p-3.5 sm:p-4 rounded-lg shadow-sm border border-outline-variant/30">
                   <div className="flex justify-between items-start gap-3 mb-2">
                     <div className="min-w-0">
-                      <span className="font-bold">Return Request</span>
+                      <span className="font-bold">
+                        {r.requestType === "EXCHANGE" ? "Direct Exchange Request" : "Return & Refund Request"}
+                      </span>
                       <div className="text-[11px] sm:text-xs text-on-surface-variant mt-1">
                         Requested on {new Date(r.createdAt).toLocaleDateString()}
                       </div>
@@ -686,6 +688,19 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                       </span>
                     </div>
                   </div>
+                  {r.exchangeOrderId && (
+                    <div className="my-2.5 p-2.5 bg-emerald-50 rounded-lg border border-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-900">
+                        Replacement order created: #{r.exchangeOrderNumber}
+                      </span>
+                      <Link
+                        href={`/account/orders/${r.exchangeOrderId}`}
+                        className="font-bold text-emerald-800 hover:underline"
+                      >
+                        Track replacement order →
+                      </Link>
+                    </div>
+                  )}
                   {r.returnAwbNumber && (
                     <div className="my-2.5 p-2 bg-surface-container-low rounded-lg border border-outline-variant/20 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
@@ -711,6 +726,11 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                           <div>
                             <p className="font-semibold text-on-surface">{itemName}</p>
                             <p className="text-[11px] text-on-surface-variant font-mono">{itemVariant} • Qty: {item.quantity}</p>
+                            {r.requestType === "EXCHANGE" && (item.exchangeSize || item.exchangeColor) && (
+                              <p className="text-[11px] text-primary font-semibold mt-0.5">
+                                Replacing with: Size {item.exchangeSize || "—"} {item.exchangeColor ? `· ${item.exchangeColor}` : ""}
+                              </p>
+                            )}
                           </div>
                           <span className="text-xs text-on-surface-variant shrink-0 font-medium">Reason: {item.reason}</span>
                         </div>
@@ -950,13 +970,13 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                     <div className="w-full mt-4 space-y-1.5">
                       <button 
                         onClick={() => setIsReturnModalOpen(true)}
-                        className="w-full min-h-[48px] bg-surface-container border border-outline-variant/30 text-on-surface py-3 rounded-lg flex items-center justify-center gap-2 font-bold hover:bg-surface-container-high transition-colors cursor-pointer"
+                        className="w-full min-h-[48px] bg-surface-container border border-outline-variant/30 text-on-surface py-3 rounded-lg flex items-center justify-center gap-2 font-bold hover:bg-surface-container-high active:scale-[0.98] transition-colors cursor-pointer"
                       >
                         <Package className="w-5 h-5" />
-                        <span>Return Items</span>
+                        <span>Return / Exchange Items</span>
                       </button>
                       <p className="text-[11px] text-center font-mono text-on-surface-variant">
-                        Eligible for return ({daysRemaining} day{daysRemaining === 1 ? '' : 's'} left)
+                        Eligible for return or exchange ({daysRemaining} day{daysRemaining === 1 ? '' : 's'} left)
                       </p>
                     </div>
                   );
@@ -991,7 +1011,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
           onSuccess={() => {
             setIsReturnModalOpen(false);
             fetchOrder(orderId);
-            alert("Return request submitted successfully");
+            alert("Request submitted successfully");
           }}
         />
       )}

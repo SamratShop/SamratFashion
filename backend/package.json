@@ -32,6 +32,7 @@
     "test:inventory": "tsc && node dist/tests/inventory-allocations.test.js",
     "test:inventory-adjustment": "tsc && node dist/tests/admin-inventory-atomic.test.js",
     "test:return-concurrency": "tsc && node dist/tests/return-request-concurrency.test.js",
+    "test:direct-exchange": "tsc && node dist/tests/direct-exchange.test.js",
     "test:review": "tsc && node dist/tests/review-delivery-validation.test.js",
     "test:bulk": "tsc && node dist/tests/bulk-quote-concurrency.test.js",
     "test:bulk-disable": "tsc && node dist/tests/bulk-orders-disabled.test.js",
