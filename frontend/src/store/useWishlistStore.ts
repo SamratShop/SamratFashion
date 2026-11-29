@@ -124,25 +124,34 @@ export function isItemInWishlist(
   });
 }
 
+let fetchWishlistPromise: Promise<void> | null = null;
+
 export const useWishlistStore = create<WishlistState>((set, get) => ({
   items: [],
   isLoading: false,
   error: null,
 
   fetchWishlist: async () => {
-    set({ isLoading: true, error: null });
-    try {
-      const res = await api.get("/wishlist");
-      set({ items: res.data.data.items });
-    } catch (error: unknown) {
-      const is401 = error && typeof error === "object" && "response" in error && error.response && typeof error.response === "object" && "status" in error.response && error.response.status === 401;
-      if (!is401) {
-        const errMessage = error && typeof error === "object" && "response" in error && error.response && typeof error.response === "object" && "data" in error.response && error.response.data && typeof error.response.data === "object" && "message" in error.response.data ? String(error.response.data.message) : "Failed to load wishlist";
-        set({ error: errMessage });
-      }
-    } finally {
-      set({ isLoading: false });
+    if (fetchWishlistPromise) return fetchWishlistPromise;
+    if (get().items.length === 0) {
+      set({ isLoading: true, error: null });
     }
+    fetchWishlistPromise = (async () => {
+      try {
+        const res = await api.get("/wishlist");
+        set({ items: res.data?.data?.items || [] });
+      } catch (error: unknown) {
+        const is401 = error && typeof error === "object" && "response" in error && error.response && typeof error.response === "object" && "status" in error.response && error.response.status === 401;
+        if (!is401) {
+          const errMessage = error && typeof error === "object" && "response" in error && error.response && typeof error.response === "object" && "data" in error.response && error.response.data && typeof error.response.data === "object" && "message" in error.response.data ? String(error.response.data.message) : "Failed to load wishlist";
+          set({ error: errMessage });
+        }
+      } finally {
+        set({ isLoading: false });
+        fetchWishlistPromise = null;
+      }
+    })();
+    return fetchWishlistPromise;
   },
 
   toggleWishlist: async (productId, variantId = undefined, selectedColor = undefined) => {

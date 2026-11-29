@@ -133,6 +133,7 @@ export function SignInRequiredState({
           <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
             {config.title}
           </h1>
+          <h2 className="sr-only">{config.eyebrow}</h2>
           <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
             {config.description}
           </p>

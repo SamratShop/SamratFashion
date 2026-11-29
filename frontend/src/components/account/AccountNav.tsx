@@ -43,9 +43,13 @@ export function AccountNav({ currentTab, activeCount }: AccountNavProps) {
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
-                {isActive && typeof activeCount === "number" && activeCount > 0 && (
-                  <span className="bg-white/20 text-white text-[10px] px-1.5 py-0.2 rounded-full font-mono">
-                    {activeCount}
+                {isActive && (
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block ${
+                    typeof activeCount === "number" && activeCount > 0
+                      ? "bg-white/20 text-white"
+                      : "bg-transparent text-transparent"
+                  }`}>
+                    {typeof activeCount === "number" && activeCount > 0 ? activeCount : ""}
                   </span>
                 )}
               </Link>
