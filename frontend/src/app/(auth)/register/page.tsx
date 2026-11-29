@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, Loader2, Info } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
@@ -136,7 +136,7 @@ function RegisterForm() {
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-5 sm:p-8 space-y-5 sm:space-y-6">
+        <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">SAMRAT FASHION</p>
             <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
@@ -147,9 +147,22 @@ function RegisterForm() {
             </p>
           </div>
 
-          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface-variant leading-relaxed">
-            <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <span>Create a free account to add items to your bag, save wishlists, and track your orders.</span>
+          <GoogleAuthButton
+            label="Sign up with Google"
+            redirectTo={redirectTarget}
+            captchaToken={captchaToken}
+            onError={(err) => setApiError(err)}
+          />
+
+          <div className="relative my-3 sm:my-4">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-outline-variant/40" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
+                or continue with email
+              </span>
+            </div>
           </div>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -159,7 +172,7 @@ function RegisterForm() {
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="name">
                 Full Name
               </label>
@@ -173,7 +186,7 @@ function RegisterForm() {
               {errors.name && <p className="text-xs text-red-500">{errors.name.message}</p>}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="email">
                 Email Address
               </label>
@@ -187,7 +200,7 @@ function RegisterForm() {
               {errors.email && <p className="text-xs text-red-500">{errors.email.message}</p>}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="phone">
                 Phone Number <span className="text-muted-foreground font-normal">(Optional)</span>
               </label>
@@ -201,7 +214,7 @@ function RegisterForm() {
               {errors.phone && <p className="text-xs text-red-500">{errors.phone.message}</p>}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="password">
                 Password
               </label>
@@ -228,7 +241,7 @@ function RegisterForm() {
               {errors.password && <p className="text-xs text-red-500">{errors.password.message}</p>}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="confirmPassword">
                 Confirm Password
               </label>
@@ -272,30 +285,13 @@ function RegisterForm() {
               onError={(message) => setApiError(message)}
             />
 
-            <Button type="submit" className="w-full h-12 font-mono uppercase tracking-wider font-bold text-xs mt-2" disabled={isLoading}>
+            <Button type="submit" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs mt-1" disabled={isLoading}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Create Account
             </Button>
           </form>
 
-          <div className="relative my-4">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-outline-variant/40" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
-                Or sign up with
-              </span>
-            </div>
-          </div>
-
-          <GoogleAuthButton
-            label="Sign up with Google"
-            redirectTo={redirectTarget}
-            onError={(err) => setApiError(err)}
-          />
-
-          <div className="mt-8 text-center text-sm text-muted-foreground">
+          <div className="mt-4 text-center text-sm text-muted-foreground">
             Already have an account?{" "}
             <Link
               href={loginHref}
