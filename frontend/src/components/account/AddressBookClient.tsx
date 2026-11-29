@@ -316,77 +316,46 @@ export function AddressBookClient() {
   };
 
   if (authLoading) {
-    const cachedCount = addresses.length;
     return (
-      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[720px]">
-        <AccountNav currentTab="addresses" activeCount={cachedCount > 0 ? cachedCount : undefined} />
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 pb-6 border-b border-outline-variant/40">
+      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[629px] sm:min-h-[620px]">
+        <AccountNav key="account-nav" currentTab="addresses" />
+        <div key="addresses-header" className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 pb-6 border-b border-outline-variant/40">
           <div>
             <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
               <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
                 SAVED ADDRESSES
               </h1>
-              {cachedCount > 0 ? (
-                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
-                  {cachedCount} {cachedCount === 1 ? "Address" : "Addresses"}
-                </span>
-              ) : (
-                <div className="h-5 w-20 bg-surface-container rounded-md" />
-              )}
+              <span className="inline-flex items-center min-h-[22px]">
+                <div className="h-5 w-[73px] bg-surface-container rounded-md" />
+              </span>
             </div>
             <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl leading-relaxed">
               Manage your delivery destinations and set your default shipping address for faster checkout.
             </p>
           </div>
-          <div className="h-[44px] w-full sm:w-44 bg-surface-container rounded-lg shrink-0" />
+          <div className="h-[44px] w-full sm:w-[172px] bg-surface-container rounded-lg shrink-0" />
         </div>
-        {cachedCount > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-            {Array.from({ length: cachedCount }).map((_, i) => (
-              <div
-                key={i}
-                className={`rounded-2xl p-5 sm:p-6 flex flex-col justify-between min-h-[330px] bg-surface-container-lowest ${
-                  i === 0
-                    ? "border-2 border-outline-variant/40"
-                    : "border border-outline-variant/30"
-                }`}
-              >
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center">
-                    <div className="h-5 w-16 bg-surface-container-high rounded-md" />
-                    <div className="h-4 w-14 bg-surface-container-high rounded" />
-                  </div>
-                  <div className="h-6 w-3/4 bg-surface-container-high rounded mt-2" />
-                  <div className="h-4 w-full bg-surface-container-low rounded" />
-                  <div className="h-4 w-2/3 bg-surface-container-low rounded" />
-                  <div className="h-4 w-1/2 bg-surface-container-low rounded" />
-                  <div className="pt-2 flex gap-2">
-                    <div className="h-6 w-28 bg-surface-container-low rounded-md" />
-                  </div>
-                </div>
-                <div className="pt-4 border-t border-outline-variant/20 flex justify-between items-center">
-                  <div className="h-8 w-20 bg-surface-container-high rounded-lg" />
-                  <div className="h-8 w-24 bg-surface-container-low rounded-lg" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-2xl p-5 sm:p-6 min-h-[340px] flex flex-col justify-between">
+        <div key="addresses-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          <div className="rounded-2xl p-5 sm:p-6 flex flex-col justify-between min-h-[330px] sm:min-h-[362px] bg-surface-container-lowest border-2 border-outline-variant/40">
             <div className="space-y-3">
               <div className="flex justify-between items-center">
                 <div className="h-5 w-16 bg-surface-container-high rounded-md" />
                 <div className="h-4 w-14 bg-surface-container-high rounded" />
               </div>
-              <div className="h-6 w-1/3 bg-surface-container-high rounded mt-2" />
+              <div className="h-6 w-3/4 bg-surface-container-high rounded mt-2" />
+              <div className="h-4 w-full bg-surface-container-low rounded" />
+              <div className="h-4 w-2/3 bg-surface-container-low rounded" />
               <div className="h-4 w-1/2 bg-surface-container-low rounded" />
-              <div className="h-4 w-1/3 bg-surface-container-low rounded" />
+              <div className="pt-2 flex gap-2">
+                <div className="h-6 w-28 bg-surface-container-low rounded-md" />
+              </div>
             </div>
             <div className="pt-4 border-t border-outline-variant/20 flex justify-between items-center">
-              <div className="h-8 w-24 bg-surface-container-high rounded-lg" />
+              <div className="h-8 w-20 bg-surface-container-high rounded-lg" />
+              <div className="h-8 w-24 bg-surface-container-low rounded-lg" />
             </div>
           </div>
-        )}
+        </div>
       </div>
     );
   }
@@ -396,7 +365,7 @@ export function AddressBookClient() {
   }
 
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 min-h-[620px]">
+    <>
       {/* Toast Feedback Notification */}
       <AnimatePresence>
         {toast && (
@@ -439,11 +408,12 @@ export function AddressBookClient() {
         )}
       </AnimatePresence>
 
-      {/* Account Navigation & Breadcrumbs */}
-      <AccountNav currentTab="addresses" activeCount={addresses.length} />
+      <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 min-h-[629px] sm:min-h-[620px]">
+        {/* Account Navigation & Breadcrumbs */}
+        <AccountNav key="account-nav" currentTab="addresses" activeCount={addresses.length} />
 
-      {/* Header Section */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 pb-6 border-b border-outline-variant/40">
+        {/* Header Section */}
+        <div key="addresses-header" className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 pb-6 border-b border-outline-variant/40">
         <div>
           <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
             <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
@@ -451,9 +421,9 @@ export function AddressBookClient() {
             </h1>
             <span className="inline-flex items-center min-h-[22px]">
               {isLoading ? (
-                <span className="h-5 w-20 bg-surface-container rounded-md inline-block animate-pulse" />
+                <span className="h-5 w-[73px] bg-surface-container rounded-md inline-block animate-pulse" />
               ) : addresses.length > 0 ? (
-                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
+                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums min-w-[73px] text-center inline-flex items-center justify-center">
                   {addresses.length} {addresses.length === 1 ? "Address" : "Addresses"}
                 </span>
               ) : null}
@@ -466,7 +436,7 @@ export function AddressBookClient() {
 
         <button
           onClick={() => handleOpenDrawer()}
-          className="bg-neutral-950 text-white hover:bg-neutral-800 font-mono text-xs uppercase tracking-wider font-bold py-3 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm active:scale-[0.99] min-h-[44px] shrink-0"
+          className="bg-neutral-950 text-white hover:bg-neutral-800 font-mono text-xs uppercase tracking-wider font-bold py-3 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 w-full sm:w-[172px] shadow-sm active:scale-[0.99] min-h-[44px] shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Add New Address</span>
@@ -475,19 +445,26 @@ export function AddressBookClient() {
 
       {/* Main Content: Loading, Empty, or Address Grid */}
       {isLoading && addresses.length === 0 ? (
-        /* Skeleton Loading Cards - single full-width min-h block when no count is known */
-        <div className="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-2xl p-5 sm:p-6 min-h-[340px] animate-pulse flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex justify-between items-center">
-              <div className="h-5 w-16 bg-surface-container-high rounded-md" />
-              <div className="h-4 w-14 bg-surface-container-high rounded" />
+        /* Skeleton Loading Cards */
+        <div key="addresses-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 animate-pulse">
+          <div className="rounded-2xl p-5 sm:p-6 flex flex-col justify-between min-h-[330px] sm:min-h-[362px] bg-surface-container-lowest border-2 border-outline-variant/40">
+            <div className="space-y-3">
+              <div className="flex justify-between items-center">
+                <div className="h-5 w-16 bg-surface-container-high rounded-md" />
+                <div className="h-4 w-14 bg-surface-container-high rounded" />
+              </div>
+              <div className="h-6 w-3/4 bg-surface-container-high rounded mt-2" />
+              <div className="h-4 w-full bg-surface-container-low rounded" />
+              <div className="h-4 w-2/3 bg-surface-container-low rounded" />
+              <div className="h-4 w-1/2 bg-surface-container-low rounded" />
+              <div className="pt-2 flex gap-2">
+                <div className="h-6 w-28 bg-surface-container-low rounded-md" />
+              </div>
             </div>
-            <div className="h-6 w-1/3 bg-surface-container-high rounded mt-2" />
-            <div className="h-4 w-1/2 bg-surface-container-low rounded" />
-            <div className="h-4 w-1/3 bg-surface-container-low rounded" />
-          </div>
-          <div className="pt-4 border-t border-outline-variant/20 flex justify-between items-center">
-            <div className="h-8 w-24 bg-surface-container-high rounded-lg" />
+            <div className="pt-4 border-t border-outline-variant/20 flex justify-between items-center">
+              <div className="h-8 w-20 bg-surface-container-high rounded-lg" />
+              <div className="h-8 w-24 bg-surface-container-low rounded-lg" />
+            </div>
           </div>
         </div>
       ) : addresses.length === 0 ? (
@@ -512,7 +489,7 @@ export function AddressBookClient() {
         </div>
       ) : (
         /* Address Cards Grid */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+        <div key="addresses-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
           {addresses.map((address) => {
             const isDefault = address.isDefault;
             const isDeleting = deletingId === address._id;
@@ -521,7 +498,7 @@ export function AddressBookClient() {
             return (
               <div
                 key={address._id}
-                className={`rounded-2xl p-5 sm:p-6 relative flex flex-col justify-between transition-all duration-200 streetwear-card min-h-[330px] ${
+                className={`rounded-2xl p-5 sm:p-6 relative flex flex-col justify-between transition-all duration-200 streetwear-card min-h-[330px] sm:min-h-[362px] ${
                   isDefault
                     ? "bg-surface-container-lowest border-2 border-neutral-950 shadow-sm"
                     : "bg-surface-container-lowest border border-outline-variant/60 hover:border-neutral-400 hover:shadow-sm"
@@ -1205,5 +1182,6 @@ export function AddressBookClient() {
         )}
       </AnimatePresence>
     </div>
+    </>
   );
 }
