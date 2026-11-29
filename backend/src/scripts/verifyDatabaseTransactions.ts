@@ -25,7 +25,7 @@ async function main(): Promise<void> {
   const maskedUri = uri.replace(/\/\/[^:]+:[^@]+@/, "//***:***@");
 
   console.log("\n=======================================================");
-  console.log("🔍 Samrat Fashion Database Transaction Verification");
+  console.log("🔍 Virasat Club Database Transaction Verification");
   console.log("=======================================================");
   console.log(`Target: ${maskedUri}`);
   console.log(`Connecting to MongoDB...`);

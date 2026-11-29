@@ -184,7 +184,7 @@ function computeNewSku({
 function generateAutoSeoTitle(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "";
-  const suffix = " — Samrat Fashion";
+  const suffix = " — Virasat Club";
   if (trimmed.length + suffix.length <= 60) {
     return `${trimmed}${suffix}`;
   }
@@ -220,7 +220,7 @@ function generateAutoSeoDescription(params: {
   // Synthesize from product attributes
   const parts: string[] = [];
   if (cleanName) {
-    parts.push(`Shop ${cleanName} online at Samrat Fashion.`);
+    parts.push(`Shop ${cleanName} online at Virasat Club.`);
   }
 
   const specParts: string[] = [];
@@ -2630,11 +2630,11 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 </p>
                 <h4 className="text-base text-[#1a0dab] dark:text-[#8ab4f8] hover:underline font-medium cursor-pointer line-clamp-1">
                   {formData.seo?.title ? (
-                    formData.seo.title.includes("Samrat Fashion") ? formData.seo.title : `${formData.seo.title} — Samrat Fashion`
+                    formData.seo.title.includes("Virasat Club") ? formData.seo.title : `${formData.seo.title} — Virasat Club`
                   ) : formData.name ? (
-                    `${formData.name} — Samrat Fashion`
+                    `${formData.name} — Virasat Club`
                   ) : (
-                    "Product Title — Samrat Fashion"
+                    "Product Title — Virasat Club"
                   )}
                 </h4>
                 <p className="text-xs text-[#4d5156] dark:text-[#bdc1c6] line-clamp-2 leading-relaxed">
@@ -2677,7 +2677,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                     setSeoTitleManuallyEdited(true);
                     setFormData((prev) => ({ ...prev, seo: { ...prev.seo, title: e.target.value } }));
                   }}
-                  placeholder={formData.name ? `${formData.name} — Samrat Fashion` : "e.g. Classic 4-Pocket Nehru Jacket — Samrat Fashion"}
+                  placeholder={formData.name ? `${formData.name} — Virasat Club` : "e.g. Classic 4-Pocket Nehru Jacket — Virasat Club"}
                 />
               </div>
 

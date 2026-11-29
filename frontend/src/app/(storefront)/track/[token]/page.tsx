@@ -3,7 +3,7 @@ import { TrackOrderClient } from "./TrackOrderClient";
 
 export const metadata: Metadata = {
   title: "Track Package Delivery",
-  description: "View real-time fulfillment and delivery progress for your Samrat Fashion package.",
+  description: "View real-time fulfillment and delivery progress for your Virasat Club package.",
   robots: {
     index: false,
     follow: false,

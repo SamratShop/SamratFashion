@@ -413,7 +413,7 @@ if (require.main === module) {
     }
 
     console.log('╔══════════════════════════════════════════════════════════════════════╗');
-    console.log('║   SamratFashion — Webhook TTL Index Migration & Safety Inspection    ║');
+    console.log('║   VirasatClub — Webhook TTL Index Migration & Safety Inspection       ║');
     console.log('╚══════════════════════════════════════════════════════════════════════╝\n');
 
     await mongoose.connect(mongoUri);

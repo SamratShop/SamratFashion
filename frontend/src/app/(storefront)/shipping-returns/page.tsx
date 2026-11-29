@@ -7,7 +7,7 @@ import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
 export const metadata: Metadata = {
   title: "Shipping & Returns Policy",
   description:
-    "Shipping timelines, delivery fees, 7-day return rules, and refund timelines for Samrat Fashion orders across India.",
+    "Shipping timelines, delivery fees, 7-day return rules, and refund timelines for Virasat Club orders across India.",
   alternates: {
     canonical: "/shipping-returns",
   },

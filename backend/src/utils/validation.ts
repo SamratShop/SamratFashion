@@ -26,7 +26,7 @@ export async function checkPwnedPassword(password: string): Promise<boolean> {
     const timeout = setTimeout(() => controller.abort(), 2000);
 
     const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
-      headers: { "User-Agent": "SamratFashion-SecurityCheck" },
+      headers: { "User-Agent": "VirasatClub-SecurityCheck" },
       signal: controller.signal,
     });
     clearTimeout(timeout);

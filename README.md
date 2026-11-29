@@ -1,4 +1,4 @@
-#Samrat Fashion
+# Virasat Club
 
 **India's Premium Destination for Oversized & Custom Graphic Tees**
 
@@ -246,4 +246,4 @@ Built on Material Design 3 (Material You) tokens:
 
 ## License
 
-Private — Samrat Fashion Internal Use Only
+Private — Virasat Club Internal Use Only

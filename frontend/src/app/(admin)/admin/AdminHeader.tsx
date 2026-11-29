@@ -75,7 +75,7 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
         </button>
 
         <h2 className="font-headline-sm text-sm font-black text-on-surface tracking-tight hidden sm:block shrink-0">
-          SAMRAT FASHION OPS
+          VIRASAT CLUB OPS
         </h2>
         <div className="h-4 w-px bg-outline-variant/60 mx-1 hidden sm:block shrink-0" />
         <span className="font-mono text-xs text-on-surface-variant truncate font-bold uppercase">{getPageTitle()}</span>

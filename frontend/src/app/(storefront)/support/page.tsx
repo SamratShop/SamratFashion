@@ -8,14 +8,14 @@ export const revalidate = 60;
 export const metadata: Metadata = {
   title: "Customer Support Center & FAQs",
   description:
-    "Get instant help with order tracking, returns, payments, and Nehru jacket & menswear care at Samrat Fashion. Express Pan-India support.",
+    "Get instant help with order tracking, returns, payments, and Nehru jacket & menswear care at Virasat Club. Express Pan-India support.",
   alternates: {
     canonical: "/support",
   },
   openGraph: {
-    title: "Customer Support & FAQs | Samrat Fashion",
+    title: "Customer Support & FAQs",
     description:
-      "Get instant help with your Samrat Fashion orders, delivery tracking, returns, and garment care.",
+      "Get instant help with your Virasat Club orders, delivery tracking, returns, and garment care.",
     url: "/support",
     type: "website",
   },

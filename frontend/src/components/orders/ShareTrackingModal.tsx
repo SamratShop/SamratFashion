@@ -35,7 +35,7 @@ export function ShareTrackingModal({
   };
 
   const shareUrl = token ? `${getBaseUrl()}/track/${token}` : "";
-  const shareText = `Track delivery progress for Samrat Fashion Order #${orderNumber} here: ${shareUrl}`;
+  const shareText = `Track delivery progress for Virasat Club Order #${orderNumber} here: ${shareUrl}`;
 
   useEffect(() => {
     if (initialToken) {
@@ -104,7 +104,7 @@ export function ShareTrackingModal({
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({
-          title: `Track Order #${orderNumber} | Samrat Fashion`,
+          title: `Track Order #${orderNumber} | Virasat Club`,
           text: `Track the delivery progress of order #${orderNumber}:`,
           url: shareUrl,
         });

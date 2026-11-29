@@ -54,7 +54,7 @@ export function sanitizeTrackingUrl(rawUrl?: string | null): string | undefined 
       'shiprocket.co',
       'dtdc.in',
       'indiapost.gov.in',
-      'samratfashion.com',
+      'virasatclub.com',
     ];
 
     const hostname = parsed.hostname.toLowerCase();
@@ -728,7 +728,7 @@ export const approveOrderMockup = catchAsync(async (req: AuthRequest, res: Respo
     eventType: 'MOCKUP_APPROVED',
     entityType: 'ORDER',
     entityId: order._id,
-    recipientEmail: req.user.email || 'support@samratfashion.com',
+    recipientEmail: req.user.email || 'support@virasatclub.com',
     data: { orderNumber: order.orderNumber },
   });
 
@@ -792,7 +792,7 @@ export const requestOrderRevision = catchAsync(async (req: AuthRequest, res: Res
     eventType: 'MOCKUP_REVISION_REQUESTED',
     entityType: 'ORDER',
     entityId: order._id,
-    recipientEmail: 'support@samratfashion.com',
+    recipientEmail: 'support@virasatclub.com',
     data: { orderNumber: order.orderNumber, note },
   });
 

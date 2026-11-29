@@ -34,21 +34,21 @@ test("Fix 2 & 3: Empty-state and catalog copy contains no streetwear terms", () 
 test("Fix 1: Title metadata normalizer strips duplicate brand suffix", () => {
   const normalizeTitle = (rawTitle: string, productName: string) => {
     const cleanTitle =
-      rawTitle.replace(/\s*[-|—•]\s*Samrat\s+Fashion.*$/i, "").trim() || productName;
-    return `${cleanTitle} | Samrat Fashion`;
+      rawTitle.replace(/\s*[-|—•]\s*(?:Samrat\s+Fashion|Virasat\s+Club).*$/i, "").trim() || productName;
+    return `${cleanTitle} | Virasat Club`;
   };
 
   assert.strictEqual(
     normalizeTitle("Classic 4-Pocket Nehru Jacket — Samrat Fashion", "Classic 4-Pocket Nehru Jacket"),
-    "Classic 4-Pocket Nehru Jacket | Samrat Fashion"
+    "Classic 4-Pocket Nehru Jacket | Virasat Club"
   );
   assert.strictEqual(
     normalizeTitle("Classic 4-Pocket Nehru Jacket | Samrat Fashion", "Classic 4-Pocket Nehru Jacket"),
-    "Classic 4-Pocket Nehru Jacket | Samrat Fashion"
+    "Classic 4-Pocket Nehru Jacket | Virasat Club"
   );
   assert.strictEqual(
     normalizeTitle("Classic 4-Pocket Nehru Jacket", "Classic 4-Pocket Nehru Jacket"),
-    "Classic 4-Pocket Nehru Jacket | Samrat Fashion"
+    "Classic 4-Pocket Nehru Jacket | Virasat Club"
   );
 });
 

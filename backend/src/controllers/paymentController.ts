@@ -111,7 +111,7 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
             razorpayOrderId: activeAttempt.razorpayOrderId,
             amount: amountInPaise,
             currency: order.currency || 'INR',
-            name: "Samrat Fashion",
+            name: "Virasat Club",
             description: `Order ${order.orderNumber}`
           }
         });
@@ -186,7 +186,7 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
           razorpayOrderId: rpOrder.id,
           amount: rpOrder.amount,
           currency: rpOrder.currency,
-          name: "Samrat Fashion",
+          name: "Virasat Club",
           description: `Order ${order.orderNumber}`
         }
       });

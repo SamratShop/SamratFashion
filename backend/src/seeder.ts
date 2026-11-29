@@ -7,7 +7,7 @@ import { Category } from "./models/Category";
 import { runTaxonomyMigration } from "./scripts/migrateTaxonomy";
 
 async function seed() {
-  console.log("🌱 Running SamratFashion Database Seeder...");
+  console.log("🌱 Running VirasatClub Database Seeder...");
 
   const mongoUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/samrat_fashion";
   await mongoose.connect(mongoUri);

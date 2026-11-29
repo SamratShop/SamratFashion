@@ -44,7 +44,7 @@ const FALLBACK_PRODUCTS: CatalogProduct[] = [
     name: "Classic Mandarin Collar Textured Nehru Jacket",
     slug: "classic-mandarin-collar-textured-nehru-jacket",
     description:
-      "Elevate your festive and formal wardrobe with the Samrat Fashion Classic Mandarin Collar Nehru Jacket. Crafted from a premium woven suiting fabric with a refined matte texture, this tailored sleeveless waistcoat offers sharp structure and effortless comfort. Key Features: Structured Bandhgala / Mandarin collar with 5-button front placket; Single chest welt pocket and two waist jetted pockets; Tailored fit designed for effortless layering over shirts or kurtas; Ideal for festive gatherings, weddings, and formal occasions; Dry clean recommended; warm iron on reverse.",
+      "Elevate your festive and formal wardrobe with the Virasat Club Classic Mandarin Collar Nehru Jacket. Crafted from a premium woven suiting fabric with a refined matte texture, this tailored sleeveless waistcoat offers sharp structure and effortless comfort. Key Features: Structured Bandhgala / Mandarin collar with 5-button front placket; Single chest welt pocket and two waist jetted pockets; Tailored fit designed for effortless layering over shirts or kurtas; Ideal for festive gatherings, weddings, and formal occasions; Dry clean recommended; warm iron on reverse.",
     basePrice: 500,
     mrp: 1000,
     status: "ACTIVE",
@@ -233,19 +233,19 @@ export async function GET() {
     })
     .join("\n\n");
 
-  const body = `# Samrat Fashion — Comprehensive Product & Store Catalog
+  const body = `# Virasat Club — Comprehensive Product & Store Catalog
 
 > Contemporary Indian menswear crafted for festive, formal, and everyday dressing — structured Nehru jackets, coti, and wardrobe essentials with express Pan-India delivery.
 
 ## Key Information
-- Brand: Samrat Fashion
+- Brand: Virasat Club
 - Category: Contemporary Indian Menswear (Nehru jackets, coti, Modi jackets, tailored ethnic wear)
 - Delivery: Pan-India express delivery available across all major pincodes (24–48h dispatch)
 - Payment: Prepaid online only via Razorpay (UPI, Credit/Debit Cards, Net Banking, Wallets). Cash on Delivery (COD) is currently unavailable to guarantee swift contactless express dispatch across India.
 - Shipping: Free express shipping on all orders ₹399 and above; flat ₹45 on orders below ₹399.
 - Returns & Exchanges: 7-day easy returns policy for unworn, unwashed garments with original tags intact. Direct size exchanges available via Support tickets.
 - Ordering Requirement: Account login is required for placing orders (no guest checkout).
-- Customer Support: support@samratfashion.com | +91-62621-27724 (Mon–Sat 10:00 AM – 7:00 PM IST)
+- Customer Support: support@virasatclub.com | +91-62621-27724 (Mon–Sat 10:00 AM – 7:00 PM IST)
 
 ## Key Pages & Navigation
 - Shop All: ${baseUrl}/shop

@@ -87,7 +87,7 @@ async function main(): Promise<void> {
   }
 
   console.log("=================================================================");
-  console.log("       SAMRAT FASHION — DATABASE WIPE & RESET SCRIPT            ");
+  console.log("       VIRASAT CLUB — DATABASE WIPE & RESET SCRIPT            ");
   console.log("=================================================================");
   console.log(`Mode: ${isConfirm ? "LIVE EXECUTION (--confirm)" : "DRY RUN (read-only)"}\n`);
 

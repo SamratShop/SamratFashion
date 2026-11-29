@@ -60,7 +60,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
         <div className="col-span-1 md:col-span-4 flex flex-col gap-4">
           <Link href="/" className="font-headline-lg text-2xl font-black text-white flex items-center gap-2">
             <span className="w-2.5 h-2.5 bg-white rounded-xs rotate-45"></span>
-            SAMRAT FASHION
+            VIRASAT CLUB
           </Link>
           <p className="text-neutral-400 max-w-sm text-xs leading-relaxed">
             Contemporary Indian menswear crafted for festive, formal, and everyday wear. Structured Nehru jackets, coti, and timeless wardrobe essentials.
@@ -86,7 +86,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
             </p>
             <p className="flex items-center gap-2 text-neutral-400 font-mono text-[11px]">
               <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
-              <span>SAMRAT FASHION &bull; NEW DELHI, INDIA</span>
+              <span>VIRASAT CLUB &bull; NEW DELHI, INDIA</span>
             </p>
           </div>
         </div>
@@ -118,7 +118,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
         <div className="col-span-1 md:col-span-4 flex flex-col gap-3">
           <h3 className="font-mono text-xs uppercase text-neutral-100 font-bold tracking-wider mb-1">STAY UPDATED</h3>
           <p className="text-xs text-neutral-400 leading-relaxed">
-            Join our mailing list for new arrivals, festive edits, and seasonal offers from Samrat Fashion.
+            Join our mailing list for new arrivals, festive edits, and seasonal offers from Virasat Club.
           </p>
           <NewsletterForm />
           <p className="text-[11px] text-neutral-400">
@@ -131,11 +131,11 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
         </div>
         <div className="col-span-1 md:col-span-12 mt-8 pt-6 border-t border-neutral-800/80 flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-neutral-400">
           <p className="font-mono text-[11px]">
-            &copy; {new Date().getFullYear()} SAMRAT FASHION. ALL RIGHTS RESERVED.
+            &copy; {new Date().getFullYear()} VIRASAT CLUB. ALL RIGHTS RESERVED.
           </p>
           <div className="flex flex-wrap gap-4 sm:gap-6 font-mono text-[11px]">
-            <Link href="/support#about" aria-label="About Samrat Fashion brand" className="hover:text-white transition-colors">About Us</Link>
-            <Link href="/support" aria-label="Contact Samrat Fashion support" className="hover:text-white transition-colors">Contact Us</Link>
+            <Link href="/support#about" aria-label="About Virasat Club brand" className="hover:text-white transition-colors">About Us</Link>
+            <Link href="/support" aria-label="Contact Virasat Club support" className="hover:text-white transition-colors">Contact Us</Link>
             <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
             <Link href="/shipping-returns" className="hover:text-white transition-colors">Shipping &amp; Returns</Link>

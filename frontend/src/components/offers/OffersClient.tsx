@@ -72,7 +72,7 @@ export default function OffersClient({
         <div className="max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop text-center space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/90 border border-white/20 font-mono text-[11px] uppercase font-bold">
             <Sparkles className="w-3.5 h-3.5" />
-            OFFICIAL SAMRAT FASHION PROMOTIONS
+            OFFICIAL VIRASAT CLUB PROMOTIONS
           </div>
           <h1 className="font-headline-lg text-3xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight text-white">
             EXCLUSIVE OFFERS &amp; DEALS

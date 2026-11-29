@@ -98,7 +98,7 @@ export const sendAdminOrderDigest = catchAsync(async (_req: Request, res: Respon
   const orderNumbers = newOrders.map((o) => `#${o.orderNumber}`).join(', ');
   const totalValue = newOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
-  const title = `${count} naye order${count > 1 ? 's' : ''} — Samrat Fashion`;
+  const title = `${count} naye order${count > 1 ? 's' : ''} — Virasat Club`;
   const body = `${count} naye order${count > 1 ? 's' : ''} (${orderNumbers}) — total ₹${totalValue.toLocaleString('en-IN')}`;
 
   // Advance state before dispatching so overlapping retries never double-send

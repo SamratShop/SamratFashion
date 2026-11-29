@@ -349,7 +349,7 @@ export const getPackingSlipPDF = async (req: AuthRequest, res: Response) => {
       size: 'A4',
       info: {
         Title: `Packing Slip - ${order.orderNumber}`,
-        Author: 'Samrat Fashion (THREADVIBE)',
+        Author: 'Virasat Club',
         Subject: `Warehouse Packing Slip #${order.orderNumber}`,
       },
     });

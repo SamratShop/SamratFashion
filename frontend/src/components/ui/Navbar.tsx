@@ -197,7 +197,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             <Link href="/" className="flex flex-col group">
               <span className="font-headline-lg text-lg sm:text-xl md:text-2xl font-black tracking-[-0.04em] text-on-surface uppercase flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 bg-primary rounded-xs rotate-45 group-hover:rotate-90 transition-transform duration-300"></span>
-                SAMRAT FASHION
+                VIRASAT CLUB
               </span>
               <span className="font-mono text-[8px] sm:text-[9px] tracking-[0.25em] text-on-surface-variant uppercase -mt-0.5">
                 MENSWEAR &amp; APPAREL
@@ -456,7 +456,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   className="flex flex-col"
                 >
                   <span className="font-headline-lg text-xl font-black tracking-[-0.03em] text-white uppercase">
-                    SAMRAT FASHION
+                    VIRASAT CLUB
                   </span>
                   <span className="font-mono text-[9px] tracking-[0.25em] text-neutral-400 uppercase">
                     MENSWEAR &amp; APPAREL

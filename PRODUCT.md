@@ -1,7 +1,7 @@
-# THREADVIBE — Samrat Fashion Product Context
+# Virasat Club — Product Context
 
 ## Brand Identity & Positioning
-- **Brand**: THREADVIBE by Samrat Fashion
+- **Brand**: Virasat Club
 - **Positioning**: Premium Indian men's streetwear, oversized apparel, and on-demand custom printing studio.
 - **Core Aesthetic**: Contemporary urban streetwear, brutalist and editorial minimalism, Tokyo cyberpunk and underground graphic art.
 

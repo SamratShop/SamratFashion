@@ -5,7 +5,7 @@ import { SITE_CONFIG } from "@/lib/seo";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
-    "Learn how Samrat Fashion collects, protects, and securely processes personal data and Razorpay payment details.",
+    "Learn how Virasat Club collects, protects, and securely processes personal data and Razorpay payment details.",
   alternates: {
     canonical: "/privacy",
   },
@@ -26,7 +26,7 @@ export default function PrivacyPolicyPage() {
       <h1 className="text-3xl font-extrabold mb-6">Privacy Policy</h1>
       <div className="space-y-4 text-on-surface-variant leading-relaxed">
         <p><strong>Effective Date:</strong> August 29, 2026</p>
-        <p>At <strong>Samrat Fashion</strong>, we prioritize the privacy and security of your personal data.</p>
+        <p>At <strong>Virasat Club</strong>, we prioritize the privacy and security of your personal data.</p>
         <h2 className="text-xl font-bold text-on-surface mt-6">1. Information We Collect</h2>
         <p>We collect information required to fulfill orders, including name, phone number, shipping address, email, and transaction IDs provided during checkout.</p>
         <h2 className="text-xl font-bold text-on-surface mt-6">2. Payment Security</h2>

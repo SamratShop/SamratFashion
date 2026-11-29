@@ -477,7 +477,7 @@ export function AddressBookClient() {
             No Addresses Saved Yet
           </h2>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant mb-6 max-w-sm mx-auto leading-relaxed">
-            Add your delivery address for fast 1-click express checkout on Samrat Fashion.
+            Add your delivery address for fast 1-click express checkout on Virasat Club.
           </p>
           <button
             onClick={() => handleOpenDrawer()}

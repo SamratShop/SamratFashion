@@ -176,7 +176,7 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
           </div>
           <div className="flex items-center justify-between">
             <span className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-600 font-bold">
-              SAMRAT FASHION
+              VIRASAT CLUB
             </span>
             {permissionsData?.roleName && (
               <span className="font-mono text-[9.5px] bg-neutral-200 text-neutral-800 border border-neutral-300 px-1.5 py-0.5 rounded uppercase font-bold truncate max-w-[110px]">

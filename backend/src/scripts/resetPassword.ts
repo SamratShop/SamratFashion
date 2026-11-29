@@ -8,15 +8,15 @@ import { Session } from "../models/Session";
 
 async function main() {
   const args = process.argv.slice(2);
-  const email = args[0] || process.env.ADMIN_EMAIL || "admin@samratfashion.com";
+  const email = args[0] || process.env.ADMIN_EMAIL || "admin@virasatclub.com";
   const newPassword = args[1];
 
   if (!newPassword) {
     console.log("\n=======================================================");
-    console.log("🔒 Samrat Fashion Admin Password Reset CLI Utility");
+    console.log("🔒 Virasat Club Admin Password Reset CLI Utility");
     console.log("=======================================================");
     console.log("Usage:   npx ts-node src/scripts/resetPassword.ts <email> <newPassword>");
-    console.log("Example: npx ts-node src/scripts/resetPassword.ts admin@samratfashion.com MySecurePass@2026\n");
+    console.log("Example: npx ts-node src/scripts/resetPassword.ts admin@virasatclub.com MySecurePass@2026\n");
     process.exit(1);
   }
 

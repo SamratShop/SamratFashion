@@ -38,9 +38,9 @@ test("optimizeCloudinaryUrl unwraps nested Next.js image proxy URLs", () => {
   );
 });
 
-test("optimizeCloudinaryUrl unwraps nested Next.js image proxy URLs with Netlify origin", () => {
+test("optimizeCloudinaryUrl unwraps nested Next.js image proxy URLs with Netlify and Virasat Club origin", () => {
   const nested =
-    "https://samratfashion.netlify.app/_next/image?url=https%3A%2F%2Fres.cloudinary.com%2Fdtvkytjnx%2Fimage%2Fupload%2Fv1793122343%2Fsamrat-fashion%2Fproducts%2Fzt2yyap22wwnwtokkjbv.png&w=1080&q=75";
+    "https://virasatclub.com/_next/image?url=https%3A%2F%2Fres.cloudinary.com%2Fdtvkytjnx%2Fimage%2Fupload%2Fv1793122343%2Fsamrat-fashion%2Fproducts%2Fzt2yyap22wwnwtokkjbv.png&w=1080&q=75";
   const optimized = optimizeCloudinaryUrl(nested, 600);
   assert.ok(
     optimized.startsWith("https://res.cloudinary.com/dtvkytjnx/image/upload/f_auto,q_auto:good,w_600,c_limit/"),

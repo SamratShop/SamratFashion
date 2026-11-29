@@ -34,7 +34,7 @@ export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: {
-    absolute: "Samrat Fashion | Tailored Indian Menswear & Nehru Jackets",
+    absolute: "Virasat Club | Tailored Indian Menswear & Nehru Jackets",
   },
   description:
     "Shop tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
@@ -42,7 +42,7 @@ export const metadata: Metadata = {
     canonical: "/",
   },
   openGraph: {
-    title: "Samrat Fashion | Tailored Indian Menswear & Nehru Jackets",
+    title: "Virasat Club | Tailored Indian Menswear & Nehru Jackets",
     description:
       "Shop tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
     url: "/",
@@ -240,7 +240,7 @@ export default async function Homepage() {
               _id: "default-menswear-hero",
               image: "https://images.unsplash.com/photo-1552374196-1ab2a1c593e8?q=75&w=1920&auto=format&fit=crop",
               mobileImage: "https://images.unsplash.com/photo-1552374196-1ab2a1c593e8?q=75&w=640&auto=format&fit=crop",
-              title: "Tailored Indian Menswear & Nehru Jackets | Samrat Fashion 2026",
+              title: "Tailored Indian Menswear & Nehru Jackets | Virasat Club 2026",
               subtitle: "Structured Nehru jackets, coti, and festive menswear crafted in breathable woven fabrics with express shipping across India.",
               ctaLabel: firstCategory ? `EXPLORE ${firstCategory.name.toUpperCase()}` : "EXPLORE COLLECTION",
               ctaUrl: firstCategory ? `/shop?category=${encodeURIComponent(firstCategory.slug)}` : "/shop",
@@ -308,7 +308,7 @@ export default async function Homepage() {
                           </span>
                         </div>
                         <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-neutral-500">
-                          SAMRAT FASHION
+                          VIRASAT CLUB
                         </span>
                       </div>
                     )}

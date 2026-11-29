@@ -62,8 +62,8 @@ export class NodemailerEmailProvider implements IEmailProvider {
     senderName?: string;
   }) {
     this.name = config.providerLabel || 'smtp';
-    this.senderEmail = config.senderEmail || process.env.EMAIL_FROM || 'no-reply@samratfashion.com';
-    this.senderName = config.senderName || process.env.EMAIL_FROM_NAME || 'Samrat Fashion';
+    this.senderEmail = config.senderEmail || process.env.EMAIL_FROM || 'no-reply@virasatclub.com';
+    this.senderName = config.senderName || process.env.EMAIL_FROM_NAME || 'Virasat Club';
 
     const timeoutOptions = {
       connectionTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS) || 10_000,
@@ -130,8 +130,8 @@ export class BrevoEmailProvider implements IEmailProvider {
 
   constructor(apiKey: string, senderEmail?: string, senderName?: string) {
     this.client = new BrevoClient({ apiKey });
-    this.senderEmail = senderEmail || process.env.EMAIL_FROM || 'no-reply@samratfashion.com';
-    this.senderName = senderName || process.env.EMAIL_FROM_NAME || 'Samrat Fashion';
+    this.senderEmail = senderEmail || process.env.EMAIL_FROM || 'no-reply@virasatclub.com';
+    this.senderName = senderName || process.env.EMAIL_FROM_NAME || 'Virasat Club';
   }
 
   async sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
@@ -170,7 +170,7 @@ export class ResendEmailProvider implements IEmailProvider {
 
   constructor(apiKey: string, fromEmail?: string) {
     this.apiKey = apiKey;
-    this.fromEmail = fromEmail || process.env.EMAIL_FROM || 'Samrat Fashion <no-reply@samratfashion.com>';
+    this.fromEmail = fromEmail || process.env.EMAIL_FROM || 'Virasat Club <no-reply@virasatclub.com>';
   }
 
   async sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {

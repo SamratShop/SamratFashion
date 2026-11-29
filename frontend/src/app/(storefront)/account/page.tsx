@@ -4,16 +4,16 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { getBreadcrumbJsonLd, getFaqPageJsonLd, getAccountFaqs } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Customer Account Hub, Orders & Returns | Samrat Fashion",
+  title: "Customer Account Hub, Orders & Returns",
   description:
-    "Manage your Samrat Fashion customer account, track Nehru jacket and menswear orders, request size returns, update delivery addresses, and view invoices.",
+    "Manage your Virasat Club customer account, track Nehru jacket and menswear orders, request size returns, update delivery addresses, and view invoices.",
   alternates: {
     canonical: "/account",
   },
   openGraph: {
-    title: "Customer Account Hub, Orders & Returns | Samrat Fashion",
+    title: "Customer Account Hub, Orders & Returns",
     description:
-      "Manage your Samrat Fashion customer account, track Nehru jacket and menswear orders, request size returns, update delivery addresses, and view invoices.",
+      "Manage your Virasat Club customer account, track Nehru jacket and menswear orders, request size returns, update delivery addresses, and view invoices.",
     url: "/account",
     type: "website",
   },
@@ -37,7 +37,7 @@ export default function AccountPage() {
         id="account-faq-jsonld"
         data={getFaqPageJsonLd(
           getAccountFaqs(),
-          "Frequently asked questions regarding customer account management, order tracking, address books, and size returns at Samrat Fashion."
+          "Frequently asked questions regarding customer account management, order tracking, address books, and size returns at Virasat Club."
         )}
       />
       <AccountHubClient />

@@ -593,7 +593,7 @@ export function OrdersClient() {
               Your orders will appear here
             </h2>
             <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-md mx-auto leading-relaxed">
-              When you order tailored Nehru jackets or menswear from Samrat Fashion, your live delivery tracking, garments specs, and official GST invoices will be ready right here.
+              When you order tailored Nehru jackets or menswear from Virasat Club, your live delivery tracking, garments specs, and official GST invoices will be ready right here.
             </p>
           </div>
           <div className="p-4 bg-surface-container-low/80 rounded-xl border border-outline-variant/40 text-xs text-neutral-600 space-y-2 text-left font-mono">
