@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Star, Heart, Truck, Ruler, ShoppingBag, Loader2, ZoomIn, X, ChevronLeft, ChevronRight, ShieldCheck, RotateCcw, Check, ArrowRight, Share2, ChevronDown, HelpCircle, Sparkles } from "lucide-react";
+import { Star, Heart, Ruler, ShoppingBag, Loader2, ZoomIn, X, ChevronLeft, ChevronRight, ShieldCheck, Check, Share2, ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import type { ProductCardProps } from "@/components/catalog/ProductCard";
@@ -34,7 +34,6 @@ const PDPLightboxModal = dynamic(
 );
 import { useStoreSettings } from "@/lib/useStoreSettings";
 import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
-import { sanitizeProductDescriptionHtml } from "@/lib/sanitizeHtml";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { getProductFaqs } from "@/lib/seo";
 
@@ -185,7 +184,16 @@ export function PDPClient({
     () => Array.from(new Set(product.variants.map((v) => (v.size || "").trim()).filter(Boolean))),
     [product.variants]
   );
-  const productFaqs = useMemo(() => getProductFaqs(product), [product]);
+  // On the PDP only, filter getProductFaqs() to the 2 non-redundant questions (sizing advice and payment methods).
+  // Delivery, returns, and fabric care are already canonically covered in the tabbed Details block above.
+  const productFaqs = useMemo(() => {
+    const allFaqs = getProductFaqs(product);
+    return allFaqs.filter(
+      (f) =>
+        f.q === "How do I choose the right Nehru jacket size?" ||
+        f.q === "What payment methods do you accept?"
+    );
+  }, [product]);
   const colors = useMemo(
     () =>
       Array.from(
@@ -310,12 +318,38 @@ export function PDPClient({
     })();
     return rawImages.map((img) => optimizeCloudinaryUrl(img, 800));
   }, [selectedVariant, selectedColor, product.variants, product.images]);
-  // Defense in depth: never inject a raw product description, even though the
-  // backend now stores only allowlisted HTML.
-  const safeDescriptionHtml = useMemo(
-    () => sanitizeProductDescriptionHtml((product.description || "").replace(/\n/g, "<br />")),
-    [product.description]
-  );
+  const [activeDetailsTab, setActiveDetailsTab] = useState<
+    "description" | "specifications" | "delivery" | "care"
+  >("description");
+
+  const { descriptionIntro, deduplicatedBullets } = useMemo(() => {
+    const raw = (product.description || "").trim();
+    if (!raw) return { descriptionIntro: "", deduplicatedBullets: [] };
+
+    // Separate intro and key features
+    const parts = raw.split(/Key Features:\s*/i);
+    const introRaw = parts[0].trim();
+    const bulletsSection = parts[1] || "";
+
+    // Intro: max 2 sentences
+    const sentences = introRaw
+      .replace(/\r\n/g, "\n")
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const descriptionIntro = sentences.slice(0, 2).join(" ");
+
+    // Extract bullets and remove any bullet that only repeats collar / closure / pockets / fit / occasion / care
+    const repeatingRegex = /\b(collar|closure|pocket|fit|tailoring|occasion|care)\b/i;
+    const bulletLines = (bulletsSection || raw)
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("•") || line.startsWith("-") || line.startsWith("*"))
+      .map((line) => line.replace(/^[•\-*]\s*/, "").trim())
+      .filter((bullet) => !repeatingRegex.test(bullet));
+
+    return { descriptionIntro, deduplicatedBullets: bulletLines };
+  }, [product.description]);
 
   const touchStartX = useRef<number | null>(null);
 
@@ -873,57 +907,6 @@ export function PDPClient({
         </div>
       </div>
 
-      {/* ─── Tailoring Architecture & Garment Specs Card (Fills Left Void) ─── */}
-      <div className="hidden sm:block rounded-2xl border border-outline-variant/30 bg-surface-container-lowest p-5 space-y-4 shadow-2xs">
-        <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
-          <p className="font-mono text-xs uppercase font-bold tracking-wider text-on-surface flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-neutral-900 inline-block" />
-            <span>Tailoring Architecture &amp; Specifications</span>
-          </p>
-          <span className="font-mono text-[10px] text-neutral-500 uppercase font-semibold">VIRASAT MENSWEAR</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-          <div className="bg-surface-container-low/60 p-3 rounded-xl border border-outline-variant/20">
-            <span className="text-[10px] text-neutral-500 uppercase block mb-0.5">FABRIC WEAVE</span>
-            <span className="font-bold text-on-surface">{product.fabric || "Textured Woven Cotton Blend"}</span>
-          </div>
-          {product.gsm && product.gsm > 0 ? (
-            <div className="bg-surface-container-low/60 p-3 rounded-xl border border-outline-variant/20">
-              <span className="text-[10px] text-neutral-500 uppercase block mb-0.5">WEIGHT</span>
-              <span className="font-bold text-on-surface">{`${product.gsm} GSM`}</span>
-            </div>
-          ) : (
-            <div className="bg-surface-container-low/60 p-3 rounded-xl border border-outline-variant/20">
-              <span className="text-[10px] text-neutral-500 uppercase block mb-0.5">ORIGIN</span>
-              <span className="font-bold text-on-surface">Crafted in India</span>
-            </div>
-          )}
-          <div className="bg-surface-container-low/60 p-3 rounded-xl border border-outline-variant/20">
-            <span className="text-[10px] text-neutral-500 uppercase block mb-0.5">FIT PROFILE</span>
-            <span className="font-bold text-on-surface">{product.fit ? product.fit.replace(/_/g, " ") : "Tailored Regular Fit"}</span>
-          </div>
-          <div className="bg-surface-container-low/60 p-3 rounded-xl border border-outline-variant/20">
-            <span className="text-[10px] text-neutral-500 uppercase block mb-0.5">INNER LINING</span>
-            <span className="font-bold text-on-surface">Full Inner Satin Lining</span>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] font-mono text-neutral-500">
-          <div className="flex items-center gap-2">
-            <span className="text-neutral-500 uppercase font-bold text-[10px]">MODEL:</span>
-            <span>6&apos;1&quot; (185 cm) wearing size L</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-neutral-500 uppercase font-bold text-[10px]">CARE:</span>
-            <span className="truncate">
-              {product.careInstructions && product.careInstructions.length > 0
-                ? product.careInstructions.join(" · ")
-                : "Dry clean or gentle cold wash"}
-            </span>
-          </div>
-        </div>
-      </div>
     </div>
 
       {/* Product Details Column */}
@@ -1088,7 +1071,7 @@ export function PDPClient({
         <div className="space-y-2.5 pt-2">
           <div className="flex justify-between items-center text-xs font-mono">
             <span className="font-bold uppercase tracking-wider text-on-surface">
-              SELECT SIZE: <span className="text-primary">{selectedSize}</span>
+              SELECT SIZE:{" "}<span className="text-primary">{selectedSize}</span>
             </span>
             <button
               type="button"
@@ -1197,88 +1180,124 @@ export function PDPClient({
                 : "BUY NOW · EXPRESS CHECKOUT →"}
             </span>
           </button>
+          <p className="text-center font-mono text-[11px] text-neutral-500 pt-2 leading-relaxed">
+            No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
+          </p>
         </div>
 
-        {/* Delivery & Customer Assurance */}
-        <div className="border border-outline-variant/30 p-4 rounded-xl space-y-3 bg-surface-container-lowest text-xs">
-          <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded-md bg-surface-container-high flex items-center justify-center shrink-0 text-neutral-800">
-              <Truck className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-mono text-xs uppercase font-bold text-on-surface leading-tight">
-                Pan-India Express Dispatch
-                {product.freeDelivery && (
-                  <span className="ml-2 inline-block align-middle text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200">
-                    FREE DELIVERY
-                  </span>
-                )}
-              </p>
-              <p className="text-neutral-500 text-[11px] mt-0.5 leading-relaxed">
-                {product.freeDelivery
-                  ? "Dispatched within 24–48 hours via express courier partners. This piece ships free."
-                  : `Dispatched within 24–48 hours via express courier partners. ${formatFreeShippingRule(freeShippingThreshold)}.`}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3 pt-2 border-t border-outline-variant/20">
-            <div className="w-8 h-8 rounded-md bg-surface-container-high flex items-center justify-center shrink-0 text-neutral-800">
-              <RotateCcw className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-mono text-xs uppercase font-bold text-on-surface leading-tight">7-Day Easy Returns</p>
-              <p className="text-neutral-500 text-[11px] mt-0.5 leading-relaxed">Hassle-free size replacement with doorstep courier pickup.</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3 pt-2 border-t border-outline-variant/20">
-            <div className="w-8 h-8 rounded-md bg-surface-container-high flex items-center justify-center shrink-0 text-neutral-800">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-mono text-xs uppercase font-bold text-on-surface leading-tight">Master Tailoring &amp; Collar Posture</p>
-              <p className="text-neutral-500 text-[11px] mt-0.5 leading-relaxed">Reinforced interlining for crisp mandarin collar retention, premium buttons, and durable finish.</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Description Section */}
-        <div className="pt-4 border-t border-outline-variant/30 space-y-3">
-          <h2 className="font-headline-sm text-sm uppercase font-bold text-on-surface tracking-wider">ABOUT THIS GARMENT</h2>
+        {/* ─── Details Block with Tabs ─── */}
+        <div className="pt-2 border-t border-outline-variant/30">
           <div
-            className="text-on-surface-variant leading-relaxed text-xs sm:text-sm prose max-w-none font-body-sm"
-            dangerouslySetInnerHTML={{ __html: safeDescriptionHtml }}
-          />
+            role="tablist"
+            aria-label="Product Details"
+            className="flex border-b border-outline-variant/30 gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
+          >
+            {[
+              { id: "description", label: "Description" },
+              { id: "specifications", label: "Specifications" },
+              { id: "delivery", label: "Delivery & Returns" },
+              { id: "care", label: "Care" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={activeDetailsTab === tab.id}
+                onClick={() => setActiveDetailsTab(tab.id as typeof activeDetailsTab)}
+                className={`font-mono text-xs uppercase tracking-wider py-3 px-3 sm:px-4 border-b-2 font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  activeDetailsTab === tab.id
+                    ? "border-neutral-950 text-neutral-950"
+                    : "border-transparent text-neutral-500 hover:text-neutral-950"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-          {/* Quick Specification Badges */}
-          <div className="grid grid-cols-2 gap-2.5 pt-2">
-            <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-neutral-900 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] text-neutral-500 uppercase font-bold">Collar Style</p>
-                <p className="text-xs font-bold text-on-surface truncate">Crisp Mandarin Collar</p>
+          <div className="py-2">
+            {activeDetailsTab === "description" && (
+              <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-3 pt-2">
+                <p>{descriptionIntro}</p>
+                {deduplicatedBullets.length > 0 && (
+                  <ul className="list-disc list-inside space-y-1.5 pt-1">
+                    {deduplicatedBullets.map((bullet, idx) => (
+                      <li key={idx}>{bullet}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-neutral-900 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] text-neutral-500 uppercase font-bold">Pocket Design</p>
-                <p className="text-xs font-bold text-on-surface truncate">4 Functional Flap Pockets</p>
+            )}
+
+            {activeDetailsTab === "specifications" && (
+              <div role="tabpanel" className="pt-2 overflow-hidden">
+                <table className="w-full text-xs font-mono">
+                  <tbody className="divide-y divide-outline-variant/20">
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold w-1/3 sm:w-1/4">Fabric</td>
+                      <td className="py-2.5 text-on-surface font-semibold">{product.fabric || "Textured Woven Cotton Blend"}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Origin</td>
+                      <td className="py-2.5 text-on-surface font-semibold">Crafted in India</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Fit</td>
+                      <td className="py-2.5 text-on-surface font-semibold">{product.fit ? product.fit.replace(/_/g, " ") : "Tailored Regular Fit"}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Inner Lining</td>
+                      <td className="py-2.5 text-on-surface font-semibold">Full Inner Satin Lining</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Model</td>
+                      <td className="py-2.5 text-on-surface font-semibold">6&apos;1&quot; (185 cm) wearing size L</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Closure</td>
+                      <td className="py-2.5 text-on-surface font-semibold">5-button placket</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Pockets</td>
+                      <td className="py-2.5 text-on-surface font-semibold">3 (2 lower welt, 1 chest)</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Occasion</td>
+                      <td className="py-2.5 text-on-surface font-semibold">Festive &amp; Formal Layering</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-neutral-900 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] text-neutral-500 uppercase font-bold">Front Closure</p>
-                <p className="text-xs font-bold text-on-surface truncate">5-Button Tailored Placket</p>
+            )}
+
+            {activeDetailsTab === "delivery" && (
+              <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-4 pt-2">
+                <div>
+                  <h4 className="font-mono text-[11px] uppercase font-bold text-on-surface tracking-wider mb-1">
+                    Shipping &amp; Delivery
+                  </h4>
+                  <p>
+                    Orders are dispatched within 24–48 hours. {formatFreeShippingRule(freeShippingThreshold)}; orders below that carry a flat ₹45 shipping fee. Metro delivery takes about 3–5 business days, non-metro 4–7 business days.
+                  </p>
+                </div>
+                <div>
+                  <h4 className="font-mono text-[11px] uppercase font-bold text-on-surface tracking-wider mb-1">
+                    7-Day Easy Returns &amp; Exchanges
+                  </h4>
+                  <p>
+                    7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a &apos;Size Exchange &amp; Returns&apos; support ticket.
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/30 flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-neutral-900 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-mono text-[10px] text-neutral-500 uppercase font-bold">Occasion</p>
-                <p className="text-xs font-bold text-on-surface truncate">Festive &amp; Formal Layering</p>
+            )}
+
+            {activeDetailsTab === "care" && (
+              <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm pt-2">
+                <p>
+                  Dry clean recommended to preserve the collar canvas fusing, shoulder posture, and textured weave of your Nehru jacket. Alternatively, gentle hand wash in cold water using mild liquid detergent is suitable. Always dry in shade and warm iron on the reverse side.
+                </p>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -1291,7 +1310,7 @@ export function PDPClient({
     {/* ─── Frequently Asked Questions Section ─── */}
     <section className="w-full mt-12 sm:mt-16 pt-10 sm:pt-14 border-t border-outline-variant/40 max-w-container-max mx-auto">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-        {/* Left Column: Heading, Eyebrow & Sizing Support Card */}
+        {/* Left Column: Heading & Eyebrow */}
         <div className="lg:col-span-4 space-y-6">
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -1304,36 +1323,8 @@ export function PDPClient({
               Frequently Asked Questions
             </h2>
             <p className="font-body-md text-xs sm:text-sm text-on-surface-variant mt-2 leading-relaxed">
-              Clear details regarding Nehru jacket chest measurements, collar posture, fabric care, and our 7-day easy return policy.
+              Clear details regarding Nehru jacket chest measurements, sizing guidance, and encrypted payment options.
             </p>
-          </div>
-
-          {/* Sizing Support Card */}
-          <div className="p-6 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-neutral-900">
-              <HelpCircle className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold mb-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Specialists Online</span>
-              </div>
-              <h3 className="font-bold text-sm text-on-surface uppercase tracking-wide">
-                Need Personal Sizing Advice?
-              </h3>
-              <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                Unsure about chest fit or festive kurta layering? Consult our sizing specialists or raise a support ticket.
-              </p>
-            </div>
-            <div className="pt-1">
-              <Link
-                href="/support"
-                className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-neutral-900 hover:text-primary hover:underline transition-colors"
-              >
-                <span>Contact Sizing Desk</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
           </div>
         </div>
 
@@ -1341,15 +1332,9 @@ export function PDPClient({
         <div className="lg:col-span-8 space-y-3.5">
           {productFaqs.map((faq, idx) => {
             const isOpen = openFaqIndex === idx;
-            const faqTopics = [
-              { topic: "SIZING & FIT GUIDE", icon: Ruler },
-              { topic: "7-DAY RETURNS & EXCHANGES", icon: RotateCcw },
-              { topic: "EXPRESS DISPATCH & SHIPPING", icon: Truck },
-              { topic: "SECURE PAYMENTS & UPI", icon: ShieldCheck },
-              { topic: "FABRIC CARE & PRESERVATION", icon: Sparkles },
-            ];
-            const topic = faqTopics[idx] || { topic: "GARMENT ADVICE", icon: HelpCircle };
-            const TopicIcon = topic.icon;
+            const isSizing = faq.q.toLowerCase().includes("size");
+            const TopicIcon = isSizing ? Ruler : ShieldCheck;
+            const topicLabel = isSizing ? "SIZING & FIT GUIDE" : "SECURE PAYMENTS & UPI";
 
             return (
               <div
@@ -1370,7 +1355,7 @@ export function PDPClient({
                   <div className="flex flex-col gap-1.5 items-start text-left min-w-0 pr-2">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase font-bold tracking-wider text-neutral-600 bg-surface-container px-2 py-0.5 rounded-sm">
                       <TopicIcon className="w-3 h-3 text-neutral-800" />
-                      <span>{topic.topic}</span>
+                      <span>{topicLabel}</span>
                     </span>
                     <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface group-hover:text-neutral-950 transition-colors">
                       {faq.q}
@@ -1394,8 +1379,18 @@ export function PDPClient({
                   }`}
                 >
                   <div className="overflow-hidden">
-                    <div className="px-5 sm:px-6 pb-6 pt-1 text-on-surface-variant text-xs sm:text-sm leading-relaxed border-t border-outline-variant/15 font-body-md">
-                      {faq.a}
+                    <div className="px-5 sm:px-6 pb-6 pt-1 text-on-surface-variant text-xs sm:text-sm leading-relaxed border-t border-outline-variant/15 font-body-md space-y-3">
+                      <p>{faq.a}</p>
+                      {isSizing && (
+                        <div className="pt-1">
+                          <Link
+                            href="/support"
+                            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-neutral-900 hover:text-primary transition-colors"
+                          >
+                            <span>Still unsure? Contact sizing desk →</span>
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

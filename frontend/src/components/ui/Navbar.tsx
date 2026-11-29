@@ -175,7 +175,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
               <span className="whitespace-nowrap">PAN-INDIA EXPRESS DISPATCH</span>
             </span>
           )}
-          <span className="hidden md:inline text-neutral-400">DISPATCH IN 24H</span>
+          <span className="hidden md:inline text-neutral-400">DISPATCH IN 24–48 HRS</span>
         </div>
       </div>
 
