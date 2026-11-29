@@ -5,6 +5,7 @@ import { refundLimiter, returnLimiter } from '../middleware/rateLimiters';
 import { 
   getDashboardMetrics, 
   getDashboardTrend,
+  getDashboardSalesByRange,
   getLiveOrderPoll,
   getOrders,
   bulkUpdateOrderStatus,
@@ -78,6 +79,7 @@ router.put('/settings', requirePermission('settings', 'manage', 'canManageSettin
 // Dashboard
 router.get('/dashboard', requirePermission('dashboard', 'view'), getDashboardMetrics);
 router.get('/dashboard/trend', requirePermission('dashboard', 'view'), getDashboardTrend);
+router.get('/dashboard/sales', requirePermission('dashboard', 'view'), getDashboardSalesByRange);
 
 import { getCreditNotesByOrder } from '../controllers/invoiceController';
 

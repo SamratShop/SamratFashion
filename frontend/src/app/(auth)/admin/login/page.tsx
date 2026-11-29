@@ -9,6 +9,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { ShieldCheck, AlertCircle, Mail, Lock, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 
 const adminLoginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -96,11 +97,9 @@ export default function AdminLoginPage() {
         {/* Logo / Brand */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-primary text-on-primary mb-4 shadow-[0_12px_40px_rgba(0,74,198,0.3)]">
-            <span className="material-symbols-outlined text-[28px]" style={{ fontVariationSettings: "'FILL' 1" }}>
-              shield_person
-            </span>
+            <ShieldCheck className="w-7 h-7" />
           </div>
-          <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">
+          <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-[-0.02em]">
             Admin Portal
           </h1>
           <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
@@ -117,8 +116,8 @@ export default function AdminLoginPage() {
             <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
               {apiError && (
                 <div className="p-3 text-sm bg-error-container/20 text-error border border-error/20 rounded-lg flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px]">error_outline</span>
-                  {apiError}
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{apiError}</span>
                 </div>
               )}
 
@@ -131,15 +130,13 @@ export default function AdminLoginPage() {
                   Email Address
                 </label>
                 <div className="relative">
-                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">
-                    mail
-                  </span>
+                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-outline pointer-events-none" />
                   <input
                     id="admin-email"
                     type="email"
                     autoComplete="username"
                     placeholder="admin@virasatclub.com"
-                    className="w-full pl-10 pr-4 py-3 bg-surface-container-low border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body-sm text-body-sm text-on-surface transition-all placeholder:text-outline"
+                    className="w-full pl-10 pr-4 py-3 bg-surface-container-low border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body-sm text-body-sm text-on-surface transition-colors placeholder:text-outline"
                     {...register("email")}
                   />
                 </div>
@@ -165,26 +162,23 @@ export default function AdminLoginPage() {
                   </Link>
                 </div>
                 <div className="relative">
-                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">
-                    lock
-                  </span>
+                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-outline pointer-events-none" />
                   <input
                     id="admin-password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-12 py-3 bg-surface-container-low border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body-sm text-body-sm text-on-surface transition-all placeholder:text-outline"
+                    className="w-full pl-10 pr-11 py-3 bg-surface-container-low border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body-sm text-body-sm text-on-surface transition-colors placeholder:text-outline"
                     {...register("password")}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors cursor-pointer"
                     tabIndex={-1}
                   >
-                    <span className="material-symbols-outlined text-[18px]">
-                      {showPassword ? "visibility_off" : "visibility"}
-                    </span>
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
                 {errors.password && (
@@ -204,20 +198,16 @@ export default function AdminLoginPage() {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="mt-2 w-full flex items-center justify-center gap-2 py-3 bg-primary text-on-primary font-label-caps text-label-caps rounded-lg hover:opacity-90 transition-all active:scale-[0.98] disabled:opacity-60 shadow-[0_4px_16px_rgba(0,74,198,0.3)]"
+                className="mt-2 w-full flex items-center justify-center gap-2 py-3 bg-primary text-on-primary font-label-caps text-label-caps rounded-lg hover:opacity-90 transition-[opacity,transform] active:scale-[0.97] disabled:opacity-60 shadow-[0_4px_16px_rgba(0,74,198,0.3)] cursor-pointer"
               >
                 {isLoading ? (
                   <>
-                    <span className="material-symbols-outlined text-[18px] animate-spin">
-                      progress_activity
-                    </span>
+                    <Loader2 className="w-4 h-4 animate-spin" />
                     Authenticating...
                   </>
                 ) : (
                   <>
-                    <span className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>
-                      lock_open
-                    </span>
+                    <LogIn className="w-4 h-4" />
                     Secure Sign In
                   </>
                 )}

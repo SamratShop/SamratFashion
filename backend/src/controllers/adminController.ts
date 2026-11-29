@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
-import { User } from '../models/User';
+import { User, UserRole } from '../models/User';
 import { Order } from '../models/Order';
-import { Product } from '../models/Product';
+import { Product, ProductStatus } from '../models/Product';
 import { Payment } from '../models/Payment';
 import { PaymentAttempt } from '../models/PaymentAttempt';
 import { Refund } from '../models/Refund';
@@ -72,14 +72,23 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
 
     // Calculate start of current day in Asia/Kolkata (IST = UTC+5:30)
     const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
     const istNow = new Date(Date.now() + IST_OFFSET_MS);
     const istMidnightUtc = new Date(
       Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS
     );
+    const yesterdayStartUtc = new Date(istMidnightUtc.getTime() - ONE_DAY_MS);
+    const dayBeforeStartUtc = new Date(istMidnightUtc.getTime() - 2 * ONE_DAY_MS);
+    const last7DaysStartUtc = new Date(istMidnightUtc.getTime() - 6 * ONE_DAY_MS);
+    const last30DaysStartUtc = new Date(istMidnightUtc.getTime() - 29 * ONE_DAY_MS);
+    const last365DaysStartUtc = new Date(istMidnightUtc.getTime() - 364 * ONE_DAY_MS);
 
     const [
       orderMetrics,
       todayMetrics,
+      periodMetricsRaw,
+      totalProductsCount,
+      totalCustomersCount,
       lowStockCountData,
       lowStockList,
       lastWebhook,
@@ -122,6 +131,65 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
           },
         },
       ]),
+      Order.aggregate([
+        {
+          $match: {
+            paymentStatus: "PAID",
+            createdAt: { $gte: last365DaysStartUtc },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            todayOrders: { $sum: { $cond: [{ $gte: ["$createdAt", istMidnightUtc] }, 1, 0] } },
+            todayRevenue: { $sum: { $cond: [{ $gte: ["$createdAt", istMidnightUtc] }, "$total", 0] } },
+            yesterdayOrders: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", yesterdayStartUtc] }, { $lt: ["$createdAt", istMidnightUtc] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            yesterdayRevenue: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", yesterdayStartUtc] }, { $lt: ["$createdAt", istMidnightUtc] }] },
+                  "$total",
+                  0,
+                ],
+              },
+            },
+            dayBeforeOrders: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", dayBeforeStartUtc] }, { $lt: ["$createdAt", yesterdayStartUtc] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            dayBeforeRevenue: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", dayBeforeStartUtc] }, { $lt: ["$createdAt", yesterdayStartUtc] }] },
+                  "$total",
+                  0,
+                ],
+              },
+            },
+            last7DaysOrders: { $sum: { $cond: [{ $gte: ["$createdAt", last7DaysStartUtc] }, 1, 0] } },
+            last7DaysRevenue: { $sum: { $cond: [{ $gte: ["$createdAt", last7DaysStartUtc] }, "$total", 0] } },
+            last30DaysOrders: { $sum: { $cond: [{ $gte: ["$createdAt", last30DaysStartUtc] }, 1, 0] } },
+            last30DaysRevenue: { $sum: { $cond: [{ $gte: ["$createdAt", last30DaysStartUtc] }, "$total", 0] } },
+            last365DaysOrders: { $sum: 1 },
+            last365DaysRevenue: { $sum: "$total" },
+          },
+        },
+      ]),
+      Product.countDocuments({ status: ProductStatus.ACTIVE }),
+      User.countDocuments({ role: UserRole.CUSTOMER }),
       Product.aggregate([
         { $unwind: "$variants" },
         {
@@ -278,11 +346,54 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
 
     const isTestData = Boolean(isTestGateway);
 
+    const periodAgg = periodMetricsRaw[0] || {
+      todayOrders: 0,
+      todayRevenue: 0,
+      yesterdayOrders: 0,
+      yesterdayRevenue: 0,
+      dayBeforeOrders: 0,
+      dayBeforeRevenue: 0,
+      last7DaysOrders: 0,
+      last7DaysRevenue: 0,
+      last30DaysOrders: 0,
+      last30DaysRevenue: 0,
+      last365DaysOrders: 0,
+      last365DaysRevenue: 0,
+    };
+
     res.status(200).json({
       success: true,
       data: {
         todayOrders: todayMetrics[0]?.todayOrders || 0,
         todayRevenue: todayMetrics[0]?.todayRevenue || 0,
+        periods: {
+          today: {
+            orders: periodAgg.todayOrders,
+            revenue: periodAgg.todayRevenue,
+          },
+          yesterday: {
+            orders: periodAgg.yesterdayOrders,
+            revenue: periodAgg.yesterdayRevenue,
+          },
+          dayBefore: {
+            orders: periodAgg.dayBeforeOrders,
+            revenue: periodAgg.dayBeforeRevenue,
+          },
+          last7Days: {
+            orders: periodAgg.last7DaysOrders,
+            revenue: periodAgg.last7DaysRevenue,
+          },
+          last30Days: {
+            orders: periodAgg.last30DaysOrders,
+            revenue: periodAgg.last30DaysRevenue,
+          },
+          last365Days: {
+            orders: periodAgg.last365DaysOrders,
+            revenue: periodAgg.last365DaysRevenue,
+          },
+        },
+        totalProducts: totalProductsCount || 0,
+        totalCustomers: totalCustomersCount || 0,
         totalOrders: m.totalOrders,
         pendingOrders: m.pendingOrders,
         confirmedOrders: m.confirmedOrders,
@@ -343,32 +454,35 @@ export const getDashboardTrend = async (req: AuthRequest, res: Response) => {
     const rawDays = parseInt(req.query.days as string, 10);
     const days = rawDays === 30 ? 30 : 7;
 
-    const now = new Date();
-    const dateList: string[] = [];
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const istNow = new Date(Date.now() + IST_OFFSET_MS);
+    const istTodayMidnightUtc = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS
+    );
 
-    // Local/calendar dates YYYY-MM-DD
+    const dateList: string[] = [];
     for (let i = days - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
+      const d = new Date(istNow.getTime() - i * ONE_DAY_MS);
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
       dateList.push(`${yyyy}-${mm}-${dd}`);
     }
 
-    const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    startDate.setHours(0, 0, 0, 0);
+    const startDate = new Date(istTodayMidnightUtc.getTime() - (days - 1) * ONE_DAY_MS);
 
     const aggregates = await Order.aggregate([
       {
         $match: {
           createdAt: { $gte: startDate },
-          status: { $ne: 'CANCELLED' },
+          paymentStatus: 'PAID',
         },
       },
       {
         $group: {
           _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$createdAt' },
+            $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' },
           },
           revenue: { $sum: '$total' },
           orders: { $sum: 1 },
@@ -406,6 +520,232 @@ export const getDashboardTrend = async (req: AuthRequest, res: Response) => {
       data: {
         days,
         items,
+      },
+    });
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+function parseIstDateStartUtc(dateStr: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
+  if (
+    Number.isNaN(dt.getTime()) ||
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  return new Date(dt.getTime() - IST_OFFSET_MS);
+}
+
+function formatIstDateStr(utcDate: Date): string {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  return new Date(utcDate.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export const getDashboardSalesByRange = async (req: AuthRequest, res: Response) => {
+  try {
+    const preset = String(req.query.preset || 'today').toLowerCase();
+    const rawStart = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+    const rawEnd = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const istNow = new Date(Date.now() + IST_OFFSET_MS);
+    const istTodayMidnightUtc = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS
+    );
+
+    let startUtc: Date;
+    let endUtc: Date;
+
+    if (preset === 'custom' || (rawStart && rawEnd)) {
+      const parsedStart = parseIstDateStartUtc(rawStart);
+      const parsedEndStart = parseIstDateStartUtc(rawEnd);
+      if (!parsedStart || !parsedEndStart) {
+        res.status(400).json({
+          success: false,
+          message: 'Please provide valid startDate and endDate in YYYY-MM-DD format.',
+        });
+        return;
+      }
+      if (parsedStart.getTime() > parsedEndStart.getTime()) {
+        res.status(400).json({
+          success: false,
+          message: 'Start date cannot be after end date.',
+        });
+        return;
+      }
+      startUtc = parsedStart;
+      endUtc = new Date(parsedEndStart.getTime() + ONE_DAY_MS - 1);
+    } else if (preset === 'yesterday') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() - 1);
+    } else if (preset === 'day_before') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 2 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() - ONE_DAY_MS - 1);
+    } else if (preset === 'last_7_days') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 6 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    } else if (preset === 'last_30_days') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 29 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    } else if (preset === 'last_365_days') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 364 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    } else {
+      // default: today
+      startUtc = istTodayMidnightUtc;
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    }
+
+    const startDateStr = formatIstDateStr(startUtc);
+    const endDateStr = formatIstDateStr(endUtc);
+    const spanDays = Math.max(1, Math.round((endUtc.getTime() - startUtc.getTime() + 1) / ONE_DAY_MS));
+    const granularity: 'hourly' | 'daily' | 'monthly' =
+      spanDays <= 1 ? 'hourly' : spanDays <= 45 ? 'daily' : 'monthly';
+
+    const dateFormat =
+      granularity === 'hourly' ? '%H' : granularity === 'daily' ? '%Y-%m-%d' : '%Y-%m';
+
+    const [statusAggRaw, trendAggRaw] = await Promise.all([
+      Order.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startUtc, $lte: endUtc },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            pendingOrders: { $sum: { $cond: [{ $eq: ['$status', 'PENDING'] }, 1, 0] } },
+            confirmedOrders: { $sum: { $cond: [{ $eq: ['$status', 'CONFIRMED'] }, 1, 0] } },
+            processingOrders: { $sum: { $cond: [{ $eq: ['$status', 'PROCESSING'] }, 1, 0] } },
+            shippedOrders: { $sum: { $cond: [{ $eq: ['$status', 'SHIPPED'] }, 1, 0] } },
+            deliveredOrders: { $sum: { $cond: [{ $eq: ['$status', 'DELIVERED'] }, 1, 0] } },
+            cancelledOrders: { $sum: { $cond: [{ $eq: ['$status', 'CANCELLED'] }, 1, 0] } },
+            paidOrders: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, 1, 0] } },
+            paidRevenue: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, '$total', 0] } },
+            failedPayments: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'FAILED'] }, 1, 0] } },
+          },
+        },
+      ]),
+      Order.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startUtc, $lte: endUtc },
+            paymentStatus: 'PAID',
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: dateFormat, date: '$createdAt', timezone: '+05:30' },
+            },
+            revenue: { $sum: '$total' },
+            orders: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const agg = statusAggRaw[0];
+    const paidRevenue = agg?.paidRevenue || 0;
+    const paidOrders = agg?.paidOrders || 0;
+    const totalOrders = agg?.totalOrders || 0;
+    const failedPayments = agg?.failedPayments || 0;
+    const averageOrderValue = paidOrders > 0 ? Math.round(paidRevenue / paidOrders) : 0;
+
+    const trendMap = new Map<string, { revenue: number; orders: number }>();
+    for (const row of trendAggRaw) {
+      if (row._id) {
+        trendMap.set(String(row._id), {
+          revenue: row.revenue || 0,
+          orders: row.orders || 0,
+        });
+      }
+    }
+
+    const trend: Array<{ date: string; label: string; weekday: string; revenue: number; orders: number }> = [];
+    if (granularity === 'hourly') {
+      for (let h = 0; h < 24; h++) {
+        const key = String(h).padStart(2, '0');
+        const entry = trendMap.get(key) || { revenue: 0, orders: 0 };
+        const hour12 = h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`;
+        trend.push({
+          date: `${startDateStr} ${key}:00`,
+          label: hour12,
+          weekday: h % 4 === 0 ? hour12 : '',
+          revenue: entry.revenue,
+          orders: entry.orders,
+        });
+      }
+    } else if (granularity === 'daily') {
+      const startDayUtc = parseIstDateStartUtc(startDateStr)!;
+      for (let i = 0; i < spanDays; i++) {
+        const dUtc = new Date(startDayUtc.getTime() + i * ONE_DAY_MS);
+        const dateKey = formatIstDateStr(dUtc);
+        const [y, m, d] = dateKey.split('-').map(Number);
+        const cal = new Date(y, m - 1, d);
+        const entry = trendMap.get(dateKey) || { revenue: 0, orders: 0 };
+        trend.push({
+          date: dateKey,
+          label: cal.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          weekday: cal.toLocaleDateString('en-US', { weekday: 'short' }),
+          revenue: entry.revenue,
+          orders: entry.orders,
+        });
+      }
+    } else {
+      const [sy, sm] = startDateStr.split('-').map(Number);
+      const [ey, em] = endDateStr.split('-').map(Number);
+      let curY = sy;
+      let curM = sm;
+      while (curY < ey || (curY === ey && curM <= em)) {
+        const monthKey = `${curY}-${String(curM).padStart(2, '0')}`;
+        const cal = new Date(curY, curM - 1, 1);
+        const label = cal.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const entry = trendMap.get(monthKey) || { revenue: 0, orders: 0 };
+        trend.push({
+          date: monthKey,
+          label,
+          weekday: cal.toLocaleDateString('en-US', { month: 'short' }),
+          revenue: entry.revenue,
+          orders: entry.orders,
+        });
+        curM += 1;
+        if (curM > 12) {
+          curM = 1;
+          curY += 1;
+        }
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        preset,
+        granularity,
+        startDate: startDateStr,
+        endDate: endDateStr,
+        paidRevenue,
+        paidOrders,
+        totalOrders,
+        pendingOrders: agg?.pendingOrders || 0,
+        confirmedOrders: agg?.confirmedOrders || 0,
+        processingOrders: agg?.processingOrders || 0,
+        shippedOrders: agg?.shippedOrders || 0,
+        deliveredOrders: agg?.deliveredOrders || 0,
+        cancelledOrders: agg?.cancelledOrders || 0,
+        failedPayments,
+        averageOrderValue,
+        trend,
       },
     });
   } catch (error: any) {
