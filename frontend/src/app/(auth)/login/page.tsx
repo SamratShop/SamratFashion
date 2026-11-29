@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, Loader2, Info } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
@@ -66,6 +66,11 @@ function LoginForm() {
   }, [authLoading, isAuthenticated, user, rawRedirect, redirectTarget, router]);
 
   const contextMessage = getSignInContextMessage(reason, rawRedirect);
+  const showContextMessage = Boolean(
+    isExpired ||
+    reason ||
+    (rawRedirect && rawRedirect !== "/account" && rawRedirect !== "/")
+  );
   const registerHref = rawRedirect
     ? `/register?redirect=${encodeURIComponent(redirectTarget)}`
     : "/register";
@@ -135,7 +140,7 @@ function LoginForm() {
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-5 sm:p-8 space-y-5 sm:space-y-6">
+        <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">
               SAMRAT FASHION
@@ -148,24 +153,40 @@ function LoginForm() {
             </p>
           </div>
 
-          {/* Clear explanation of why sign-in is required */}
-          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface-variant leading-relaxed">
-            <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <span>
+          <GoogleAuthButton
+            label="Continue with Google"
+            redirectTo={redirectTarget}
+            captchaToken={captchaToken}
+            onError={(err) => setApiError(err)}
+          />
+
+          <div className="relative my-3 sm:my-4">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-outline-variant/40" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
+                or continue with email
+              </span>
+            </div>
+          </div>
+
+          {showContextMessage && (
+            <p className="text-center text-xs text-muted-foreground">
               {isExpired
                 ? "Your session expired. Sign in again to continue shopping."
                 : contextMessage}
-            </span>
-          </div>
+            </p>
+          )}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {apiError && (
               <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
                 {apiError}
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="customer-email">
                 Email Address
               </label>
@@ -182,7 +203,7 @@ function LoginForm() {
               )}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium" htmlFor="customer-password">
                   Password
@@ -225,31 +246,13 @@ function LoginForm() {
               onError={(message) => setApiError(message)}
             />
 
-            <Button type="submit" className="w-full h-12 font-mono uppercase tracking-wider font-bold text-xs" disabled={isLoading}>
+            <Button type="submit" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs" disabled={isLoading}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Sign In
             </Button>
           </form>
 
-          <div className="relative my-4">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-outline-variant/40" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
-                Or continue with
-              </span>
-            </div>
-          </div>
-
-          <GoogleAuthButton
-            label="Continue with Google"
-            redirectTo={redirectTarget}
-            captchaToken={captchaToken}
-            onError={(err) => setApiError(err)}
-          />
-
-          <div className="mt-8 text-center text-sm text-muted-foreground">
+          <div className="mt-4 text-center text-sm text-muted-foreground">
             Don&apos;t have an account?{" "}
             <Link
               href={registerHref}
