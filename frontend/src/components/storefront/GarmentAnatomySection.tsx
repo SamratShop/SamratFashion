@@ -75,13 +75,13 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
           <div className="max-w-2xl space-y-3">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-400 font-semibold">
               <span className="w-1.5 h-1.5 rounded-full bg-primary-fixed-dim"></span>
-              <span>SAMRAT FASHION // GARMENT CRAFT</span>
+              <span>VIRASAT CLUB // GARMENT CRAFT</span>
             </div>
             <h2 className="font-headline-lg text-3xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight leading-[1.05]">
               TAILORED FIT. CRISP STRUCTURE. MADE TO LAST.
             </h2>
             <p className="text-neutral-400 text-sm sm:text-base leading-relaxed pt-1">
-              Every Samrat Fashion piece is cut from breathable woven fabrics with structured collars and clean internal finishing, designed for effortless festive and everyday layering.
+              Every Virasat Club piece is cut from breathable woven fabrics with structured collars and clean internal finishing, designed for effortless festive and everyday layering.
             </p>
           </div>
 

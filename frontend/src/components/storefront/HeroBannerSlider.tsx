@@ -201,7 +201,7 @@ export function HeroBannerSlider({
               <div className="relative w-full h-full">
                 <Image
                   src={optimizeCloudinaryUrl(currentBanner.image, 1920)}
-                  alt={currentBanner.title || "Samrat Fashion Banner"}
+                  alt={currentBanner.title || "Virasat Club Banner"}
                   fill
                   priority={currentIndex === 0}
                   loading={currentIndex === 0 ? "eager" : "lazy"}
@@ -306,7 +306,7 @@ export function HeroBannerSlider({
             <div className="relative w-full h-full">
               <Image
                 src={optimizeCloudinaryUrl(currentBanner.image, 1920)}
-                alt={currentBanner.title || "Samrat Fashion Banner"}
+                alt={currentBanner.title || "Virasat Club Banner"}
                 fill
                 priority={currentIndex === 0}
                 loading={currentIndex === 0 ? "eager" : "lazy"}

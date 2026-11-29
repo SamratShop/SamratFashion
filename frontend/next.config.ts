@@ -14,7 +14,7 @@ function getApiOrigin(): string {
 /**
  * Content-Security-Policy for the integrations this storefront actually uses:
  * Razorpay Checkout, Google Identity Services, Cloudflare Turnstile, Google
- * Analytics, Cloudinary product imagery and the Samrat API.
+ * Analytics, Cloudinary product imagery and the Virasat Club API.
  *
  * No wildcard script source is permitted. Next.js injects inline bootstrap
  * scripts, and the payment/CAPTCHA vendors inject inline styles, so
@@ -55,6 +55,8 @@ const contentSecurityPolicy = [
     "https://images.unsplash.com",
     "https://encrypted-tbn0.gstatic.com",
     "https://*.googleusercontent.com",
+    "https://virasatclub.com",
+    "https://*.virasatclub.com",
     "https://samratfashion.netlify.app",
     "https://*.netlify.app",
     "https://samrat-fashion.vercel.app",
@@ -145,6 +147,14 @@ const nextConfig: NextConfig = {
       {
         protocol: "https",
         hostname: "*.googleusercontent.com",
+      },
+      {
+        protocol: "https",
+        hostname: "virasatclub.com",
+      },
+      {
+        protocol: "https",
+        hostname: "*.virasatclub.com",
       },
       {
         protocol: "https",

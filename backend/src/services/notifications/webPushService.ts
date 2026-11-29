@@ -9,7 +9,7 @@ function ensureVapidConfig(): boolean {
 
   const publicKey = (process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY)?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
-  let subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:support@samratfashion.com';
+  let subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:support@virasatclub.com';
   if (subject && !subject.startsWith('mailto:') && !subject.startsWith('http://') && !subject.startsWith('https://')) {
     subject = `mailto:${subject}`;
   }

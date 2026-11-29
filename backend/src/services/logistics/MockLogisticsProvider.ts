@@ -44,7 +44,7 @@ export class MockLogisticsProvider implements ILogisticsProvider {
 
     return {
       rate,
-      carrier: 'Samrat Express Courier',
+      carrier: 'Virasat Club Express',
       estimatedDays: 3
     };
   }
@@ -54,13 +54,13 @@ export class MockLogisticsProvider implements ILogisticsProvider {
     const awbNumber = `SF-DEL-${randomSeq}`;
     const providerShipmentId = `MOCK-SHIP-${Date.now()}`;
     const baseUrl = process.env.NEXT_PUBLIC_API_URL || process.env.API_URL || 'http://localhost:5000/api';
-    const trackingUrl = `https://track.samratfashion.local/?awb=${awbNumber}`;
+    const trackingUrl = `https://track.virasatclub.local/?awb=${awbNumber}`;
     const labelUrl = `${baseUrl}/admin/orders/${params.orderId}/shipment/label`;
 
     return {
       providerShipmentId,
       awbNumber,
-      carrier: 'Samrat Express Courier',
+      carrier: 'Virasat Club Express',
       trackingUrl,
       labelUrl,
       status: 'LABEL_CREATED'

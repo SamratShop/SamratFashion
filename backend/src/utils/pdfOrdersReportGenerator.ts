@@ -174,9 +174,9 @@ function drawFirstHeader(
   drawAccentBar(doc);
 
   doc.fillColor('#004AC6').font('Helvetica-Bold').fontSize(20)
-    .text('SAMRAT FASHION', MARGIN_X, 24, { lineBreak: false });
+    .text('VIRASAT CLUB', MARGIN_X, 24, { lineBreak: false });
   doc.fillColor('#475569').font('Helvetica-Bold').fontSize(8)
-    .text('THREADVIBE // PREMIUM APPAREL & CUSTOM STUDIO', MARGIN_X, 50, { lineBreak: false });
+    .text('VIRASAT CLUB // PREMIUM INDIAN MENSWEAR', MARGIN_X, 50, { lineBreak: false });
   doc.fillColor('#64748B').font('Helvetica').fontSize(8)
     .text(`Generated ${formatDate(meta.generatedAt || new Date()).date}, ${formatDate(meta.generatedAt || new Date()).time} IST`, MARGIN_X, 64, { lineBreak: false });
 
@@ -200,7 +200,7 @@ function drawFirstHeader(
 function drawContinuationHeader(doc: InstanceType<typeof PDFDocument>): number {
   drawAccentBar(doc);
   doc.fillColor('#004AC6').font('Helvetica-Bold').fontSize(12)
-    .text('SAMRAT FASHION', MARGIN_X, 18, { lineBreak: false });
+    .text('VIRASAT CLUB', MARGIN_X, 18, { lineBreak: false });
   doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(10)
     .text('ORDERS REPORT (continued)', MARGIN_X, 20, { width: CONTENT_WIDTH, align: 'right', lineBreak: false });
   doc.moveTo(MARGIN_X, 38).lineTo(RIGHT_X, 38).lineWidth(1).strokeColor('#E2E8F0').stroke();
@@ -299,7 +299,7 @@ function drawFooters(doc: InstanceType<typeof PDFDocument>): void {
     doc.moveTo(MARGIN_X, FOOTER_Y - 6).lineTo(RIGHT_X, FOOTER_Y - 6)
       .lineWidth(0.5).strokeColor('#E2E8F0').stroke();
     doc.fillColor('#94A3B8').font('Helvetica').fontSize(7)
-      .text('Samrat Fashion · Confidential — internal operations report', MARGIN_X, FOOTER_Y, {
+      .text('Virasat Club · Confidential — internal operations report', MARGIN_X, FOOTER_Y, {
         width: CONTENT_WIDTH / 2,
         lineBreak: false,
       });
@@ -323,9 +323,9 @@ export function generateOrdersReportPDFStream(
     bufferPages: true,
     info: {
       Title: `Orders Report - ${meta.rangeLabel}`,
-      Author: 'Samrat Fashion (THREADVIBE)',
+      Author: 'Virasat Club',
       Subject: 'Admin orders export',
-      Creator: 'Samrat Fashion E-Commerce Platform',
+      Creator: 'Virasat Club E-Commerce Platform',
     },
   });
 

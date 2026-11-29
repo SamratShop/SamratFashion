@@ -14,7 +14,7 @@ test("llms.txt route returns 200 with valid markdown text and required metadata"
   const text = await response.text();
 
   // Brand and description
-  assert.ok(text.includes("# Samrat Fashion"));
+  assert.ok(text.includes("# Virasat Club"));
   assert.ok(text.includes("Nehru jackets, coti, Modi jackets"));
 
   // Key Information
@@ -23,28 +23,28 @@ test("llms.txt route returns 200 with valid markdown text and required metadata"
   assert.ok(!text.includes("Cash on Delivery (COD) available"));
   assert.ok(text.includes("₹399"));
   assert.ok(text.includes("7-day easy returns"));
-  assert.ok(text.includes("support@samratfashion.com"));
+  assert.ok(text.includes("support@virasatclub.com"));
   assert.ok(text.includes("+91-62621-27724"));
 
   // Ordering requirement (no guest checkout)
   assert.ok(text.includes("Login is required for ordering") || text.includes("no guest checkout"));
 
   // Key Pages
-  assert.ok(text.includes("https://samratfashion.netlify.app/shop"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/offers"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/support"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/shipping-returns"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/terms"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/privacy"));
+  assert.ok(text.includes("https://virasatclub.com/shop"));
+  assert.ok(text.includes("https://virasatclub.com/offers"));
+  assert.ok(text.includes("https://virasatclub.com/support"));
+  assert.ok(text.includes("https://virasatclub.com/shipping-returns"));
+  assert.ok(text.includes("https://virasatclub.com/terms"));
+  assert.ok(text.includes("https://virasatclub.com/privacy"));
 
   // Real live products
   assert.ok(text.includes("Classic Mandarin Collar Textured Nehru Jacket"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/shop/classic-mandarin-collar-textured-nehru-jacket"));
+  assert.ok(text.includes("https://virasatclub.com/shop/classic-mandarin-collar-textured-nehru-jacket"));
   assert.ok(text.includes("₹500"));
   assert.ok(text.includes("₹1,000")); // Nehru jacket has MRP
 
   assert.ok(text.includes("Classic 4-Pocket Safari Style Modi Jacket"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/shop/classic-4-pocket-safari-style-modi-jacket"));
+  assert.ok(text.includes("https://virasatclub.com/shop/classic-4-pocket-safari-style-modi-jacket"));
   assert.ok(text.includes("₹400"));
 
   // Testing product must NOT be present
@@ -64,7 +64,7 @@ test("llms-full.txt route returns 200 with full product details, FAQs, and key p
   const text = await response.text();
 
   // Brand and headers
-  assert.ok(text.includes("# Samrat Fashion"));
+  assert.ok(text.includes("# Virasat Club"));
   assert.ok(text.includes("## Key Information"));
   assert.ok(text.includes("## Key Pages & Navigation"));
   assert.ok(text.includes("## Full Product Catalog & Specifications"));
@@ -81,8 +81,8 @@ test("llms-full.txt route returns 200 with full product details, FAQs, and key p
   assert.ok(text.includes("Variant Details"));
 
   // Key pages
-  assert.ok(text.includes("https://samratfashion.netlify.app/shop"));
-  assert.ok(text.includes("https://samratfashion.netlify.app/support"));
+  assert.ok(text.includes("https://virasatclub.com/shop"));
+  assert.ok(text.includes("https://virasatclub.com/support"));
 
   // Testing product must NOT be present
   assert.ok(!text.includes("testing-product"));

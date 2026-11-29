@@ -9,16 +9,16 @@ import { JsonLd } from "@/components/seo/JsonLd";
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: "Special Menswear Offers, Discounts & Coupons | Samrat Fashion",
+  title: "Special Menswear Offers, Discounts & Coupons",
   description:
-    "Discover exclusive discount coupons, seasonal offers, and free express shipping on tailored Indian menswear and Nehru jackets at Samrat Fashion.",
+    "Discover exclusive discount coupons, seasonal offers, and free express shipping on tailored Indian menswear and Nehru jackets at Virasat Club.",
   alternates: {
     canonical: "/offers",
   },
   openGraph: {
-    title: "Special Menswear Offers & Discounts | Samrat Fashion",
+    title: "Special Menswear Offers & Discounts",
     description:
-      "Discover exclusive discount coupons, seasonal offers, and free express shipping on tailored Indian menswear and Nehru jackets at Samrat Fashion.",
+      "Discover exclusive discount coupons, seasonal offers, and free express shipping on tailored Indian menswear and Nehru jackets at Virasat Club.",
     url: "/offers",
     type: "website",
   },
@@ -88,7 +88,7 @@ export default async function OffersPage() {
         id="offers-faq-jsonld"
         data={getFaqPageJsonLd(
           getOffersFaqs(),
-          "Frequently asked questions regarding discount vouchers, free shipping rules, and payment options at Samrat Fashion."
+          "Frequently asked questions regarding discount vouchers, free shipping rules, and payment options at Virasat Club."
         )}
       />
       <OffersClient

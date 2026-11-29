@@ -38,7 +38,7 @@ const FALLBACK_PRODUCTS: CatalogProduct[] = [
     name: "Classic Mandarin Collar Textured Nehru Jacket",
     slug: "classic-mandarin-collar-textured-nehru-jacket",
     description:
-      "Elevate your festive and formal wardrobe with the Samrat Fashion Classic Mandarin Collar Nehru Jacket. Crafted from a premium woven suiting fabric with a refined matte texture, this tailored sleeveless waistcoat offers sharp structure and effortless comfort.",
+      "Elevate your festive and formal wardrobe with the Virasat Club Classic Mandarin Collar Nehru Jacket. Crafted from a premium woven suiting fabric with a refined matte texture, this tailored sleeveless waistcoat offers sharp structure and effortless comfort.",
     basePrice: 500,
     mrp: 1000,
     status: "ACTIVE",
@@ -188,19 +188,19 @@ export async function GET() {
     })
     .join("\n\n");
 
-  const body = `# Samrat Fashion
+  const body = `# Virasat Club
 
 > Contemporary Indian menswear crafted for festive, formal, and everyday dressing — structured Nehru jackets, coti, and wardrobe essentials with express Pan-India delivery.
 
 ## Key Information
-- Brand: Samrat Fashion
+- Brand: Virasat Club
 - Category: Contemporary Indian Menswear (Nehru jackets, coti, Modi jackets, tailored ethnic wear)
 - Delivery: Pan-India delivery available across all major pincodes
 - Payment: Prepaid online only via Razorpay (UPI, Credit/Debit Cards, Net Banking, Wallets). Cash on Delivery (COD) is currently unavailable.
 - Shipping: Free express shipping on all orders ₹399 and above
 - Returns: 7-day easy returns policy
 - Ordering Requirement: Login is required for ordering (no guest checkout)
-- Customer Support: support@samratfashion.com | +91-62621-27724
+- Customer Support: support@virasatclub.com | +91-62621-27724
 
 ## Key Pages
 - [Shop](${baseUrl}/shop)

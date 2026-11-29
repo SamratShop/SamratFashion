@@ -1773,7 +1773,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
       {/* Page Bottom Footer / Subtle Whitespace */}
       <div className="pt-8 pb-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-on-surface-variant/50 border-t border-outline-variant/10 mt-6">
-        <p>Order #{order.orderNumber} · Samrat Fashion Operations Hub</p>
+        <p>Order #{order.orderNumber} · Virasat Club Operations Hub</p>
         <p>All timestamps in Indian Standard Time (IST)</p>
       </div>
       

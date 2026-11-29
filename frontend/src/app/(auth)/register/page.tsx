@@ -138,12 +138,12 @@ function RegisterForm() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">SAMRAT FASHION</p>
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB</p>
             <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
               CREATE ACCOUNT
             </h1>
             <p className="text-xs font-mono text-on-surface-variant">
-              JOIN SAMRAT FASHION FOR FAST CHECKOUT &amp; MEMBER OFFERS
+              JOIN VIRASAT CLUB FOR FAST CHECKOUT &amp; MEMBER OFFERS
             </p>
           </div>
 

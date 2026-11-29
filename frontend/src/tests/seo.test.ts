@@ -16,9 +16,9 @@ import {
   getAccountFaqs,
 } from "../lib/seo.ts";
 
-test("SITE_URL defaults to production Netlify domain and does not point to Vercel", () => {
-  assert.strictEqual(SITE_URL, "https://samratfashion.netlify.app");
-  assert.strictEqual(SITE_CONFIG.url, "https://samratfashion.netlify.app");
+test("SITE_URL defaults to canonical domain and does not point to Vercel", () => {
+  assert.strictEqual(SITE_URL, "https://virasatclub.com");
+  assert.strictEqual(SITE_CONFIG.url, "https://virasatclub.com");
 });
 
 test("SITE_CONFIG contains valid geo targeting and Indian location properties", () => {
@@ -156,13 +156,13 @@ test("getCategoryFaqs provides structured FAQs for coti and default collections"
 
   const defaultFaqs = getCategoryFaqs();
   assert.strictEqual(defaultFaqs.length, 5);
-  assert.strictEqual(defaultFaqs[0].q, "What garments are included in the Samrat Fashion menswear collection?");
+  assert.strictEqual(defaultFaqs[0].q, "What garments are included in the Virasat Club menswear collection?");
 });
 
 test("getOffersFaqs provides 5 structured FAQs for the offers and discounts page", () => {
   const offersFaqs = getOffersFaqs();
   assert.strictEqual(offersFaqs.length, 5);
-  assert.strictEqual(offersFaqs[0].q, "How do I apply a discount code at Samrat Fashion?");
+  assert.strictEqual(offersFaqs[0].q, "How do I apply a discount code at Virasat Club?");
   assert.ok(offersFaqs[0].a.includes("If a voucher code is shown on this Offers page"));
   assert.strictEqual(offersFaqs[1].q, "What is the minimum order value for complimentary delivery?");
   assert.ok(offersFaqs[1].a.includes("orders of ₹399 and above"));

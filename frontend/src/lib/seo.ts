@@ -1,18 +1,18 @@
 export const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") || "https://samratfashion.netlify.app";
+  process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") || "https://virasatclub.com";
 
 export const SITE_CONFIG = {
-  name: "Samrat Fashion",
-  brandName: "Samrat Fashion",
-  fullBrand: "Samrat Fashion",
-  legalName: "Samrat Fashion",
+  name: "Virasat Club",
+  brandName: "Virasat Club",
+  fullBrand: "Virasat Club",
+  legalName: "Virasat Club",
   url: SITE_URL,
   description:
     "Shop tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
-  defaultTitle: "Samrat Fashion | Premium Indian Menswear & Apparel",
-  titleTemplate: "%s | Samrat Fashion",
+  defaultTitle: "Virasat Club | Premium Indian Menswear & Apparel",
+  titleTemplate: "%s | Virasat Club",
   telephone: "+91-62621-27724",
-  email: "support@samratfashion.com",
+  email: "support@virasatclub.com",
   geo: {
     region: "IN-MH",
     placename: "Mumbai, Maharashtra, India",
@@ -25,9 +25,9 @@ export const SITE_CONFIG = {
     countryName: "India",
   },
   social: {
-    instagram: "https://instagram.com/samratfashion",
-    facebook: "https://facebook.com/samratfashion",
-    twitter: "https://twitter.com/samratfashion",
+    instagram: "https://instagram.com/virasatclub",
+    facebook: "https://facebook.com/virasatclub",
+    twitter: "https://twitter.com/virasatclub",
   },
 };
 
@@ -65,7 +65,7 @@ export function getOrganizationJsonLd() {
     paymentAccepted: "UPI, Credit Card, Debit Card, Net Banking, Wallets, Razorpay",
     address: {
       "@type": "PostalAddress",
-      streetAddress: "Samrat Fashion Distribution Hub",
+      streetAddress: "Virasat Club Distribution Hub",
       addressLocality: "Mumbai",
       addressRegion: "Maharashtra",
       postalCode: SITE_CONFIG.geo.postalCode,
@@ -273,7 +273,7 @@ export function getProductJsonLd(product: ProductJsonLdParams) {
         },
         address: {
           "@type": "PostalAddress",
-          streetAddress: "Samrat Fashion Distribution Hub",
+          streetAddress: "Virasat Club Distribution Hub",
           addressLocality: "Mumbai",
           addressRegion: "Maharashtra",
           postalCode: SITE_CONFIG.geo.postalCode,
@@ -389,14 +389,14 @@ export function getCategoryFaqs(categorySlug?: string): Array<{ q: string; a: st
       },
       {
         q: "How long does shipping take and what is the return policy?",
-        a: "All orders are dispatched within 24–48 hours with free express shipping across India on orders above ₹399. Samrat Fashion provides 7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a 'Size Exchange & Returns' support ticket and our team will arrange a manual exchange.",
+        a: "All orders are dispatched within 24–48 hours with free express shipping across India on orders above ₹399. Virasat Club provides 7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a 'Size Exchange & Returns' support ticket and our team will arrange a manual exchange.",
       },
     ];
   }
 
   return [
     {
-      q: "What garments are included in the Samrat Fashion menswear collection?",
+      q: "What garments are included in the Virasat Club menswear collection?",
       a: "Our collection features tailored 4-pocket Nehru jackets, coti, Modi vests, and festive Indian menswear handcrafted with breathable woven textures and structured bandhgala collars.",
     },
     {
@@ -424,12 +424,12 @@ export function getCategoryFaqs(categorySlug?: string): Array<{ q: string; a: st
 export function getOffersFaqs(): Array<{ q: string; a: string }> {
   return [
     {
-      q: "How do I apply a discount code at Samrat Fashion?",
+      q: "How do I apply a discount code at Virasat Club?",
       a: "If a voucher code is shown on this Offers page, click it to copy it to your clipboard, add your chosen Nehru jackets or menswear to your cart, proceed to checkout, and paste the code into the coupon field for instant deduction before completing payment. If no code is shown, there is no active voucher right now — free shipping on orders ₹399 and above is automatic and needs no code.",
     },
     {
       q: "What is the minimum order value for complimentary delivery?",
-      a: "Samrat Fashion provides automatic complimentary express delivery across India on all orders of ₹399 and above. Orders below ₹399 carry a flat ₹45 shipping fee. No coupon code is required as the free shipping rule applies automatically at checkout.",
+      a: "Virasat Club provides automatic complimentary express delivery across India on all orders of ₹399 and above. Orders below ₹399 carry a flat ₹45 shipping fee. No coupon code is required as the free shipping rule applies automatically at checkout.",
     },
     {
       q: "Can I combine multiple discount coupons on a single order?",
@@ -469,7 +469,7 @@ export function getAccountFaqs(): Array<{ q: string; a: string }> {
     },
     {
       q: "How is my personal account data protected?",
-      a: "Samrat Fashion utilizes SSL/TLS encryption, secure session authentication, and PCI-DSS compliant Razorpay payment infrastructure. We never store debit/credit card numbers or UPI PINs on our servers.",
+      a: "Virasat Club utilizes SSL/TLS encryption, secure session authentication, and PCI-DSS compliant Razorpay payment infrastructure. We never store debit/credit card numbers or UPI PINs on our servers.",
     },
   ];
 }
@@ -481,7 +481,7 @@ export function getFaqPageJsonLd(faqs: Array<{ q: string; a: string }>, descript
   return {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    description: description || "Frequently asked questions regarding sizing, tailoring, delivery, care, and returns for Samrat Fashion garments.",
+    description: description || "Frequently asked questions regarding sizing, tailoring, delivery, care, and returns for Virasat Club garments.",
     speakable: {
       "@type": "SpeakableSpecification",
       cssSelector: [".faq-answer-snippet"],

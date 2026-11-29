@@ -107,11 +107,11 @@ export async function generateMetadata({
 
   const rawTitle = product.seo?.title || product.name;
   const cleanTitle =
-    rawTitle.replace(/\s*[-|—•]\s*Samrat\s+Fashion.*$/i, "").trim() || product.name;
-  const fullTitle = `${cleanTitle} | Samrat Fashion`;
+    rawTitle.replace(/\s*[-|—•]\s*(?:Samrat\s+Fashion|Virasat\s+Club).*$/i, "").trim() || product.name;
+  const fullTitle = `${cleanTitle} | Virasat Club`;
   const description =
     cleanDesc ||
-    `Buy ${product.name} at Samrat Fashion India. Tailored Indian menswear crafted for festive and formal occasions with express Pan-India shipping and secure Razorpay checkout.`;
+    `Buy ${product.name} at Virasat Club India. Tailored Indian menswear crafted for festive and formal occasions with express Pan-India shipping and secure Razorpay checkout.`;
 
   const primaryImage = product.images?.[0] || `${SITE_URL}/og-image.jpg`;
   const canonicalPath = `/shop/${product.slug}`;

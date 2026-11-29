@@ -880,7 +880,7 @@ export function PDPClient({
             <span className="w-2 h-2 rounded-full bg-neutral-900 inline-block" />
             <span>Tailoring Architecture &amp; Specifications</span>
           </p>
-          <span className="font-mono text-[10px] text-neutral-500 uppercase font-semibold">SAMRAT MENSWEAR</span>
+          <span className="font-mono text-[10px] text-neutral-500 uppercase font-semibold">VIRASAT MENSWEAR</span>
         </div>
 
         <div className="grid grid-cols-2 gap-3 text-xs font-mono">

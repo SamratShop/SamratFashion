@@ -84,9 +84,9 @@ export function generateInvoicePDFStream(
     size: 'A4',
     info: {
       Title: `Tax Invoice - ${invoice.invoiceNumber}`,
-      Author: 'Samrat Fashion (THREADVIBE)',
+      Author: 'Virasat Club',
       Subject: `Order Invoice #${invoice.orderNumber}`,
-      Creator: 'Samrat Fashion E-Commerce Platform',
+      Creator: 'Virasat Club E-Commerce Platform',
     },
   });
 
@@ -122,14 +122,14 @@ export function generateInvoicePDFStream(
       .fillColor('#0F172A')
       .fontSize(8.5)
       .font('Inter-Bold')
-      .text('Thank you for choosing Samrat Fashion & THREADVIBE!', leftX, footerY + 8, { width: contentWidth, align: 'center' });
+      .text('Thank you for choosing Virasat Club!', leftX, footerY + 8, { width: contentWidth, align: 'center' });
 
     doc
       .fillColor('#64748B')
       .fontSize(7.5)
       .font('Inter')
       .text(
-        'This is an authorized computer-generated commercial tax invoice. For returns, exchanges, or support, contact support@samratfashion.in or visit your account dashboard at www.samratfashion.in.',
+        'This is an authorized computer-generated commercial tax invoice. For returns, exchanges, or support, contact support@virasatclub.com or visit your account dashboard at www.virasatclub.com.',
         leftX,
         footerY + 20,
         { width: contentWidth, align: 'center', lineGap: 1.5 }
@@ -147,19 +147,19 @@ export function generateInvoicePDFStream(
     .fillColor('#004AC6')
     .fontSize(22)
     .font('Inter-Bold')
-    .text('SAMRAT FASHION', leftX, headerTopY);
+    .text('VIRASAT CLUB', leftX, headerTopY);
 
   doc
     .fillColor('#475569')
     .fontSize(8.5)
     .font('Inter-SemiBold')
-    .text('THREADVIBE // PREMIUM APPAREL & CUSTOM STUDIO', leftX, headerTopY + 27);
+    .text('VIRASAT CLUB // PREMIUM INDIAN MENSWEAR', leftX, headerTopY + 27);
 
   doc
     .fillColor('#64748B')
     .fontSize(8)
     .font('Inter')
-    .text('Support: support@samratfashion.in  ·  Web: www.samratfashion.in', leftX, headerTopY + 40)
+    .text('Sold by: Samrat Fashion  ·  Support: support@virasatclub.com  ·  Web: www.virasatclub.com', leftX, headerTopY + 40)
     .text('Fulfillment Hub: New Delhi / Mumbai, India  ·  Retail Composition Scheme', leftX, headerTopY + 52);
 
   // Right Column: Invoice Details Meta Box

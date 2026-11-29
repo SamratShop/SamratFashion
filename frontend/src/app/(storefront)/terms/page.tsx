@@ -5,7 +5,7 @@ import { SITE_CONFIG } from "@/lib/seo";
 export const metadata: Metadata = {
   title: "Terms & Conditions",
   description:
-    "Review the terms of service, ordering guidelines, shipping, returns, refunds, and custom printing policy for Samrat Fashion.",
+    "Review the terms of service, ordering guidelines, shipping, returns, refunds, and custom printing policy for Virasat Club.",
   alternates: {
     canonical: "/terms",
   },
@@ -25,7 +25,7 @@ export default function TermsPage() {
     >
       <h1 className="text-3xl font-extrabold mb-6">Terms &amp; Conditions</h1>
       <div className="space-y-4 text-on-surface-variant leading-relaxed">
-        <p>Welcome to <strong>Samrat Fashion</strong>.</p>
+        <p>Welcome to <strong>Virasat Club</strong>.</p>
         <h2 className="text-xl font-bold text-on-surface mt-6">1. Orders &amp; Pricing</h2>
         <p>All prices are listed in Indian Rupees (INR) including applicable GST. All orders are prepaid online via Razorpay (UPI, Credit/Debit Cards, NetBanking, and Wallets). We reserve the right to decline orders in case of pricing errors or inventory unavailability.</p>
         <h2 className="text-xl font-bold text-on-surface mt-6">2. Custom Apparel Policy</h2>

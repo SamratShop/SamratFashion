@@ -9,7 +9,7 @@ export function renderShippingLabelPDF(
 ): void {
   // Header Box
   doc.rect(18, 18, 252, 40).fill('#004ac6');
-  doc.fillColor('#FFFFFF').fontSize(14).font('Helvetica-Bold').text('SAMRAT FASHION EXPRESS', 24, 30);
+  doc.fillColor('#FFFFFF').fontSize(14).font('Helvetica-Bold').text('VIRASAT CLUB EXPRESS', 24, 30);
 
   // AWB & Barcode representation
   const awb = shipment?.awbNumber || 'N/A';
@@ -76,7 +76,7 @@ export function renderShippingLabelPDF(
   doc.moveTo(18, currentY).lineTo(270, currentY).strokeColor('#CCCCCC').stroke();
   currentY += 10;
   doc.fillColor('#4B5563').fontSize(8).font('Helvetica-Bold').text('RETURN IF UNDELIVERED TO:', 24, currentY);
-  doc.fontSize(7).font('Helvetica').text('Samrat Fashion Logistics Center', 24, currentY + 12);
+  doc.fontSize(7).font('Helvetica').text('Virasat Club Logistics Center', 24, currentY + 12);
   doc.text('Plot 404, Industrial Fashion Park, MIDC, Mumbai, MH - 400001', 24, currentY + 22);
 }
 

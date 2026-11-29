@@ -64,9 +64,9 @@ export function NewsletterForm() {
       noValidate
       className="space-y-1.5 mt-1"
       toolname="subscribeNewsletter"
-      tooldescription="Subscribe customer email to Samrat Fashion drop alerts and seasonal offers"
+      tooldescription="Subscribe customer email to Virasat Club drop alerts and seasonal offers"
       data-toolname="subscribeNewsletter"
-      data-tooldescription="Subscribe customer email to Samrat Fashion drop alerts and seasonal offers"
+      data-tooldescription="Subscribe customer email to Virasat Club drop alerts and seasonal offers"
     >
       <div className="flex max-w-sm">
         <input

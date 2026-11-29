@@ -104,7 +104,7 @@ export default function AdminLoginPage() {
             Admin Portal
           </h1>
           <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-            Samrat Fashion Operations — Internal Management
+            Virasat Club Operations — Internal Management
           </p>
         </div>
 
@@ -138,7 +138,7 @@ export default function AdminLoginPage() {
                     id="admin-email"
                     type="email"
                     autoComplete="username"
-                    placeholder="admin@samratfashion.com"
+                    placeholder="admin@virasatclub.com"
                     className="w-full pl-10 pr-4 py-3 bg-surface-container-low border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body-sm text-body-sm text-on-surface transition-all placeholder:text-outline"
                     {...register("email")}
                   />
@@ -228,7 +228,7 @@ export default function AdminLoginPage() {
 
         {/* Footer */}
         <p className="text-center font-body-sm text-body-sm text-on-surface-variant mt-6">
-          Samrat Fashion Admin &mdash; Restricted Access
+          Virasat Club Admin &mdash; Restricted Access
         </p>
       </div>
     </div>

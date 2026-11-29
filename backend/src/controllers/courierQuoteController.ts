@@ -46,7 +46,7 @@ export const createOrderCourierQuote = catchAsync(async (req: AuthRequest, res: 
       'SHIPMENT_ALREADY_EXISTS'
     );
   }
-  // 1. Strict Payment Check: Samrat Fashion checkout is prepaid; unpaid orders cannot receive courier quotes
+  // 1. Strict Payment Check: Virasat Club checkout is prepaid; unpaid orders cannot receive courier quotes
   if (order.paymentStatus !== 'PAID') {
     throw new AppError(
       `Courier rate quotes can only be generated for PAID orders. Current order payment status is '${order.paymentStatus}'.`,

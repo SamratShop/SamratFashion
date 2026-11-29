@@ -41,14 +41,14 @@ function renderBrandedEmailHtml(title: string, contentHtml: string): string {
 <body>
   <div class="wrapper">
     <div class="header">
-      <a href="${FRONTEND_URL}" class="brand">SAMRAT<span>FASHION</span></a>
+      <a href="${FRONTEND_URL}" class="brand">VIRASAT<span>CLUB</span></a>
     </div>
     <div class="content">
       ${contentHtml}
     </div>
     <div class="footer">
-      <p>This is an automated transactional message regarding your Samrat Fashion account.</p>
-      <p>© ${new Date().getFullYear()} Samrat Fashion Store. All rights reserved. | <a href="${FRONTEND_URL}/support">Customer Support</a></p>
+      <p>This is an automated transactional message regarding your Virasat Club account.</p>
+      <p>© ${new Date().getFullYear()} Virasat Club. All rights reserved. | <a href="${FRONTEND_URL}/support">Customer Support</a></p>
     </div>
   </div>
 </body>
@@ -230,10 +230,10 @@ export function getReturnStatusTemplate(data: { customerName: string; returnNumb
 // 9. Password Reset Template
 export function getPasswordResetTemplate(data: { email: string; resetToken: string }) {
   const resetUrl = `${FRONTEND_URL}/reset-password?token=${data.resetToken}`;
-  const title = `Password Reset Request - Samrat Fashion`;
+  const title = `Password Reset Request - Virasat Club`;
   const content = `
     <div class="h1">Reset Your Password</div>
-    <div class="p">We received a request to reset the password for your Samrat Fashion account. Click the button below to set a new password:</div>
+    <div class="p">We received a request to reset the password for your Virasat Club account. Click the button below to set a new password:</div>
     <div style="text-align:center;margin-top:24px;">
       <a href="${resetUrl}" class="btn">Reset Password</a>
     </div>
@@ -250,11 +250,11 @@ export function getPasswordResetTemplate(data: { email: string; resetToken: stri
 // 10. Email Verification Template (OTP & Direct Link)
 export function getEmailVerificationTemplate(data: { email: string; otp: string; token: string; name?: string }) {
   const verifyUrl = `${FRONTEND_URL}/verify-email?token=${encodeURIComponent(data.token)}&email=${encodeURIComponent(data.email)}`;
-  const title = `Verify Your Email Address - Samrat Fashion`;
+  const title = `Verify Your Email Address - Virasat Club`;
   const recipientName = data.name ? escapeHtml(data.name) : 'there';
   const content = `
     <div class="h1">Verify Your Email Address</div>
-    <div class="p">Hi ${recipientName}, welcome to Samrat Fashion! Please verify your email address to complete your registration and secure your account.</div>
+    <div class="p">Hi ${recipientName}, welcome to Virasat Club! Please verify your email address to complete your registration and secure your account.</div>
     <div style="text-align:center;margin:28px 0;background-color:#0B0E14;border:1px solid #1E293B;border-radius:12px;padding:24px;">
       <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#94A3B8;margin-bottom:12px;font-weight:600;">Your Verification Code</div>
       <div style="display:inline-block;background-color:#1E293B;color:#FFFFFF;font-size:32px;font-weight:800;letter-spacing:8px;padding:12px 28px;border-radius:8px;border:1px solid #3B82F6;font-family:monospace;">${escapeHtml(data.otp)}</div>
@@ -268,8 +268,8 @@ export function getEmailVerificationTemplate(data: { email: string; otp: string;
       Or paste this URL in your browser:<br/>
       <a href="${verifyUrl}" style="color:#3B82F6;text-decoration:underline;">${verifyUrl}</a>
     </div>
-    <div class="p" style="font-size:12px;color:#64748B;margin-top:20px;">If you did not create an account on Samrat Fashion, please ignore this email.</div>
+    <div class="p" style="font-size:12px;color:#64748B;margin-top:20px;">If you did not create an account on Virasat Club, please ignore this email.</div>
   `;
-  const text = `Welcome to Samrat Fashion! Your email verification code is: ${data.otp}\nOr verify your email directly at: ${verifyUrl}\nThis code is valid for 15 minutes.`;
+  const text = `Welcome to Virasat Club! Your email verification code is: ${data.otp}\nOr verify your email directly at: ${verifyUrl}\nThis code is valid for 15 minutes.`;
   return { subject: title, html: renderBrandedEmailHtml(title, content), text };
 }

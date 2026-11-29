@@ -1,4 +1,4 @@
-// Service Worker for Samrat Fashion Web Push Notifications
+// Service Worker for Virasat Club Web Push Notifications
 // ₹0 cost: uses native browser push service (W3C Push API / Web Push Standard)
 
 self.addEventListener('install', (event) => {
@@ -16,10 +16,10 @@ self.addEventListener('push', (event) => {
   try {
     payload = event.data.json();
   } catch {
-    payload = { title: 'Samrat Fashion', body: event.data.text() };
+    payload = { title: 'Virasat Club', body: event.data.text() };
   }
 
-  const title = payload.title || 'Samrat Fashion';
+  const title = payload.title || 'Virasat Club';
   const options = {
     body: payload.body || '',
     icon: payload.icon || '/favicon.ico',
@@ -28,7 +28,7 @@ self.addEventListener('push', (event) => {
       url: payload.url || '/',
       ...payload.data,
     },
-    tag: payload.tag || 'samrat-fashion-notification',
+    tag: payload.tag || 'virasat-club-notification',
     renotify: true,
   };
 

@@ -77,19 +77,19 @@ export async function generateMetadata({
 
   let title = "Shop Tailored Menswear & Nehru Jackets";
   let description =
-    "Explore tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive and formal occasions at Samrat Fashion. Express Pan-India delivery & secure Razorpay checkout.";
+    "Explore tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive and formal occasions at Virasat Club. Express Pan-India delivery & secure Razorpay checkout.";
 
   if (cat) {
     const formattedCat = cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     title = `${formattedCat} Menswear Collection`;
-    description = `Shop the latest ${formattedCat} collection online at Samrat Fashion India. Breathable woven fabrics, tailored fits, and fast express shipping.`;
+    description = `Shop the latest ${formattedCat} collection online at Virasat Club India. Breathable woven fabrics, tailored fits, and fast express shipping.`;
   } else if (theme) {
     const formattedTheme = theme.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     title = `${formattedTheme} Collection`;
     description = `Discover ${formattedTheme} menswear crafted in breathable woven fabrics with express delivery across India.`;
   } else if (q) {
     title = `Search results for "${q}"`;
-    description = `Browse results for "${q}" across the Samrat Fashion tailored menswear catalog.`;
+    description = `Browse results for "${q}" across the Virasat Club tailored menswear catalog.`;
   }
 
   const canonicalPath = cat
@@ -227,7 +227,7 @@ export default async function ShopPage({
     ? `${activeCat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} Menswear Collection`
     : "Tailored Menswear & Nehru Jackets";
   const collectionDesc = activeCat
-    ? `Shop the latest ${activeCat} collection online at Samrat Fashion India. Breathable woven fabrics, tailored fits, and fast express shipping.`
+    ? `Shop the latest ${activeCat} collection online at Virasat Club India. Breathable woven fabrics, tailored fits, and fast express shipping.`
     : "Classic 4-pocket Nehru jackets, coti, and tailored Indian menswear crafted for festive and formal dressing.";
   const collectionCanonical = activeCat
     ? `/shop?category=${encodeURIComponent(activeCat)}`

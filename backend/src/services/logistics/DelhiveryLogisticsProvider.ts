@@ -33,7 +33,7 @@ export class DelhiveryLogisticsProvider implements ILogisticsProvider {
   }
 
   private getClientName(): string {
-    return process.env.DELHIVERY_CLIENT_NAME || 'SAMRAT FASHION';
+    return process.env.DELHIVERY_CLIENT_NAME || 'VIRASAT CLUB';
   }
 
   private getPickupLocation(): string {

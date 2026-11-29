@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Account Notifications | Samrat Fashion",
+  title: "Account Notifications",
   alternates: {
     canonical: "/account/notifications",
   },

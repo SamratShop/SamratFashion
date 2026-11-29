@@ -58,7 +58,7 @@ export function ProductShareModal({
   const [canNativeShare, setCanNativeShare] = useState(false);
 
   const formattedPrice = price.toLocaleString("en-IN");
-  const shareText = `Check out ${productName} at Samrat Fashion — ₹${formattedPrice}`;
+  const shareText = `Check out ${productName} at Virasat Club — ₹${formattedPrice}`;
   const shareMessage = `${shareText}\n${productUrl}`;
 
   useEffect(() => {
@@ -116,7 +116,7 @@ export function ProductShareModal({
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({
-          title: `${productName} | Samrat Fashion`,
+          title: `${productName} | Virasat Club`,
           text: shareText,
           url: productUrl,
         });
@@ -169,7 +169,7 @@ export function ProductShareModal({
       className: "bg-surface-container-high text-on-surface group-hover:bg-surface-container border border-outline-variant/50",
       onClick: () =>
         openShareWindow(
-          `mailto:?subject=${encodeURIComponent(`${productName} | Samrat Fashion`)}&body=${encodeURIComponent(shareMessage)}`
+          `mailto:?subject=${encodeURIComponent(`${productName} | Virasat Club`)}&body=${encodeURIComponent(shareMessage)}`
         ),
     },
     {

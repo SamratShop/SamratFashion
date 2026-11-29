@@ -68,7 +68,7 @@ export function renderPackingSlipDocument(
   fulfillment: IFulfillment
 ): void {
   // Header
-  doc.fontSize(20).text('SAMRAT FASHION — WAREHOUSE PACKING SLIP', { align: 'center' });
+  doc.fontSize(20).text('VIRASAT CLUB — WAREHOUSE PACKING SLIP', { align: 'center' });
   doc.moveDown(0.5);
   doc
     .fontSize(10)
