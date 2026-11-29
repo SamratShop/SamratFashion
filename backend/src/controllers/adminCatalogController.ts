@@ -37,6 +37,53 @@ function isStandaloneTransactionUnsupported(error: unknown): boolean {
   return message.includes("Transaction numbers are only allowed on a replica set member or mongos");
 }
 
+const REVALIDATE_TIMEOUT_MS = 5000;
+const DEFAULT_FRONTEND_URL = "https://samratfashion.netlify.app";
+
+/**
+ * Best-effort, fire-and-forget on-demand ISR revalidation trigger for the storefront PDP and /shop listing.
+ * Never throws or blocks the admin product mutation response.
+ */
+export async function triggerFrontendRevalidation(slug?: string): Promise<void> {
+  const cleanSlug = typeof slug === "string" ? slug.trim() : "";
+  if (!cleanSlug) return;
+
+  const secret = process.env.FRONTEND_REVALIDATE_SECRET?.trim();
+  if (!secret) {
+    console.warn("[Revalidate] Skipping frontend revalidation: FRONTEND_REVALIDATE_SECRET is not set.");
+    return;
+  }
+
+  const baseUrl = (process.env.FRONTEND_URL?.trim() || DEFAULT_FRONTEND_URL).replace(/\/+$/, "");
+  const endpoint = `${baseUrl}/api/revalidate`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REVALIDATE_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${secret}`,
+      },
+      body: JSON.stringify({ slug: cleanSlug }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      console.error(
+        `[Revalidate] Frontend revalidation failed for slug "${cleanSlug}": HTTP ${response.status}`
+      );
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[Revalidate] Frontend revalidation error for slug "${cleanSlug}": ${message}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // Helpers
 const normalizeString = (str?: string) => str ? str.trim().toLowerCase() : "";
 
@@ -479,6 +526,7 @@ export const createProduct = async (req: AuthRequest, res: Response, next: NextF
       },
     });
     invalidateCatalogCache();
+    void triggerFrontendRevalidation((product as any).slug);
 
     res.status(201).json({ success: true, data: product });
   } catch (error) { next(error); }
@@ -613,6 +661,7 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
       },
     });
     invalidateCatalogCache();
+    void triggerFrontendRevalidation(product.slug);
 
     res.status(200).json({ success: true, data: product });
   } catch (error) { next(error); }
