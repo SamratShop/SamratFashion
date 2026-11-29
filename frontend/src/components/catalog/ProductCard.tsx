@@ -272,7 +272,7 @@ export function ProductCard({
           </div>
 
           {/* Garment Tag or Color Spec */}
-          {(selectedColor || (tags && tags.length > 0) || uniqueColorData.length > 0) && (
+          {(selectedColor || (tags && tags.length > 0)) && (
             <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider line-clamp-1">
               {selectedColor ? (
                 <>
@@ -295,10 +295,6 @@ export function ProductCard({
                 </>
               ) : tags && tags.length > 0 ? (
                 <span className="text-on-surface-variant">{tags.slice(0, 2).join(" · ")}</span>
-              ) : uniqueColorData.length > 0 ? (
-                <span className="text-on-surface-variant truncate">
-                  {uniqueColorData.map(([color]) => color).join(" · ")}
-                </span>
               ) : null}
             </div>
           )}
@@ -381,9 +377,6 @@ export function ProductCard({
                 </Link>
               );
             })}
-            <span className="text-[10px] font-mono text-on-surface-variant ml-0.5 truncate">
-              {uniqueColorData.map(([color]) => color).join(" / ")}
-            </span>
           </div>
         )}
 

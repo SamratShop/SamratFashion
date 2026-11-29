@@ -46,25 +46,39 @@ export function PDPRecommendations({
       </div>
 
       {/* Product Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+      <div
+        className={
+          recommendations.length < 4
+            ? "flex flex-wrap justify-center gap-4 sm:gap-6"
+            : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6"
+        }
+      >
         {recommendations.map((recProduct) => (
-          <ProductCard
+          <div
             key={recProduct._id}
-            _id={recProduct._id}
-            slug={recProduct.slug}
-            name={recProduct.name}
-            images={recProduct.images}
-            basePrice={recProduct.basePrice}
-            mrp={recProduct.mrp}
-            discount={recProduct.discount}
-            averageRating={recProduct.averageRating}
-            reviewCount={recProduct.reviewCount}
-            isNewArrival={recProduct.isNewArrival}
-            isBestSeller={recProduct.isBestSeller}
-            freeDelivery={recProduct.freeDelivery}
-            tags={recProduct.tags}
-            variants={recProduct.variants}
-          />
+            className={
+              recommendations.length < 4
+                ? "w-full max-w-[280px] sm:max-w-[300px]"
+                : undefined
+            }
+          >
+            <ProductCard
+              _id={recProduct._id}
+              slug={recProduct.slug}
+              name={recProduct.name}
+              images={recProduct.images}
+              basePrice={recProduct.basePrice}
+              mrp={recProduct.mrp}
+              discount={recProduct.discount}
+              averageRating={recProduct.averageRating}
+              reviewCount={recProduct.reviewCount}
+              isNewArrival={recProduct.isNewArrival}
+              isBestSeller={recProduct.isBestSeller}
+              freeDelivery={recProduct.freeDelivery}
+              tags={recProduct.tags}
+              variants={recProduct.variants}
+            />
+          </div>
         ))}
       </div>
     </section>
