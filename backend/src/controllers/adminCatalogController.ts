@@ -789,6 +789,23 @@ export const updateProductStatus = async (req: AuthRequest, res: Response, next:
 
     const prevStatus = product.status;
     product.status = status;
+
+    // When restoring an archived product to ACTIVE, re-enable variants that were
+    // bulk-disabled by deleteProduct's auto-archive if none are currently available.
+    if (
+      status === ProductStatus.ACTIVE &&
+      prevStatus === ProductStatus.ARCHIVED &&
+      Array.isArray(product.variants) &&
+      product.variants.length > 0 &&
+      !product.variants.some((v) => v.isAvailable)
+    ) {
+      product.variants.forEach((v) => {
+        if ((v.stock ?? 0) > 0) {
+          v.isAvailable = true;
+        }
+      });
+    }
+
     await product.save();
 
     await AuditLog.create({
@@ -801,6 +818,7 @@ export const updateProductStatus = async (req: AuthRequest, res: Response, next:
     });
 
     invalidateCatalogCache();
+    void triggerFrontendRevalidation(product.slug);
     res.status(200).json({ success: true, data: product });
   } catch (error) { next(error); }
 };
