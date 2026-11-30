@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, use, useCallback } from "react";
+import { useEffect, useState, use, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
+import { markAdminSectionSeen } from "@/lib/adminUnread";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReverseShippingManager } from "@/components/admin/ReverseShippingManager";
@@ -16,6 +17,7 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
   const [error, setError] = useState("");
   const [statusLoading, setStatusLoading] = useState(false);
   const [reverseShipment, setReverseShipment] = useState<any>(null);
+  const markedSeenRef = useRef(false);
 
   const fetchReturn = useCallback(async () => {
     try {
@@ -36,6 +38,10 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
 
   useEffect(() => {
     fetchReturn();
+    if (!markedSeenRef.current) {
+      markedSeenRef.current = true;
+      markAdminSectionSeen("returns");
+    }
   }, [fetchReturn]);
 
   const handleAction = async (action: string) => {

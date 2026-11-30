@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+import { ADMIN_UNREAD_EVENT, type AdminUnreadCounts } from "@/lib/adminUnread";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   AdminModule,
@@ -82,6 +84,63 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
   const router = useRouter();
   const { logout, user } = useAuthStore();
   const [permissionsData, setPermissionsData] = useState<AdminPermissionsData | null>(null);
+  const [unreadCounts, setUnreadCounts] = useState<AdminUnreadCounts>({
+    unreadOrders: 0,
+    unreadReturns: 0,
+    unreadCancellations: 0,
+  });
+
+  const canViewOrders = useMemo(() => {
+    if (!permissionsData) return true;
+    if (permissionsData.isSuperAdmin) return true;
+    const level = permissionsData.permissions?.orders;
+    return level === "view" || level === "manage";
+  }, [permissionsData]);
+
+  const canViewReturns = useMemo(() => {
+    if (!permissionsData) return true;
+    if (permissionsData.isSuperAdmin) return true;
+    const level = permissionsData.permissions?.returns;
+    return level === "view" || level === "manage";
+  }, [permissionsData]);
+
+  const refreshUnreadCounts = useCallback(async () => {
+    if (!canViewOrders && !canViewReturns) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    try {
+      const res = await api.get("/admin/orders/poll");
+      const data = res.data?.data;
+      if (data) {
+        setUnreadCounts({
+          unreadOrders: typeof data.unreadOrders === "number" ? data.unreadOrders : 0,
+          unreadReturns: typeof data.unreadReturns === "number" ? data.unreadReturns : 0,
+          unreadCancellations:
+            typeof data.unreadCancellations === "number" ? data.unreadCancellations : 0,
+        });
+      }
+    } catch {
+      // Fail silently — sidebar badge must never interrupt navigation
+    }
+  }, [canViewOrders, canViewReturns]);
+
+  useEffect(() => {
+    refreshUnreadCounts();
+  }, [refreshUnreadCounts, pathname]);
+
+  useEffect(() => {
+    const handleUnreadUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<AdminUnreadCounts>).detail;
+      if (detail) {
+        setUnreadCounts(detail);
+      }
+    };
+    window.addEventListener(ADMIN_UNREAD_EVENT, handleUnreadUpdate);
+    const timer = setInterval(refreshUnreadCounts, 60000);
+    return () => {
+      window.removeEventListener(ADMIN_UNREAD_EVENT, handleUnreadUpdate);
+      clearInterval(timer);
+    };
+  }, [refreshUnreadCounts]);
 
   useEffect(() => {
     let active = true;
@@ -196,6 +255,9 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href));
+                  const showOrdersUnread = item.module === "orders" && unreadCounts.unreadOrders > 0;
+                  const showCancelUnread = item.module === "orders" && unreadCounts.unreadCancellations > 0;
+                  const showReturnUnread = item.module === "returns" && unreadCounts.unreadReturns > 0;
                   return (
                     <Link
                       key={item.name}
@@ -203,7 +265,7 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
                       onClick={onClose}
                       className={`
                         flex items-center gap-2.5 rounded-lg px-3 py-2 mx-1
-                        transition-all duration-150 group text-xs min-h-[38px]
+                        transition-colors duration-150 group text-xs min-h-[38px] active:scale-[0.98]
                         ${active
                           ? "bg-neutral-900 text-white font-bold shadow-xs"
                           : "text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 font-medium"
@@ -211,12 +273,55 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
                       `}
                     >
                       <span
-                        className={`material-symbols-outlined text-[18px] transition-colors ${active ? "text-white" : "text-neutral-600 group-hover:text-neutral-950"}`}
+                        className={`material-symbols-outlined text-[18px] transition-colors shrink-0 ${active ? "text-white" : "text-neutral-600 group-hover:text-neutral-950"}`}
                         style={{ fontVariationSettings: active ? "'FILL' 1" : "'FILL' 0" }}
                       >
                         {item.icon}
                       </span>
                       <span className="font-body-sm font-medium tracking-tight truncate">{item.name}</span>
+                      {(showOrdersUnread || showCancelUnread) && (
+                        <span className="ml-auto flex items-center gap-1 shrink-0">
+                          {showCancelUnread && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                                active
+                                  ? "bg-rose-500 text-white"
+                                  : "bg-rose-100 text-rose-800 border border-rose-300"
+                              }`}
+                              title={`${unreadCounts.unreadCancellations} unread cancelled order(s)`}
+                              aria-label={`${unreadCounts.unreadCancellations} unread cancellations`}
+                            >
+                              {unreadCounts.unreadCancellations} cancel
+                            </span>
+                          )}
+                          {showOrdersUnread && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                                active
+                                  ? "bg-emerald-400 text-neutral-950"
+                                  : "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                              }`}
+                              title={`${unreadCounts.unreadOrders} unread order(s)`}
+                              aria-label={`${unreadCounts.unreadOrders} unread orders`}
+                            >
+                              {unreadCounts.unreadOrders}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      {showReturnUnread && (
+                        <span
+                          className={`ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${
+                            active
+                              ? "bg-amber-400 text-neutral-950"
+                              : "bg-amber-100 text-amber-900 border border-amber-300"
+                          }`}
+                          title={`${unreadCounts.unreadReturns} unread return / exchange request(s)`}
+                          aria-label={`${unreadCounts.unreadReturns} unread returns`}
+                        >
+                          {unreadCounts.unreadReturns}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}

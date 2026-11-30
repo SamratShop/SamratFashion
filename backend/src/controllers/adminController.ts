@@ -10,8 +10,155 @@ import { AuditLog } from '../models/AuditLog';
 import { WebhookEvent } from '../models/WebhookEvent';
 import { NotificationLog } from '../models/NotificationLog';
 import { RecoveryStatus } from '../models/RecoveryStatus';
+import { ReturnRequest } from '../models/ReturnRequest';
+import { resolveEffectivePermissions } from '../middleware/rbac';
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
 import { AppError } from '../utils/AppError';
+
+const OPEN_RETURN_STATUSES = ['REQUESTED', 'APPROVED', 'RECEIVED', 'INSPECTING'] as const;
+const IN_PROGRESS_RETURN_STATUSES = ['APPROVED', 'RECEIVED', 'INSPECTING'] as const;
+
+interface AdminSeenTimestamps {
+  orders?: Date;
+  returns?: Date;
+  cancellations?: Date;
+}
+
+interface AdminFeedAccess {
+  canOrders: boolean;
+  canReturns: boolean;
+  seenAt: AdminSeenTimestamps;
+}
+
+async function getAdminFeedAccess(user?: { id?: string; role?: string }): Promise<AdminFeedAccess> {
+  if (!user) {
+    return { canOrders: true, canReturns: true, seenAt: {} };
+  }
+  if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.ADMIN) {
+    return { canOrders: false, canReturns: false, seenAt: {} };
+  }
+
+  const userDoc =
+    user.id && mongoose.isValidObjectId(user.id)
+      ? await User.findById(user.id).select('role customRoleId adminSeenAt').lean()
+      : null;
+
+  const seenAt: AdminSeenTimestamps = (userDoc?.adminSeenAt as AdminSeenTimestamps) || {};
+
+  if (user.role === UserRole.SUPER_ADMIN || !userDoc || !userDoc.customRoleId) {
+    return { canOrders: true, canReturns: true, seenAt };
+  }
+
+  const effective = await resolveEffectivePermissions(user.id!, user.role);
+  const hasAccess = (level?: string) => level === 'view' || level === 'manage';
+  return {
+    canOrders: hasAccess(effective.permissions?.orders),
+    canReturns: hasAccess(effective.permissions?.returns),
+    seenAt,
+  };
+}
+
+async function computeAdminUnreadState(access: AdminFeedAccess) {
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+  const ordersQuery: Record<string, any> = access.seenAt.orders
+    ? {
+        createdAt: { $gt: access.seenAt.orders },
+        status: { $nin: ['EXPIRED', 'CANCELLED'] },
+        paymentStatus: { $ne: 'FAILED' },
+      }
+    : {
+        createdAt: { $gte: sevenDaysAgo },
+        status: { $in: ['PENDING', 'CONFIRMED', 'PROCESSING'] },
+        paymentStatus: { $ne: 'FAILED' },
+      };
+
+  const returnsQuery: Record<string, any> = access.seenAt.returns
+    ? {
+        status: { $ne: 'CANCELLED' },
+        $or: [
+          { requestedAt: { $gt: access.seenAt.returns } },
+          { createdAt: { $gt: access.seenAt.returns } },
+        ],
+      }
+    : {
+        status: 'REQUESTED',
+      };
+
+  const cancelSince = access.seenAt.cancellations || sevenDaysAgo;
+  const cancellationsQuery: Record<string, any> = {
+    $or: [
+      { cancelledAt: { $gt: cancelSince }, cancellationSource: 'CUSTOMER' },
+      { items: { $elemMatch: { cancelledAt: { $gt: cancelSince }, cancellationSource: 'CUSTOMER' } } },
+    ],
+  };
+
+  const [unreadOrders, unreadReturns, unreadCancellations] = await Promise.all([
+    access.canOrders ? Order.countDocuments(ordersQuery) : Promise.resolve(0),
+    access.canReturns ? ReturnRequest.countDocuments(returnsQuery) : Promise.resolve(0),
+    access.canOrders ? Order.countDocuments(cancellationsQuery) : Promise.resolve(0),
+  ]);
+
+  return {
+    unreadOrders,
+    unreadReturns,
+    unreadCancellations,
+    seenAt: {
+      orders: access.seenAt.orders ? new Date(access.seenAt.orders).toISOString() : null,
+      returns: access.seenAt.returns ? new Date(access.seenAt.returns).toISOString() : null,
+      cancellations: access.seenAt.cancellations
+        ? new Date(access.seenAt.cancellations).toISOString()
+        : null,
+    },
+  };
+}
+
+function getCustomerCancelTimestamp(order: any): string | null {
+  const timestamps: number[] = [];
+  if (order?.cancellationSource === 'CUSTOMER' && order?.cancelledAt) {
+    timestamps.push(new Date(order.cancelledAt).getTime());
+  }
+  if (Array.isArray(order?.items)) {
+    for (const item of order.items) {
+      if (item?.cancellationSource === 'CUSTOMER' && item?.cancelledAt) {
+        timestamps.push(new Date(item.cancelledAt).getTime());
+      }
+    }
+  }
+  const valid = timestamps.filter((t) => Number.isFinite(t));
+  if (valid.length === 0) return null;
+  return new Date(Math.max(...valid)).toISOString();
+}
+
+function serializeDashboardReturnItem(doc: any) {
+  const firstItem = Array.isArray(doc.items) && doc.items.length > 0 ? doc.items[0] : null;
+  const exchangeParts = [firstItem?.exchangeColor, firstItem?.exchangeSize].filter(Boolean);
+  const totalQuantity = Array.isArray(doc.items)
+    ? doc.items.reduce((sum: number, item: any) => sum + (Number(item?.quantity) || 1), 0)
+    : 0;
+  const orderObj = doc.orderId && typeof doc.orderId === 'object' ? doc.orderId : null;
+  const userObj = doc.userId && typeof doc.userId === 'object' ? doc.userId : null;
+
+  return {
+    _id: doc._id?.toString() || '',
+    orderId:
+      orderObj?._id?.toString() ||
+      (typeof doc.orderId === 'string' ? doc.orderId : doc.orderId?.toString?.()) ||
+      null,
+    orderNumber: orderObj?.orderNumber || null,
+    customerName: userObj?.name || doc.pickupAddress?.fullName || 'Customer',
+    customerEmail: userObj?.email || '',
+    requestType: doc.requestType === 'EXCHANGE' ? 'EXCHANGE' : 'RETURN',
+    status: doc.status || 'REQUESTED',
+    reason: firstItem?.reason || null,
+    exchangeSummary:
+      doc.requestType === 'EXCHANGE' && exchangeParts.length > 0
+        ? exchangeParts.join(' · ')
+        : null,
+    itemCount: totalQuantity,
+    requestedAt: doc.requestedAt || doc.createdAt,
+  };
+}
 
 interface AuthRequest extends Request {
   user?: {
@@ -40,10 +187,59 @@ function handleControllerError(res: Response, error: unknown): void {
  */
 export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
   try {
-    const [count, latest] = await Promise.all([
+    const access = await getAdminFeedAccess(req.user);
+
+    const [
+      count,
+      latest,
+      pendingReturnCount,
+      activeReturnCount,
+      latestReturn,
+      latestCancellation,
+      unreadState,
+    ] = await Promise.all([
       Order.estimatedDocumentCount(),
       Order.findOne().sort({ createdAt: -1 }).select('_id orderNumber total createdAt').lean(),
+      access.canReturns ? ReturnRequest.countDocuments({ status: 'REQUESTED' }) : Promise.resolve(0),
+      access.canReturns
+        ? ReturnRequest.countDocuments({ status: { $in: [...OPEN_RETURN_STATUSES] } })
+        : Promise.resolve(0),
+      access.canReturns
+        ? ReturnRequest.findOne()
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .select('_id requestType status orderId userId requestedAt createdAt')
+            .populate('orderId', 'orderNumber')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve(null),
+      access.canOrders
+        ? Order.findOne({
+            $or: [
+              { cancellationSource: 'CUSTOMER', cancelledAt: { $exists: true } },
+              { items: { $elemMatch: { cancellationSource: 'CUSTOMER', cancelledAt: { $exists: true } } } },
+            ],
+          })
+            .sort({ updatedAt: -1 })
+            .select('_id orderNumber cancelledAt cancellationSource partiallyCancelled items userId updatedAt')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve(null),
+      computeAdminUnreadState(access),
     ]);
+
+    const latestReturnOrder =
+      latestReturn?.orderId && typeof latestReturn.orderId === 'object'
+        ? (latestReturn.orderId as { orderNumber?: string })
+        : null;
+    const latestReturnUser =
+      latestReturn?.userId && typeof latestReturn.userId === 'object'
+        ? (latestReturn.userId as { name?: string })
+        : null;
+    const latestCancelUser =
+      latestCancellation?.userId && typeof latestCancellation.userId === 'object'
+        ? (latestCancellation.userId as { name?: string })
+        : null;
+    const latestCancelAt = latestCancellation ? getCustomerCancelTimestamp(latestCancellation) : null;
 
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.status(200).json({
@@ -54,6 +250,22 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
         latestOrderNumber: latest?.orderNumber || null,
         latestOrderTotal: latest?.total || 0,
         createdAt: latest?.createdAt || null,
+        pendingReturnCount,
+        activeReturnCount,
+        latestReturnId: latestReturn?._id?.toString() || null,
+        latestReturnType: latestReturn?.requestType || null,
+        latestReturnStatus: latestReturn?.status || null,
+        latestReturnOrderNumber: latestReturnOrder?.orderNumber || null,
+        latestReturnCustomerName: latestReturnUser?.name || null,
+        latestReturnCreatedAt: latestReturn?.requestedAt || latestReturn?.createdAt || null,
+        latestCancelledOrderId: latestCancellation?._id?.toString() || null,
+        latestCancelledOrderNumber: latestCancellation?.orderNumber || null,
+        latestCancelledCustomerName: latestCancelUser?.name || null,
+        latestCancelledAt: latestCancelAt,
+        unreadOrders: unreadState.unreadOrders,
+        unreadReturns: unreadState.unreadReturns,
+        unreadCancellations: unreadState.unreadCancellations,
+        seenAt: unreadState.seenAt,
       },
     });
   } catch (err: unknown) {
@@ -61,6 +273,92 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
       success: false,
       message: 'Failed to poll live orders',
     });
+  }
+};
+
+/**
+ * POST /api/admin/seen
+ * Persists per-admin seen timestamps for orders, returns, or cancellations.
+ */
+export const markAdminSectionSeen = async (req: AuthRequest, res: Response) => {
+  try {
+    const rawSection = typeof req.body?.section === 'string' ? req.body.section.trim().toLowerCase() : '';
+    const allowed = ['orders', 'returns', 'cancellations', 'all'] as const;
+    if (!allowed.includes(rawSection as any)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid section. Expected orders, returns, cancellations, or all.',
+      });
+    }
+
+    const section = rawSection as (typeof allowed)[number];
+    const access = await getAdminFeedAccess(req.user);
+
+    if ((section === 'orders' || section === 'cancellations') && !access.canOrders) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view orders',
+      });
+    }
+    if (section === 'returns' && !access.canReturns) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view returns',
+      });
+    }
+
+    const now = new Date();
+    const updateSet: Record<string, Date> = {};
+    const nextSeenAt: AdminSeenTimestamps = { ...access.seenAt };
+
+    const previousSeenAtMap = {
+      orders: access.seenAt.orders ? new Date(access.seenAt.orders).toISOString() : null,
+      returns: access.seenAt.returns ? new Date(access.seenAt.returns).toISOString() : null,
+      cancellations: access.seenAt.cancellations
+        ? new Date(access.seenAt.cancellations).toISOString()
+        : null,
+    };
+
+    if ((section === 'orders' || section === 'all') && access.canOrders) {
+      updateSet['adminSeenAt.orders'] = now;
+      nextSeenAt.orders = now;
+    }
+    if ((section === 'returns' || section === 'all') && access.canReturns) {
+      updateSet['adminSeenAt.returns'] = now;
+      nextSeenAt.returns = now;
+    }
+    if ((section === 'cancellations' || section === 'all') && access.canOrders) {
+      updateSet['adminSeenAt.cancellations'] = now;
+      nextSeenAt.cancellations = now;
+    }
+
+    if (req.user?.id && mongoose.isValidObjectId(req.user.id) && Object.keys(updateSet).length > 0) {
+      await User.updateOne({ _id: req.user.id }, { $set: updateSet });
+    }
+
+    const unreadState = await computeAdminUnreadState({
+      ...access,
+      seenAt: nextSeenAt,
+    });
+
+    const previousSeenAt =
+      section === 'all' ? previousSeenAtMap : previousSeenAtMap[section];
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        section,
+        seenAt: now.toISOString(),
+        previousSeenAt,
+        previousSeenAtMap,
+        unreadOrders: unreadState.unreadOrders,
+        unreadReturns: unreadState.unreadReturns,
+        unreadCancellations: unreadState.unreadCancellations,
+        seenAtMap: unreadState.seenAt,
+      },
+    });
+  } catch (err: unknown) {
+    return handleControllerError(res, err);
   }
 };
 
@@ -83,6 +381,9 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
     const last30DaysStartUtc = new Date(istMidnightUtc.getTime() - 29 * ONE_DAY_MS);
     const last365DaysStartUtc = new Date(istMidnightUtc.getTime() - 364 * ONE_DAY_MS);
 
+    const access = await getAdminFeedAccess(req.user);
+    const includeReturns = access.canReturns;
+
     const [
       orderMetrics,
       todayMetrics,
@@ -96,7 +397,11 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       recentEmails,
       recoveryDoc,
       webhookCountsRaw,
-      attemptCountsRaw
+      attemptCountsRaw,
+      returnStatsRaw,
+      requestedReturnsRaw,
+      inProgressReturnsRaw,
+      unreadState
     ] = await Promise.all([
       Order.aggregate([
         {
@@ -271,7 +576,63 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       ]),
       PaymentAttempt.aggregate([
         { $group: { _id: "$status", count: { $sum: 1 } } }
-      ])
+      ]),
+      includeReturns
+        ? ReturnRequest.aggregate([
+            {
+              $group: {
+                _id: null,
+                pendingReturns: { $sum: { $cond: [{ $eq: ["$status", "REQUESTED"] }, 1, 0] } },
+                inProgressReturns: {
+                  $sum: {
+                    $cond: [{ $in: ["$status", [...IN_PROGRESS_RETURN_STATUSES]] }, 1, 0],
+                  },
+                },
+                pendingExchanges: {
+                  $sum: {
+                    $cond: [
+                      { $and: [{ $eq: ["$status", "REQUESTED"] }, { $eq: ["$requestType", "EXCHANGE"] }] },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                activeExchanges: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $and: [
+                          { $in: ["$status", [...OPEN_RETURN_STATUSES]] },
+                          { $eq: ["$requestType", "EXCHANGE"] },
+                        ],
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                totalReturns: { $sum: 1 },
+              },
+            },
+          ])
+        : Promise.resolve([]),
+      includeReturns
+        ? ReturnRequest.find({ status: "REQUESTED" })
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .limit(5)
+            .populate("orderId", "orderNumber")
+            .populate("userId", "name email")
+            .lean()
+        : Promise.resolve([]),
+      includeReturns
+        ? ReturnRequest.find({ status: { $in: [...IN_PROGRESS_RETURN_STATUSES] } })
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .limit(5)
+            .populate("orderId", "orderNumber")
+            .populate("userId", "name email")
+            .lean()
+        : Promise.resolve([]),
+      computeAdminUnreadState(access)
     ]);
 
     const m = orderMetrics[0] || {
@@ -361,6 +722,19 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       last365DaysRevenue: 0,
     };
 
+    const returnAgg = returnStatsRaw[0] || {
+      pendingReturns: 0,
+      inProgressReturns: 0,
+      pendingExchanges: 0,
+      activeExchanges: 0,
+      totalReturns: 0,
+    };
+    const pendingReturnsList = includeReturns
+      ? [...requestedReturnsRaw, ...inProgressReturnsRaw]
+          .slice(0, 5)
+          .map(serializeDashboardReturnItem)
+      : [];
+
     res.status(200).json({
       success: true,
       data: {
@@ -406,6 +780,17 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         revenue: m.revenue,
         lowStockProducts: lowStockProductsCount,
         lowStockList: lowStockList || [],
+        pendingReturns: returnAgg.pendingReturns,
+        inProgressReturns: returnAgg.inProgressReturns,
+        activeReturns: returnAgg.pendingReturns + returnAgg.inProgressReturns,
+        pendingExchanges: returnAgg.pendingExchanges,
+        activeExchanges: returnAgg.activeExchanges,
+        totalReturns: returnAgg.totalReturns,
+        pendingReturnsList,
+        unreadOrders: unreadState.unreadOrders,
+        unreadReturns: unreadState.unreadReturns,
+        unreadCancellations: unreadState.unreadCancellations,
+        seenAt: unreadState.seenAt,
         isTestData,
         services: {
           database: {
@@ -825,7 +1210,17 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
       query.$or = orderOrClauses;
     }
 
-    if (status) query.status = status;
+    if (status === 'CANCELLED') {
+      const cancelCondition = { $or: [{ status: 'CANCELLED' }, { partiallyCancelled: true }] };
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, cancelCondition];
+        delete query.$or;
+      } else {
+        query.$or = cancelCondition.$or;
+      }
+    } else if (status) {
+      query.status = status;
+    }
     if (paymentStatus) query.paymentStatus = paymentStatus;
 
     const sortField = (req.query.sortField as string) || 'createdAt';

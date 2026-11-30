@@ -93,6 +93,35 @@ test("adminDashboard: Action strip hides individual chips when all counts are 0 
   });
   assert.strictEqual(notifFailed.length, 1);
   assert.strictEqual(notifFailed[0].id, "healthChecksUnavailable");
+
+  // 5. Pending return/exchange requests trigger an amber action chip linking to ?status=REQUESTED
+  const withPendingReturns = computeActionChips({
+    failedWebhooks: 0,
+    failedPayments: 0,
+    failedEmails: 0,
+    lowStockProducts: 0,
+    pendingReturns: 2,
+  });
+  assert.strictEqual(withPendingReturns.length, 1);
+  assert.strictEqual(withPendingReturns[0].id, "returns");
+  assert.strictEqual(withPendingReturns[0].count, 2);
+  assert.strictEqual(withPendingReturns[0].severity, "amber");
+  assert.strictEqual(withPendingReturns[0].href, "/admin/returns?status=REQUESTED");
+  assert.match(withPendingReturns[0].label, /2 return requests awaiting review/);
+
+  // 6. Unread cancellations trigger a red action chip linking to ?status=CANCELLED
+  const withUnreadCancellations = computeActionChips({
+    failedWebhooks: 0,
+    failedPayments: 0,
+    failedEmails: 0,
+    lowStockProducts: 0,
+    unreadCancellations: 3,
+  });
+  assert.strictEqual(withUnreadCancellations.length, 1);
+  assert.strictEqual(withUnreadCancellations[0].id, "cancellations");
+  assert.strictEqual(withUnreadCancellations[0].count, 3);
+  assert.strictEqual(withUnreadCancellations[0].severity, "red");
+  assert.strictEqual(withUnreadCancellations[0].href, "/admin/orders?status=CANCELLED");
 });
 
 test("adminDashboard: payment-health widget shows red when unresolved > 0 and green when unresolved === 0", () => {

@@ -29,6 +29,11 @@ export interface IUser extends Document {
   failedLoginAttempts?: number;
   lockedUntil?: Date;
   tokenVersion?: number;
+  adminSeenAt?: {
+    orders?: Date;
+    returns?: Date;
+    cancellations?: Date;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -51,6 +56,11 @@ const userSchema = new Schema<IUser>(
     failedLoginAttempts: { type: Number, default: 0 },
     lockedUntil: { type: Date },
     tokenVersion: { type: Number, default: 0 },
+    adminSeenAt: {
+      orders: { type: Date },
+      returns: { type: Date },
+      cancellations: { type: Date },
+    },
   },
   {
     timestamps: true,

@@ -73,23 +73,11 @@ export function getInvoiceAdjustments(invoice: IInvoice, creditNotes: ICreditNot
   };
 }
 
-export function generateInvoicePDFStream(
+export function renderInvoiceDocument(
+  doc: InstanceType<typeof PDFDocument>,
   invoice: IInvoice,
   creditNotes: ICreditNote[] = []
-): InstanceType<typeof PDFDocument> {
-  // A4 dimensions: 595.28 x 841.89 points.
-  // Set bottom margin to 25 so footer comfortably stays on single page for normal orders.
-  const doc = new PDFDocument({
-    margins: { top: 32, bottom: 25, left: 36, right: 36 },
-    size: 'A4',
-    info: {
-      Title: `Tax Invoice - ${invoice.invoiceNumber}`,
-      Author: 'Virasat Club',
-      Subject: `Order Invoice #${invoice.orderNumber}`,
-      Creator: 'Virasat Club E-Commerce Platform',
-    },
-  });
-
+): void {
   // Register Unicode fonts supporting U+20B9 (₹)
   registerInvoiceFonts(doc);
   doc.font('Inter');
@@ -139,87 +127,59 @@ export function generateInvoicePDFStream(
   // 1. Top Decorative Brand Accent Bar
   drawTopBar();
 
-  // 2. Header Section
+  // 2. Header Section (Left Brand Column strictly bounded clear of Right Meta Card)
   const headerTopY = 28;
+  const metaBoxWidth = 210;
+  const metaBoxX = rightX - metaBoxWidth;
+  const metaBoxY = headerTopY;
+  const headerLeftWidth = metaBoxX - leftX - 16;
 
   // Left Column: Brand Identity
+  let leftHeaderY = headerTopY;
   doc
     .fillColor('#004AC6')
     .fontSize(22)
     .font('Inter-Bold')
-    .text('VIRASAT CLUB', leftX, headerTopY);
+    .text('VIRASAT CLUB', leftX, leftHeaderY, { width: headerLeftWidth });
+  leftHeaderY += doc.heightOfString('VIRASAT CLUB', { width: headerLeftWidth }) + 2;
 
+  const taglineText = 'VIRASAT CLUB // PREMIUM INDIAN MENSWEAR';
   doc
     .fillColor('#475569')
     .fontSize(8.5)
     .font('Inter-SemiBold')
-    .text('VIRASAT CLUB // PREMIUM INDIAN MENSWEAR', leftX, headerTopY + 27);
+    .text(taglineText, leftX, leftHeaderY, { width: headerLeftWidth });
+  leftHeaderY += doc.heightOfString(taglineText, { width: headerLeftWidth }) + 4;
 
-  doc
-    .fillColor('#64748B')
-    .fontSize(8)
-    .font('Inter')
-    .text('Sold by: Samrat Fashion  ·  Support: support@virasatclub.com  ·  Web: www.virasatclub.com', leftX, headerTopY + 40)
-    .text('Fulfillment Hub: New Delhi / Mumbai, India  ·  Retail Composition Scheme', leftX, headerTopY + 52);
+  const brandLine1 = 'Sold by: Samrat Fashion  ·  Retail Composition Scheme';
+  const brandLine2 = 'Support: support@virasatclub.com  ·  Web: www.virasatclub.com';
+  const brandLine3 = 'Fulfillment Hub: New Delhi / Mumbai, India';
+  doc.fillColor('#64748B').fontSize(8).font('Inter');
+  for (const line of [brandLine1, brandLine2, brandLine3]) {
+    doc.text(line, leftX, leftHeaderY, { width: headerLeftWidth });
+    leftHeaderY += doc.heightOfString(line, { width: headerLeftWidth }) + 2;
+  }
 
   // Right Column: Invoice Details Meta Box
-  const metaBoxWidth = 205;
-  const metaBoxX = rightX - metaBoxWidth;
-  const metaBoxY = headerTopY;
-
-  // Header Title
   doc
     .fillColor('#0F172A')
     .fontSize(16)
     .font('Inter-Bold')
     .text('TAX INVOICE', metaBoxX, metaBoxY, { width: metaBoxWidth, align: 'right' });
 
-  // Metadata Card Background
   const metaCardY = metaBoxY + 22;
-  const metaCardHeight = 60;
-  doc
-    .roundedRect(metaBoxX, metaCardY, metaBoxWidth, metaCardHeight, 6)
-    .fillAndStroke('#F8FAFC', '#E2E8F0');
-
   const metaTextX = metaBoxX + 10;
   const metaTextWidth = metaBoxWidth - 20;
+  const metaLabelWidth = 70;
+  const metaValX = metaTextX + metaLabelWidth + 4;
+  const metaValWidth = metaTextWidth - metaLabelWidth - 4;
 
-  // Invoice Number
-  doc
-    .fillColor('#475569')
-    .fontSize(8)
-    .font('Inter')
-    .text('Invoice No:', metaTextX, metaCardY + 8)
-    .font('Inter-Bold')
-    .fillColor('#0F172A')
-    .text(invoice.invoiceNumber, metaTextX + 60, metaCardY + 8, { width: metaTextWidth - 60, align: 'right' });
-
-  // Invoice Date
   const formattedDate = new Date(invoice.issuedAt).toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
-  doc
-    .fillColor('#475569')
-    .fontSize(8)
-    .font('Inter')
-    .text('Invoice Date:', metaTextX, metaCardY + 21)
-    .font('Inter-Bold')
-    .fillColor('#0F172A')
-    .text(formattedDate, metaTextX + 60, metaCardY + 21, { width: metaTextWidth - 60, align: 'right' });
 
-  // Order Reference
-  doc
-    .fillColor('#475569')
-    .fontSize(8)
-    .font('Inter')
-    .text('Order ID:', metaTextX, metaCardY + 34)
-    .font('Inter-Bold')
-    .fillColor('#004AC6')
-    .text(`#${invoice.orderNumber}`, metaTextX + 60, metaCardY + 34, { width: metaTextWidth - 60, align: 'right' });
-
-  // Status Badge
   const statusLabel = invoice.status === 'ISSUED'
     ? (refundedAmount > 0 ? 'PARTIALLY REFUNDED' : 'PAID (ISSUED)')
     : invoice.status === 'REFUNDED'
@@ -231,17 +191,45 @@ export function generateInvoicePDFStream(
     ? '#D97706'
     : '#DC2626';
 
-  doc
-    .fillColor('#475569')
-    .fontSize(8)
-    .font('Inter')
-    .text('Payment Status:', metaTextX, metaCardY + 47)
-    .font('Inter-Bold')
-    .fillColor(statusColor)
-    .text(statusLabel, metaTextX + 60, metaCardY + 47, { width: metaTextWidth - 60, align: 'right' });
+  const metaRows = [
+    { label: 'Invoice No:', value: invoice.invoiceNumber, color: '#0F172A' },
+    { label: 'Invoice Date:', value: formattedDate, color: '#0F172A' },
+    { label: 'Order ID:', value: `#${invoice.orderNumber}`, color: '#004AC6' },
+    { label: 'Payment Status:', value: statusLabel, color: statusColor },
+  ];
 
-  // Header Divider Rule
-  const dividerY = 120;
+  doc.fontSize(8);
+  let metaCursorOffset = 8;
+  const positionedMetaRows = metaRows.map((row) => {
+    doc.font('Inter-Bold');
+    const valH = doc.heightOfString(row.value, { width: metaValWidth });
+    doc.font('Inter');
+    const lblH = doc.heightOfString(row.label, { width: metaLabelWidth });
+    const rowHeight = Math.max(10, valH, lblH);
+    const yOffset = metaCursorOffset;
+    metaCursorOffset += rowHeight + 3;
+    return { ...row, yOffset };
+  });
+
+  const metaCardHeight = Math.max(60, metaCursorOffset + 4);
+  doc
+    .roundedRect(metaBoxX, metaCardY, metaBoxWidth, metaCardHeight, 6)
+    .fillAndStroke('#F8FAFC', '#E2E8F0');
+
+  positionedMetaRows.forEach((row) => {
+    const rowY = metaCardY + row.yOffset;
+    doc
+      .fillColor('#475569')
+      .fontSize(8)
+      .font('Inter')
+      .text(row.label, metaTextX, rowY, { width: metaLabelWidth })
+      .font('Inter-Bold')
+      .fillColor(row.color)
+      .text(row.value, metaValX, rowY, { width: metaValWidth, align: 'right' });
+  });
+
+  // Header Divider Rule (strictly below both left brand block and right metadata box)
+  const dividerY = Math.max(leftHeaderY + 4, metaCardY + metaCardHeight) + 10;
   doc
     .moveTo(leftX, dividerY)
     .lineTo(rightX, dividerY)
@@ -249,10 +237,11 @@ export function generateInvoicePDFStream(
     .lineWidth(0.8)
     .stroke();
 
-  // 3. Billing & Shipping Address Section (Side-by-Side Uniform Cards)
-  const addressCardY = 130;
+  // 3. Billing & Shipping Address Section (Side-by-Side Uniform Cards, Dynamic Heights)
+  const addressCardY = dividerY + 10;
   const addressCardWidth = (contentWidth - 14) / 2; // 254.5 points each
   const rightCardX = leftX + addressCardWidth + 14;
+  const addressInnerWidth = addressCardWidth - 24;
 
   const ship = invoice.shippingAddressSnapshot;
   const cust = invoice.customerSnapshot;
@@ -269,10 +258,32 @@ export function generateInvoicePDFStream(
   addressParts.push(ship.country || 'India');
   const fullShippingAddress = addressParts.join(', ');
 
-  // Compute text height to size both cards uniformly
-  doc.fontSize(8.5).font('Inter');
-  const shippingAddressTextHeight = doc.heightOfString(fullShippingAddress, { width: addressCardWidth - 24 });
-  const addressCardHeight = Math.max(96, 44 + shippingAddressTextHeight + 22);
+  const billedName = cust.name || ship.fullName || 'Customer';
+  const billedEmail = `Email: ${cust.email || 'N/A'}`;
+  const billedPhone = `Phone: ${cust.phone || ship.phone || 'N/A'}`;
+
+  const shipName = ship.fullName || billedName;
+  const shipMobile = `Mobile: ${ship.phone || 'N/A'}`;
+
+  // Measure every line inside both cards to guarantee zero overlap for long names/emails/addresses
+  doc.font('Inter-Bold').fontSize(10);
+  const billedNameH = doc.heightOfString(billedName, { width: addressInnerWidth });
+  const shipNameH = doc.heightOfString(shipName, { width: addressInnerWidth });
+
+  doc.font('Inter').fontSize(8.5);
+  const billedEmailH = doc.heightOfString(billedEmail, { width: addressInnerWidth, lineGap: 1.5 });
+  const billedPhoneH = doc.heightOfString(billedPhone, { width: addressInnerWidth });
+  const shippingAddressTextHeight = doc.heightOfString(fullShippingAddress, {
+    width: addressInnerWidth,
+    lineGap: 1.5,
+  });
+
+  doc.font('Inter-Bold').fontSize(8.5);
+  const shipMobileH = doc.heightOfString(shipMobile, { width: addressInnerWidth });
+
+  const leftCardRequiredH = 24 + billedNameH + 4 + billedEmailH + 4 + billedPhoneH + 12;
+  const rightCardRequiredH = 24 + shipNameH + 4 + shippingAddressTextHeight + 5 + shipMobileH + 12;
+  const addressCardHeight = Math.max(96, leftCardRequiredH, rightCardRequiredH);
 
   // Left Card: Billed To / Customer
   doc
@@ -283,20 +294,28 @@ export function generateInvoicePDFStream(
     .fillColor('#004AC6')
     .fontSize(8.5)
     .font('Inter-Bold')
-    .text('BILLED TO / CUSTOMER', leftX + 12, addressCardY + 10);
+    .text('BILLED TO / CUSTOMER', leftX + 12, addressCardY + 10, { width: addressInnerWidth });
 
+  const billedNameY = addressCardY + 24;
   doc
     .fillColor('#0F172A')
     .fontSize(10)
     .font('Inter-Bold')
-    .text(cust.name || ship.fullName, leftX + 12, addressCardY + 24, { width: addressCardWidth - 24 });
+    .text(billedName, leftX + 12, billedNameY, { width: addressInnerWidth });
 
+  const billedEmailY = billedNameY + billedNameH + 4;
   doc
     .fillColor('#475569')
     .fontSize(8.5)
     .font('Inter')
-    .text(`Email: ${cust.email}`, leftX + 12, addressCardY + 40, { width: addressCardWidth - 24 })
-    .text(`Phone: ${cust.phone || ship.phone || 'N/A'}`, leftX + 12, addressCardY + 54, { width: addressCardWidth - 24 });
+    .text(billedEmail, leftX + 12, billedEmailY, { width: addressInnerWidth, lineGap: 1.5 });
+
+  const billedPhoneY = billedEmailY + billedEmailH + 4;
+  doc
+    .fillColor('#475569')
+    .fontSize(8.5)
+    .font('Inter')
+    .text(billedPhone, leftX + 12, billedPhoneY, { width: addressInnerWidth });
 
   // Right Card: Shipping Address
   doc
@@ -307,30 +326,31 @@ export function generateInvoicePDFStream(
     .fillColor('#004AC6')
     .fontSize(8.5)
     .font('Inter-Bold')
-    .text('SHIPPING ADDRESS (DELIVERY)', rightCardX + 12, addressCardY + 10);
+    .text('SHIPPING ADDRESS (DELIVERY)', rightCardX + 12, addressCardY + 10, { width: addressInnerWidth });
 
+  const shipNameY = addressCardY + 24;
   doc
     .fillColor('#0F172A')
     .fontSize(10)
     .font('Inter-Bold')
-    .text(ship.fullName, rightCardX + 12, addressCardY + 24, { width: addressCardWidth - 24 });
+    .text(shipName, rightCardX + 12, shipNameY, { width: addressInnerWidth });
 
+  const shipAddressY = shipNameY + shipNameH + 4;
   doc
     .fillColor('#334155')
     .fontSize(8.5)
     .font('Inter')
-    .text(fullShippingAddress, rightCardX + 12, addressCardY + 40, {
-      width: addressCardWidth - 24,
+    .text(fullShippingAddress, rightCardX + 12, shipAddressY, {
+      width: addressInnerWidth,
       lineGap: 1.5,
     });
 
-  // Mobile number at the bottom of Shipping card
-  const phoneY = addressCardY + 40 + shippingAddressTextHeight + 4;
+  const phoneY = shipAddressY + shippingAddressTextHeight + 5;
   doc
     .font('Inter-Bold')
     .fillColor('#0F172A')
     .fontSize(8.5)
-    .text(`Mobile: ${ship.phone}`, rightCardX + 12, phoneY, { width: addressCardWidth - 24 });
+    .text(shipMobile, rightCardX + 12, phoneY, { width: addressInnerWidth });
 
   // 4. Products Table Section (Dynamically Positioned)
   const tableStartY = addressCardY + addressCardHeight + 14;
@@ -412,18 +432,24 @@ export function generateInvoicePDFStream(
 
     doc.font('Inter-Bold').fontSize(9);
     const titleHeight = doc.heightOfString(title, { width: 205 });
+    doc.font('Inter').fontSize(7.5);
+    const skuHeight = skuText ? doc.heightOfString(skuText, { width: 205 }) : 0;
+    const customHeight = customText ? doc.heightOfString(customText, { width: 205 }) : 0;
+    doc.font('Inter-SemiBold').fontSize(7.5);
+    const cancelledHeight = cancelledText ? doc.heightOfString(cancelledText, { width: 205 }) : 0;
     doc.font('Inter').fontSize(8.5);
     const variantHeight = doc.heightOfString(variantText, { width: 96 });
     const detailsHeight =
       titleHeight +
-      (skuText ? 10 : 0) +
-      (customText ? 13 : 0) +
-      (cancelledText ? 11 : 0);
+      (skuText ? skuHeight + 2 : 0) +
+      (customText ? customHeight + 2 : 0) +
+      (cancelledText ? cancelledHeight + 2 : 0);
     const contentTextHeight = Math.max(detailsHeight, variantHeight);
     const rowHeight = Math.max(26, contentTextHeight + 8);
 
     // Overflow check for table rows
     if (currentY + rowHeight > 680) {
+      drawFooter();
       doc.addPage();
       drawTopBar();
       currentY = 36;
@@ -452,7 +478,7 @@ export function generateInvoicePDFStream(
       .font('Inter-Bold')
       .text(title, colX.desc, currentY + 3, { width: 205 });
 
-    let detailY = currentY + titleHeight + 3;
+    let detailY = currentY + titleHeight + 4;
 
     if (skuText) {
       doc
@@ -460,7 +486,7 @@ export function generateInvoicePDFStream(
         .fontSize(7.5)
         .font('Inter')
         .text(skuText, colX.desc, detailY, { width: 205 });
-      detailY += 10;
+      detailY += skuHeight + 2;
     }
 
     if (customText) {
@@ -469,7 +495,7 @@ export function generateInvoicePDFStream(
         .fontSize(7.5)
         .font('Inter')
         .text(customText, colX.desc, detailY, { width: 205 });
-      detailY += 11;
+      detailY += customHeight + 2;
     }
 
     if (cancelledText) {
@@ -573,21 +599,45 @@ export function generateInvoicePDFStream(
     });
   }
 
+  const summaryColWidth = (contentWidth - 14) / 2; // 254.5 points each
+  const summaryInnerWidth = summaryColWidth - 24;
+  const summaryRightX = leftX + summaryColWidth + 14;
+
+  const payInfo = invoice.paymentSnapshot || { provider: 'ONLINE', status: 'PAID', currency: 'INR' };
+  const providerLabel =
+    payInfo.provider === 'RAZORPAY'
+      ? 'Razorpay Secure Checkout (UPI / Cards)'
+      : payInfo.provider === 'COD'
+      ? 'Cash On Delivery (COD)'
+      : payInfo.provider || 'Online Payment';
+  const authLedgerText = '✓ This transaction is authorized and recorded in our digital ledger.';
+
+  doc.font('Inter-Bold').fontSize(8);
+  const providerH = doc.heightOfString(providerLabel, { width: summaryInnerWidth });
+  doc.font('Inter-Italic').fontSize(7.5);
+  const authLedgerH = doc.heightOfString(authLedgerText, { width: summaryInnerWidth, lineGap: 1.2 });
+
   const showCreditNoteRow = creditNoteNumbers.length > 0;
-  const summaryCardHeight = Math.max(
-    122,
-    30 + summaryRows.length * 16 + (showCreditNoteRow ? 14 : 0) + 44
-  );
+  const creditNoteLabel = creditNoteNumbers.length > 3
+    ? `${creditNoteNumbers.slice(0, 3).join(', ')} +${creditNoteNumbers.length - 3} more`
+    : creditNoteNumbers.join(', ');
+  const creditNoteText = showCreditNoteRow ? `Credit Note(s): ${creditNoteLabel}` : '';
+  doc.font('Inter').fontSize(7);
+  const creditNoteH = showCreditNoteRow
+    ? doc.heightOfString(creditNoteText, { width: summaryInnerWidth }) + 6
+    : 0;
+
+  const paymentCardRequiredH = 41 + providerH + 6 + 14 + 14 + 6 + authLedgerH + 10;
+  const breakdownCardRequiredH = 30 + summaryRows.length * 16 + creditNoteH + 44;
+  const summaryCardHeight = Math.max(122, paymentCardRequiredH, breakdownCardRequiredH);
 
   // Multi-page protection: Ensure summary card fits before footer
   if (summaryTopY + summaryCardHeight > 755) {
+    drawFooter();
     doc.addPage();
     drawTopBar();
     summaryTopY = 36;
   }
-
-  const summaryColWidth = (contentWidth - 14) / 2; // 254.5 points each
-  const summaryRightX = leftX + summaryColWidth + 14;
 
   // Left Card: Payment Information Card
   doc
@@ -598,7 +648,7 @@ export function generateInvoicePDFStream(
     .fillColor('#004AC6')
     .fontSize(8.5)
     .font('Inter-Bold')
-    .text('PAYMENT & TRANSACTION DETAILS', leftX + 12, summaryTopY + 11);
+    .text('PAYMENT & TRANSACTION DETAILS', leftX + 12, summaryTopY + 11, { width: summaryInnerWidth });
 
   doc
     .moveTo(leftX + 12, summaryTopY + 24)
@@ -607,14 +657,6 @@ export function generateInvoicePDFStream(
     .lineWidth(0.5)
     .stroke();
 
-  const payInfo = invoice.paymentSnapshot || { provider: 'ONLINE', status: 'PAID', currency: 'INR' };
-  const providerLabel =
-    payInfo.provider === 'RAZORPAY'
-      ? 'Razorpay Secure Checkout (UPI / Cards)'
-      : payInfo.provider === 'COD'
-      ? 'Cash On Delivery (COD)'
-      : payInfo.provider || 'Online Payment';
-
   doc
     .fillColor('#64748B')
     .fontSize(8)
@@ -622,32 +664,35 @@ export function generateInvoicePDFStream(
     .text('Payment Gateway:', leftX + 12, summaryTopY + 30)
     .font('Inter-Bold')
     .fillColor('#0F172A')
-    .text(providerLabel, leftX + 12, summaryTopY + 41, { width: summaryColWidth - 24 });
+    .text(providerLabel, leftX + 12, summaryTopY + 41, { width: summaryInnerWidth });
 
+  const payStatusY = summaryTopY + 41 + providerH + 5;
   doc
     .fillColor('#64748B')
     .fontSize(8)
     .font('Inter')
-    .text('Payment Status:', leftX + 12, summaryTopY + 56)
+    .text('Payment Status:', leftX + 12, payStatusY)
     .font('Inter-Bold')
     .fillColor(payInfo.status === 'PAID' ? '#059669' : '#D97706')
-    .text(payInfo.status || 'PAID', leftX + 85, summaryTopY + 56);
+    .text(payInfo.status || 'PAID', leftX + 85, payStatusY, { width: summaryColWidth - 97 });
 
+  const payCurrencyY = payStatusY + 14;
   doc
     .fillColor('#64748B')
     .fontSize(8)
     .font('Inter')
-    .text('Currency:', leftX + 12, summaryTopY + 70)
+    .text('Currency:', leftX + 12, payCurrencyY)
     .font('Inter-Bold')
     .fillColor('#0F172A')
-    .text(`${invoice.currency || 'INR'} (Indian Rupee)`, leftX + 85, summaryTopY + 70);
+    .text(`${invoice.currency || 'INR'} (Indian Rupee)`, leftX + 85, payCurrencyY, { width: summaryColWidth - 97 });
 
+  const payNoteY = payCurrencyY + 18;
   doc
     .fillColor('#64748B')
     .fontSize(7.5)
     .font('Inter-Italic')
-    .text('✓ This transaction is authorized and recorded in our digital ledger.', leftX + 12, summaryTopY + 90, {
-      width: summaryColWidth - 24,
+    .text(authLedgerText, leftX + 12, payNoteY, {
+      width: summaryInnerWidth,
       lineGap: 1.2,
     });
 
@@ -660,7 +705,7 @@ export function generateInvoicePDFStream(
     .fillColor('#004AC6')
     .fontSize(8.5)
     .font('Inter-Bold')
-    .text('FINANCIAL BREAKDOWN', summaryRightX + 12, summaryTopY + 11);
+    .text('FINANCIAL BREAKDOWN', summaryRightX + 12, summaryTopY + 11, { width: summaryInnerWidth });
 
   doc
     .moveTo(summaryRightX + 12, summaryTopY + 24)
@@ -671,15 +716,16 @@ export function generateInvoicePDFStream(
 
   let rightRowY = summaryTopY + 30;
   const labelX = summaryRightX + 12;
-  const valueX = summaryRightX + 110;
-  const valueWidth = summaryColWidth - 122;
+  const summaryLabelWidth = 138;
+  const valueX = summaryRightX + 12 + summaryLabelWidth;
+  const valueWidth = summaryColWidth - 24 - summaryLabelWidth;
 
   summaryRows.forEach((row) => {
     doc
       .font('Inter')
       .fontSize(8.5)
       .fillColor('#475569')
-      .text(row.label, labelX, rightRowY)
+      .text(row.label, labelX, rightRowY, { width: summaryLabelWidth })
       .font('Inter-SemiBold')
       .fillColor(row.valueColor)
       .text(row.value, valueX, rightRowY, { width: valueWidth, align: 'right' });
@@ -687,15 +733,12 @@ export function generateInvoicePDFStream(
   });
 
   if (showCreditNoteRow) {
-    const creditNoteLabel = creditNoteNumbers.length > 3
-      ? `${creditNoteNumbers.slice(0, 3).join(', ')} +${creditNoteNumbers.length - 3} more`
-      : creditNoteNumbers.join(', ');
     doc
       .font('Inter')
       .fontSize(7)
       .fillColor('#64748B')
-      .text(`Credit Note(s): ${creditNoteLabel}`, labelX, rightRowY, {
-        width: summaryColWidth - 24,
+      .text(creditNoteText, labelX, rightRowY, {
+        width: summaryInnerWidth,
       });
   }
 
@@ -718,17 +761,36 @@ export function generateInvoicePDFStream(
     .fillColor('#FFFFFF')
     .fontSize(9)
     .font('Inter-Bold')
-    .text(totalLabel, summaryRightX + 14, totalBoxY + 10);
+    .text(totalLabel, summaryRightX + 14, totalBoxY + 10, { width: 118 });
 
   doc
     .fillColor('#FFFFFF')
     .fontSize(13)
     .font('Inter-Bold')
-    .text(formatCurrency(netTotal), summaryRightX + 110, totalBoxY + 8, { width: summaryColWidth - 122, align: 'right' });
+    .text(formatCurrency(netTotal), summaryRightX + 130, totalBoxY + 8, { width: summaryColWidth - 142, align: 'right' });
 
   // 6. Professional Footer & Legal Notes
   drawFooter();
+}
 
+export function generateInvoicePDFStream(
+  invoice: IInvoice,
+  creditNotes: ICreditNote[] = []
+): InstanceType<typeof PDFDocument> {
+  // A4 dimensions: 595.28 x 841.89 points.
+  // Set bottom margin to 25 so footer comfortably stays on single page for normal orders.
+  const doc = new PDFDocument({
+    margins: { top: 32, bottom: 25, left: 36, right: 36 },
+    size: 'A4',
+    info: {
+      Title: `Tax Invoice - ${invoice.invoiceNumber}`,
+      Author: 'Virasat Club',
+      Subject: `Order Invoice #${invoice.orderNumber}`,
+      Creator: 'Virasat Club E-Commerce Platform',
+    },
+  });
+
+  renderInvoiceDocument(doc, invoice, creditNotes);
   doc.end();
   return doc;
 }

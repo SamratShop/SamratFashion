@@ -10,6 +10,11 @@ import {
 } from "@/lib/adminDashboardUtils";
 import { fetchAdminPermissions, getFirstAllowedRoute } from "@/lib/adminPermissions";
 import {
+  ADMIN_UNREAD_EVENT,
+  markAdminSectionSeen,
+  type AdminUnreadCounts,
+} from "@/lib/adminUnread";
+import {
   CheckCircle2,
   ShoppingCart,
   Truck,
@@ -23,6 +28,8 @@ import {
   X,
   Package,
   Users,
+  RotateCcw,
+  Ban,
 } from "lucide-react";
 
 interface LowStockItem {
@@ -84,6 +91,20 @@ interface DashboardPeriods {
   last365Days: PeriodMetric;
 }
 
+interface DashboardReturnItem {
+  _id: string;
+  orderId: string | null;
+  orderNumber: string | null;
+  customerName: string;
+  customerEmail?: string;
+  requestType: "RETURN" | "EXCHANGE";
+  status: string;
+  reason: string | null;
+  exchangeSummary: string | null;
+  itemCount: number;
+  requestedAt: string;
+}
+
 interface DashboardMetrics {
   todayOrders?: number;
   todayRevenue?: number;
@@ -102,6 +123,16 @@ interface DashboardMetrics {
   revenue: number;
   lowStockProducts: number;
   lowStockList?: LowStockItem[];
+  pendingReturns?: number;
+  inProgressReturns?: number;
+  activeReturns?: number;
+  pendingExchanges?: number;
+  activeExchanges?: number;
+  totalReturns?: number;
+  pendingReturnsList?: DashboardReturnItem[];
+  unreadOrders?: number;
+  unreadReturns?: number;
+  unreadCancellations?: number;
   isTestData?: boolean;
   services?: ServiceHealthStatus;
   paymentHealth?: PaymentHealthCounts;
@@ -182,11 +213,28 @@ export default function AdminDashboard() {
   const [salesRangeLoading, setSalesRangeLoading] = useState(false);
   const [salesRangeError, setSalesRangeError] = useState("");
 
-  // Live new order alerts
+  // Live new order, return & cancellation alerts
   const [refreshKey, setRefreshKey] = useState(0);
+  const [canViewOrders, setCanViewOrders] = useState(true);
+  const [canViewReturns, setCanViewReturns] = useState(true);
+  const [unreadCounts, setUnreadCounts] = useState<AdminUnreadCounts | null>(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [liveOrderToast, setLiveOrderToast] = useState<{ orderNumber: string; total: number } | null>(null);
+  const [liveReturnToast, setLiveReturnToast] = useState<{
+    id: string;
+    requestType: "RETURN" | "EXCHANGE";
+    orderNumber: string | null;
+    customerName: string | null;
+  } | null>(null);
+  const [liveCancelToast, setLiveCancelToast] = useState<{
+    id: string;
+    orderNumber: string | null;
+    customerName: string | null;
+  } | null>(null);
   const [isSoundMuted, setIsSoundMuted] = useState(false);
   const lastSeenOrderIdRef = useRef<string | null>(null);
+  const lastSeenReturnIdRef = useRef<string | null>(null);
+  const lastSeenCancelKeyRef = useRef<string | null>(null);
 
   const playOrderChime = useCallback(() => {
     try {
@@ -251,7 +299,40 @@ export default function AdminDashboard() {
       try {
         const res = await api.get("/admin/orders/poll");
         if (res.data?.success && res.data.data) {
-          const { latestOrderId, latestOrderNumber, latestOrderTotal } = res.data.data;
+          const {
+            latestOrderId,
+            latestOrderNumber,
+            latestOrderTotal,
+            latestReturnId,
+            latestReturnType,
+            latestReturnOrderNumber,
+            latestReturnCustomerName,
+            latestCancelledOrderId,
+            latestCancelledOrderNumber,
+            latestCancelledCustomerName,
+            latestCancelledAt,
+            unreadOrders,
+            unreadReturns,
+            unreadCancellations,
+          } = res.data.data;
+
+          if (
+            typeof unreadOrders === "number" ||
+            typeof unreadReturns === "number" ||
+            typeof unreadCancellations === "number"
+          ) {
+            setUnreadCounts((prev) => ({
+              unreadOrders: typeof unreadOrders === "number" ? unreadOrders : (prev?.unreadOrders ?? 0),
+              unreadReturns: typeof unreadReturns === "number" ? unreadReturns : (prev?.unreadReturns ?? 0),
+              unreadCancellations:
+                typeof unreadCancellations === "number"
+                  ? unreadCancellations
+                  : (prev?.unreadCancellations ?? 0),
+            }));
+          }
+
+          let hasUpdate = false;
+
           if (latestOrderId) {
             if (lastSeenOrderIdRef.current === null) {
               lastSeenOrderIdRef.current = latestOrderId;
@@ -261,11 +342,45 @@ export default function AdminDashboard() {
                 orderNumber: latestOrderNumber || "New Order",
                 total: latestOrderTotal || 0,
               });
-              if (!isSoundMuted) {
-                playOrderChime();
-              }
-              setRefreshKey((k) => k + 1);
+              hasUpdate = true;
             }
+          }
+
+          if (latestReturnId) {
+            if (lastSeenReturnIdRef.current === null) {
+              lastSeenReturnIdRef.current = latestReturnId;
+            } else if (lastSeenReturnIdRef.current !== latestReturnId) {
+              lastSeenReturnIdRef.current = latestReturnId;
+              setLiveReturnToast({
+                id: latestReturnId,
+                requestType: latestReturnType === "EXCHANGE" ? "EXCHANGE" : "RETURN",
+                orderNumber: latestReturnOrderNumber || null,
+                customerName: latestReturnCustomerName || null,
+              });
+              hasUpdate = true;
+            }
+          }
+
+          if (latestCancelledOrderId && latestCancelledAt) {
+            const cancelKey = `${latestCancelledOrderId}:${latestCancelledAt}`;
+            if (lastSeenCancelKeyRef.current === null) {
+              lastSeenCancelKeyRef.current = cancelKey;
+            } else if (lastSeenCancelKeyRef.current !== cancelKey) {
+              lastSeenCancelKeyRef.current = cancelKey;
+              setLiveCancelToast({
+                id: latestCancelledOrderId,
+                orderNumber: latestCancelledOrderNumber || null,
+                customerName: latestCancelledCustomerName || null,
+              });
+              hasUpdate = true;
+            }
+          }
+
+          if (hasUpdate) {
+            if (!isSoundMuted) {
+              playOrderChime();
+            }
+            setRefreshKey((k) => k + 1);
           }
         }
       } catch {
@@ -282,11 +397,20 @@ export default function AdminDashboard() {
       }
     };
 
+    const handleUnreadEvent = (event: Event) => {
+      const detail = (event as CustomEvent<AdminUnreadCounts>).detail;
+      if (detail) {
+        setUnreadCounts(detail);
+      }
+    };
+
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener(ADMIN_UNREAD_EVENT, handleUnreadEvent);
 
     return () => {
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(ADMIN_UNREAD_EVENT, handleUnreadEvent);
     };
   }, [isSoundMuted, playOrderChime]);
 
@@ -304,6 +428,19 @@ export default function AdminDashboard() {
       try {
         const perms = await fetchAdminPermissions().catch(() => null);
         if (!active) return;
+        const returnsAllowed =
+          !perms ||
+          perms.isSuperAdmin ||
+          perms.permissions?.returns === "view" ||
+          perms.permissions?.returns === "manage";
+        const ordersAllowed =
+          !perms ||
+          perms.isSuperAdmin ||
+          perms.permissions?.orders === "view" ||
+          perms.permissions?.orders === "manage";
+        setCanViewOrders(ordersAllowed);
+        setCanViewReturns(returnsAllowed);
+
         if (perms && !perms.isSuperAdmin && perms.permissions?.dashboard === "none") {
           const firstRoute = getFirstAllowedRoute(perms);
           if (firstRoute && firstRoute !== "/admin") {
@@ -319,7 +456,14 @@ export default function AdminDashboard() {
           api.get("/admin/orders?page=1&limit=20"),
         ]);
         if (!active) return;
-        setMetrics(metricsRes.data.data);
+        const dashData = metricsRes.data.data;
+        setMetrics(dashData);
+        setUnreadCounts({
+          unreadOrders: typeof dashData?.unreadOrders === "number" ? dashData.unreadOrders : 0,
+          unreadReturns: typeof dashData?.unreadReturns === "number" ? dashData.unreadReturns : 0,
+          unreadCancellations:
+            typeof dashData?.unreadCancellations === "number" ? dashData.unreadCancellations : 0,
+        });
         const allFetchedOrders: RecentOrder[] = ordersRes.data.data.items || [];
         setRecentOrders(allFetchedOrders.slice(0, 5));
 
@@ -493,6 +637,10 @@ export default function AdminDashboard() {
 
   const getPlainActionChipLabel = (chip: { id: string; count: number; label: string }) => {
     switch (chip.id) {
+      case "cancellations":
+        return `${chip.count} new order cancellation${chip.count === 1 ? "" : "s"} by customer`;
+      case "returns":
+        return `${chip.count} return / exchange request${chip.count === 1 ? "" : "s"} awaiting review`;
       case "payments":
         return `${chip.count} payment${chip.count === 1 ? "" : "s"} failed — customer${chip.count === 1 ? "" : "s"} did not pay`;
       case "lowStock":
@@ -505,6 +653,48 @@ export default function AdminDashboard() {
         return "Some system checks could not load";
       default:
         return chip.label;
+    }
+  };
+
+  const getPlainReturnReason = (reason: string | null) => {
+    const map: Record<string, string> = {
+      WRONG_SIZE: "Wrong size / fit",
+      WRONG_PRODUCT: "Wrong item received",
+      DAMAGED: "Item arrived damaged",
+      DEFECTIVE: "Defective product",
+      NOT_AS_DESCRIBED: "Different from listing",
+      OTHER: "Customer note",
+    };
+    return (reason && map[reason]) || "Return request";
+  };
+
+  const getReturnStatusUi = (status: string) => {
+    switch (status) {
+      case "REQUESTED":
+        return {
+          label: "New Request",
+          cls: "bg-amber-50 text-amber-900 border border-amber-300 font-bold",
+        };
+      case "APPROVED":
+        return {
+          label: "Approved · Pickup",
+          cls: "bg-blue-50 text-blue-800 border border-blue-300 font-semibold",
+        };
+      case "RECEIVED":
+        return {
+          label: "Received",
+          cls: "bg-indigo-50 text-indigo-800 border border-indigo-300 font-semibold",
+        };
+      case "INSPECTING":
+        return {
+          label: "Inspecting",
+          cls: "bg-violet-50 text-violet-800 border border-violet-300 font-semibold",
+        };
+      default:
+        return {
+          label: status,
+          cls: "bg-neutral-100 text-neutral-800 border border-neutral-300 font-medium",
+        };
     }
   };
 
@@ -589,12 +779,39 @@ export default function AdminDashboard() {
     ? "conic-gradient(var(--color-outline-variant, #e4e4e7) 0% 100%)"
     : `conic-gradient(#059669 0% ${stopDelivered}%, #2563eb ${stopDelivered}% ${stopInProgress}%, #f59e0b ${stopInProgress}% ${stopPending}%, #64748b ${stopPending}% ${stopCancelled}%, #dc2626 ${stopCancelled}% ${stopFailed}%, var(--color-outline-variant, #e4e4e7) ${stopFailed}% 100%)`;
 
-  // Compute Action Strip chips using authoritative helper
+  // Compute Action Strip chips & live unread counters
+  const pendingReturnsCount = canViewReturns ? (metrics.pendingReturns ?? 0) : 0;
+  const inProgressReturnsCount = canViewReturns ? (metrics.inProgressReturns ?? 0) : 0;
+  const activeReturnsCount = canViewReturns ? (metrics.activeReturns ?? 0) : 0;
+  const pendingReturnsList = canViewReturns ? (metrics.pendingReturnsList ?? []) : [];
+  const effectiveUnreadOrders = canViewOrders
+    ? (unreadCounts?.unreadOrders ?? metrics.unreadOrders ?? 0)
+    : 0;
+  const effectiveUnreadReturns = canViewReturns
+    ? (unreadCounts?.unreadReturns ?? metrics.unreadReturns ?? 0)
+    : 0;
+  const effectiveUnreadCancellations = canViewOrders
+    ? (unreadCounts?.unreadCancellations ?? metrics.unreadCancellations ?? 0)
+    : 0;
+  const totalUnreadCount =
+    effectiveUnreadOrders + effectiveUnreadReturns + effectiveUnreadCancellations;
+
+  const handleMarkAllRead = async () => {
+    setMarkingAllRead(true);
+    try {
+      await markAdminSectionSeen("all");
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
+
   const chips = computeActionChips({
     failedWebhooks: failedWebhooksCount,
     failedPayments: metrics.failedPayments,
     failedEmails: failedEmailsCount,
     lowStockProducts: metrics.lowStockProducts,
+    pendingReturns: pendingReturnsCount,
+    unreadCancellations: effectiveUnreadCancellations,
     reconciliationCheckFailed,
     notificationsCheckFailed,
   });
@@ -706,18 +923,76 @@ export default function AdminDashboard() {
 
         {/* Quick Actions (min 44px tap targets on touch) */}
         <div className="flex flex-wrap gap-2 w-full lg:w-auto">
-          <Link
-            href="/admin/products/new"
-            className="min-h-[44px] px-3.5 py-2 bg-neutral-900 text-white text-xs font-semibold rounded-lg hover:bg-neutral-800 transition-colors active:scale-[0.97] flex items-center gap-1.5 shadow-xs"
-          >
-            <span className="material-symbols-outlined text-[16px]">add_box</span> Add Product
-          </Link>
-          <Link
-            href="/admin/orders"
-            className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5"
-          >
-            <span className="material-symbols-outlined text-[16px]">shopping_bag</span> Orders
-          </Link>
+          {canViewOrders && (
+            <Link
+              href="/admin/orders"
+              className={`min-h-[44px] px-3.5 py-2 border text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 ${
+                effectiveUnreadOrders > 0
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-950 hover:bg-emerald-100/80"
+                  : "bg-surface border-outline-variant hover:border-primary text-on-surface"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">shopping_bag</span>
+              <span>Orders</span>
+              {effectiveUnreadOrders > 0 && (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white tabular-nums"
+                  title={`${effectiveUnreadOrders} unread order(s)`}
+                >
+                  {effectiveUnreadOrders}
+                </span>
+              )}
+            </Link>
+          )}
+          {canViewOrders && (
+            <Link
+              href="/admin/orders?status=CANCELLED"
+              className={`min-h-[44px] px-3.5 py-2 border text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 ${
+                effectiveUnreadCancellations > 0
+                  ? "bg-rose-50 border-rose-300 text-rose-900 hover:bg-rose-100/80"
+                  : "bg-surface border-outline-variant hover:border-primary text-on-surface"
+              }`}
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0" />
+              <span>Cancellations</span>
+              {effectiveUnreadCancellations > 0 && (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white tabular-nums"
+                  title={`${effectiveUnreadCancellations} unread cancellation(s)`}
+                >
+                  {effectiveUnreadCancellations}
+                </span>
+              )}
+            </Link>
+          )}
+          {canViewReturns && (
+            <Link
+              href={pendingReturnsCount > 0 ? "/admin/returns?status=REQUESTED" : "/admin/returns"}
+              className={`min-h-[44px] px-3.5 py-2 border text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 ${
+                effectiveUnreadReturns > 0 || pendingReturnsCount > 0
+                  ? "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100/80"
+                  : "bg-surface border-outline-variant hover:border-primary text-on-surface"
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Returns</span>
+              {effectiveUnreadReturns > 0 ? (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white tabular-nums"
+                  title={`${effectiveUnreadReturns} unread return / exchange request(s)`}
+                >
+                  {effectiveUnreadReturns}
+                </span>
+              ) : activeReturnsCount > 0 ? (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-950 tabular-nums"
+                  title={`${activeReturnsCount} active return(s)`}
+                >
+                  {activeReturnsCount}
+                </span>
+              ) : null}
+            </Link>
+          )}
           <Link
             href="/admin/invoices"
             className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5"
@@ -730,6 +1005,17 @@ export default function AdminDashboard() {
           >
             <span className="material-symbols-outlined text-[16px]">monitor_heart</span> System Health
           </Link>
+          {totalUnreadCount > 0 && (
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              disabled={markingAllRead}
+              className="min-h-[44px] px-3 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface-variant hover:text-on-surface text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>{markingAllRead ? "Marking..." : "Mark all read"}</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -832,8 +1118,8 @@ export default function AdminDashboard() {
         </div>
       </section>
 
-      {/* Primary KPI Row: 5 headline cards (Store overview) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
+      {/* Primary KPI Row: headline cards (Store overview) */}
+      <section className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${canViewReturns ? "xl:grid-cols-6" : "xl:grid-cols-5"} gap-3 sm:gap-4`}>
         {/* KPI Card 1: Total Orders */}
         <Link
           href="/admin/orders"
@@ -841,17 +1127,30 @@ export default function AdminDashboard() {
         >
           <div className="flex justify-between items-start gap-2">
             <span className="text-xs font-semibold text-on-surface-variant">Total Orders</span>
-            <div className="p-1.5 rounded-md bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center shrink-0">
-              <ShoppingCart className="w-4 h-4" />
+            <div className="flex items-center gap-1.5 shrink-0">
+              {effectiveUnreadOrders > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white tabular-nums">
+                  {effectiveUnreadOrders} new
+                </span>
+              )}
+              <div className="p-1.5 rounded-md bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center shrink-0">
+                <ShoppingCart className="w-4 h-4" />
+              </div>
             </div>
           </div>
           <div>
             <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
               {metrics.totalOrders.toLocaleString()}
             </div>
-            <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs">
+            <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs tabular-nums">
               <Clock className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              <span>All time</span>
+              <span className="truncate">
+                {effectiveUnreadCancellations > 0
+                  ? `${effectiveUnreadCancellations} cancelled unread`
+                  : effectiveUnreadOrders > 0
+                    ? `${effectiveUnreadOrders} unread`
+                    : "All time"}
+              </span>
             </div>
           </div>
         </Link>
@@ -898,6 +1197,74 @@ export default function AdminDashboard() {
             </div>
           </div>
         </Link>
+
+        {/* KPI Card: Returns & Exchanges */}
+        {canViewReturns && (
+          <Link
+            href={pendingReturnsCount > 0 ? "/admin/returns?status=REQUESTED" : "/admin/returns"}
+            className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+          >
+            <div className="flex justify-between items-start gap-2">
+              <span className="text-xs font-semibold text-on-surface-variant">Returns &amp; Exchanges</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {effectiveUnreadReturns > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white tabular-nums">
+                    {effectiveUnreadReturns} new
+                  </span>
+                )}
+                <div
+                  className={`p-1.5 rounded-md flex items-center justify-center shrink-0 ${
+                    pendingReturnsCount > 0
+                      ? "text-amber-800 bg-amber-100 border border-amber-200"
+                      : inProgressReturnsCount > 0
+                        ? "text-blue-800 bg-blue-100 border border-blue-200"
+                        : "text-emerald-800 bg-emerald-100 border border-emerald-200"
+                  }`}
+                >
+                  {activeReturnsCount === 0 ? (
+                    <CheckCircle2 className="w-4 h-4" />
+                  ) : (
+                    <RotateCcw className="w-4 h-4" />
+                  )}
+                </div>
+              </div>
+            </div>
+            <div>
+              {activeReturnsCount === 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span className="text-base font-bold text-emerald-800 whitespace-nowrap">All caught up</span>
+                </div>
+              ) : (
+                <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
+                  {pendingReturnsCount > 0 ? pendingReturnsCount : inProgressReturnsCount}
+                </div>
+              )}
+              <div
+                className={`flex items-center gap-1.5 mt-1.5 text-xs ${
+                  pendingReturnsCount > 0
+                    ? "text-amber-800 font-medium"
+                    : inProgressReturnsCount > 0
+                      ? "text-blue-800 font-medium"
+                      : "text-emerald-800 font-medium"
+                }`}
+              >
+                {activeReturnsCount === 0 ? (
+                  <CheckCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                ) : (
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${pendingReturnsCount > 0 ? "text-amber-700" : "text-blue-700"}`} />
+                )}
+                <span className="tabular-nums truncate">
+                  {activeReturnsCount === 0
+                    ? "No open requests"
+                    : pendingReturnsCount > 0
+                      ? `Needs review${inProgressReturnsCount > 0 ? ` · ${inProgressReturnsCount} in progress` : ""}`
+                      : "Pickup / inspection active"}
+                </span>
+              </div>
+            </div>
+          </Link>
+        )}
 
         {/* KPI Card 4: Low Stock Alerts */}
         <Link
@@ -979,6 +1346,117 @@ export default function AdminDashboard() {
           </div>
         </Link>
       </section>
+
+      {/* Active Returns & Exchanges Queue (elevated right below KPIs when any open request exists) */}
+      {canViewReturns && activeReturnsCount > 0 && (
+        <section
+          aria-label="Active returns and exchanges"
+          className="bg-surface border border-amber-300/80 rounded-xl overflow-hidden shadow-xs"
+        >
+          <div className="p-4 sm:p-5 border-b border-amber-200/70 bg-amber-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="p-1.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-on-surface tracking-[-0.02em]">
+                    Returns &amp; Exchanges Attention Queue
+                  </h2>
+                  {pendingReturnsCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-600 text-white tabular-nums">
+                      {pendingReturnsCount} awaiting review
+                    </span>
+                  )}
+                  {inProgressReturnsCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200 tabular-nums">
+                      {inProgressReturnsCount} in progress
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-on-surface-variant mt-0.5">
+                  Click any request below to review photos, approve pickup, or complete inspection
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/admin/returns"
+              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+            >
+              <span>Manage all returns</span>
+              <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+            </Link>
+          </div>
+
+          <div className="divide-y divide-outline-variant/20">
+            {pendingReturnsList.map((ret) => {
+              const statusUi = getReturnStatusUi(ret.status);
+              const orderRef = ret.orderNumber
+                ? `#${ret.orderNumber}`
+                : ret.orderId
+                  ? `#${ret.orderId.slice(-8).toUpperCase()}`
+                  : `#${ret._id.slice(-8).toUpperCase()}`;
+              return (
+                <Link
+                  key={ret._id}
+                  href={`/admin/returns/${ret._id}`}
+                  className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-container-lowest transition-colors active:scale-[0.99]"
+                >
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                          ret.requestType === "EXCHANGE"
+                            ? "bg-blue-50 text-blue-800 border border-blue-200"
+                            : "bg-neutral-100 text-neutral-800 border border-neutral-300"
+                        }`}
+                      >
+                        {ret.requestType === "EXCHANGE" ? "Direct Exchange" : "Return & Refund"}
+                      </span>
+                      <span className="font-semibold text-sm text-primary shrink-0">
+                        Order {orderRef}
+                      </span>
+                      <span className="text-sm font-medium text-on-surface truncate">
+                        {ret.customerName}
+                      </span>
+                      {ret.exchangeSummary && (
+                        <span className="text-xs font-medium text-blue-800 bg-blue-50/70 px-2 py-0.5 rounded border border-blue-200/70 truncate">
+                          Swap → {ret.exchangeSummary}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-on-surface-variant flex-wrap">
+                      <span>{getPlainReturnReason(ret.reason)}</span>
+                      <span>·</span>
+                      <span className="tabular-nums">
+                        {ret.itemCount} item{ret.itemCount === 1 ? "" : "s"}
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Requested{" "}
+                        {new Date(ret.requestedAt).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs ${statusUi.cls}`}>
+                      {statusUi.label}
+                    </span>
+                    <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
+                      <span>Review</span>
+                      <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Time Comparison, Interactive Sales Filter & Filter-Synced Charts */}
       <section aria-label="Sales across time periods" className="bg-surface border border-outline-variant rounded-xl p-4 sm:p-6 flex flex-col gap-5">
@@ -1555,37 +2033,129 @@ export default function AdminDashboard() {
         )}
       </section>
 
-      {/* Live Order Alert Floating Toast */}
-      {liveOrderToast && (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="fixed bottom-6 right-6 z-50 bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-neutral-700"
-        >
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <Package className="w-5 h-5" />
-          </div>
-          <div className="space-y-0.5">
-            <p className="font-bold text-sm">New Order Received!</p>
-            <p className="text-xs text-neutral-300">
-              #{liveOrderToast.orderNumber} — ₹{liveOrderToast.total?.toLocaleString("en-IN")}
-            </p>
+      {/* Quiet Returns Status Footer (shown when 0 active returns so section still stays discoverable) */}
+      {canViewReturns && activeReturnsCount === 0 && (
+        <section className="bg-surface border border-outline-variant rounded-xl p-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-800 font-medium">
+            <RotateCcw className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>Returns &amp; Exchanges: All caught up — no pending requests</span>
           </div>
           <Link
-            href="/admin/orders"
-            onClick={() => setLiveOrderToast(null)}
-            className="ml-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            href="/admin/returns"
+            className="min-h-[40px] px-2 py-1.5 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1 shrink-0"
           >
-            View
+            View history →
           </Link>
-          <button
-            type="button"
-            onClick={() => setLiveOrderToast(null)}
-            className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
-            aria-label="Dismiss alert"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        </section>
+      )}
+
+      {/* Live Order, Return & Cancellation Floating Toasts */}
+      {(liveCancelToast || liveReturnToast || liveOrderToast) && (
+        <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 items-end">
+          {liveCancelToast && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-rose-500/50"
+            >
+              <div className="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                <Ban className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-sm">Order Cancelled by Customer!</p>
+                <p className="text-xs text-neutral-300">
+                  {liveCancelToast.orderNumber ? `#${liveCancelToast.orderNumber}` : "Order"}
+                  {liveCancelToast.customerName ? ` — ${liveCancelToast.customerName}` : ""}
+                </p>
+              </div>
+              <Link
+                href={`/admin/orders/${liveCancelToast.id}`}
+                onClick={() => setLiveCancelToast(null)}
+                className="ml-2 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg transition-colors active:scale-[0.97] cursor-pointer"
+              >
+                View
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLiveCancelToast(null)}
+                className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                aria-label="Dismiss cancellation alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {liveReturnToast && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-amber-500/50"
+            >
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-sm">
+                  {liveReturnToast.requestType === "EXCHANGE"
+                    ? "New Exchange Request!"
+                    : "New Return Request!"}
+                </p>
+                <p className="text-xs text-neutral-300">
+                  {liveReturnToast.orderNumber ? `#${liveReturnToast.orderNumber}` : "Order"}
+                  {liveReturnToast.customerName ? ` — ${liveReturnToast.customerName}` : ""}
+                </p>
+              </div>
+              <Link
+                href={`/admin/returns/${liveReturnToast.id}`}
+                onClick={() => setLiveReturnToast(null)}
+                className="ml-2 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold rounded-lg transition-colors active:scale-[0.97] cursor-pointer"
+              >
+                Review
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLiveReturnToast(null)}
+                className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                aria-label="Dismiss return alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {liveOrderToast && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-neutral-700"
+            >
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                <Package className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-sm">New Order Received!</p>
+                <p className="text-xs text-neutral-300 tabular-nums">
+                  #{liveOrderToast.orderNumber} — ₹{liveOrderToast.total?.toLocaleString("en-IN")}
+                </p>
+              </div>
+              <Link
+                href="/admin/orders"
+                onClick={() => setLiveOrderToast(null)}
+                className="ml-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition-colors active:scale-[0.97] cursor-pointer"
+              >
+                View
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLiveOrderToast(null)}
+                className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                aria-label="Dismiss alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -7,6 +7,7 @@ import {
   getDashboardTrend,
   getDashboardSalesByRange,
   getLiveOrderPoll,
+  markAdminSectionSeen,
   getOrders,
   bulkUpdateOrderStatus,
   getOrderById,
@@ -76,10 +77,11 @@ router.get('/diagnostics', requirePermission('systemHealth', 'view'), getAdminDi
 router.get('/settings', requirePermission('settings', 'view'), getAdminStoreSettings);
 router.put('/settings', requirePermission('settings', 'manage', 'canManageSettings'), updateAdminStoreSettings);
 
-// Dashboard
+// Dashboard & Unread Tracking
 router.get('/dashboard', requirePermission('dashboard', 'view'), getDashboardMetrics);
 router.get('/dashboard/trend', requirePermission('dashboard', 'view'), getDashboardTrend);
 router.get('/dashboard/sales', requirePermission('dashboard', 'view'), getDashboardSalesByRange);
+router.post('/seen', markAdminSectionSeen);
 
 import { getCreditNotesByOrder } from '../controllers/invoiceController';
 
