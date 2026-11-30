@@ -9,6 +9,7 @@ import {
 } from "@/lib/adminUnread";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
+import { PDFDocument } from "pdf-lib";
 
 interface OrderItem {
   _id?: string;
@@ -89,6 +90,53 @@ const EXPORT_RANGES = [
   { value: "30d", label: "Last 30 days" },
   { value: "all", label: "All time" },
 ];
+
+const MAX_BULK_LIMIT = 50;
+const BLOCKED_PICKUP_STATUSES = [
+  "PICKED_UP",
+  "SHIPPED",
+  "IN_TRANSIT",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "NDR",
+  "RTO",
+  "CANCELLED",
+];
+
+function getIstTodayDateString(): string {
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  return new Date(Date.now() + istOffsetMs).toISOString().slice(0, 10);
+}
+
+async function extractBlobErrorMessage(err: unknown, fallback: string): Promise<string> {
+  if (err && typeof err === "object" && "response" in err) {
+    const data = (err as { response?: { data?: unknown } }).response?.data;
+    if (data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await data.text());
+        if (parsed?.message && typeof parsed.message === "string") return parsed.message;
+      } catch {
+        // ignore non-JSON
+      }
+    } else if (data && typeof data === "object" && "message" in data) {
+      const msg = (data as { message?: unknown }).message;
+      if (typeof msg === "string" && msg.trim()) return msg;
+    }
+  }
+  return getApiErrorMessage(err, fallback);
+}
+
+function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
+  const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+}
 
 function toDateInputValue(date: Date): string {
   const year = date.getFullYear();
@@ -330,6 +378,12 @@ function AdminOrdersContent() {
   });
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [bulkLogisticsRunning, setBulkLogisticsRunning] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<string>("");
+  const [bulkPickupDate, setBulkPickupDate] = useState<string>("");
+  const [bulkPickupResults, setBulkPickupResults] = useState<
+    Array<{ orderId: string; orderNumber?: string; pickupId: string }>
+  >([]);
   const [bulkSuccessMsg, setBulkSuccessMsg] = useState("");
 
   const statusMenuRef = useRef<HTMLDivElement>(null);
@@ -503,6 +557,211 @@ function AdminOrdersContent() {
       setError(getApiErrorMessage(err, "Failed to update selected orders"));
     } finally {
       setBulkUpdating(false);
+    }
+  };
+
+  const resolveOrderNumber = (orderId: string): string | undefined =>
+    orders.find((o) => o._id === orderId)?.orderNumber;
+
+  const runBulkPdfMerge = async (kind: "labels" | "packing-slips") => {
+    if (selectedOrderIds.length === 0 || selectedOrderIds.length > MAX_BULK_LIMIT) return;
+
+    setBulkLogisticsRunning(true);
+    setError("");
+    setBulkFailures([]);
+    setBulkPickupResults([]);
+    setBulkSuccessMsg("");
+
+    const totalCount = selectedOrderIds.length;
+    const failures: Array<{ orderId: string; orderNumber?: string; reason: string }> = [];
+    const succeededIds: string[] = [];
+
+    try {
+      const mergedPdf = await PDFDocument.create();
+
+      for (let i = 0; i < totalCount; i++) {
+        const orderId = selectedOrderIds[i];
+        const orderNumber = resolveOrderNumber(orderId);
+        setBulkProgress(
+          `${kind === "labels" ? "Labelling" : "Packing slip"} ${i + 1} of ${totalCount}…`
+        );
+
+        try {
+          let pdfRes;
+          if (kind === "labels") {
+            const shipRes = await api.get(`/admin/orders/${orderId}/shipment`);
+            const shipment = shipRes.data?.data;
+            if (!shipment || !(shipment.awbNumber || shipment.trackingNumber)) {
+              failures.push({
+                orderId,
+                orderNumber,
+                reason: "No shipment / AWB found for this order",
+              });
+              continue;
+            }
+            pdfRes = await api.get(`/admin/orders/${orderId}/shipment/label`, {
+              params: shipment.provider === "nimbuspost" ? undefined : { size: "4x6" },
+              responseType: "blob",
+            });
+          } else {
+            pdfRes = await api.get(`/admin/orders/${orderId}/fulfillment/packing-slip`, {
+              responseType: "blob",
+            });
+          }
+
+          const blob =
+            pdfRes.data instanceof Blob
+              ? pdfRes.data
+              : new Blob([pdfRes.data], { type: "application/pdf" });
+          const contentType =
+            (pdfRes.headers?.["content-type"] as string) || blob.type || "";
+          const isPdf =
+            contentType.toLowerCase().includes("application/pdf") ||
+            blob.type.toLowerCase().includes("application/pdf");
+
+          if (!isPdf || blob.size === 0) {
+            let reason = `Failed to download ${kind === "labels" ? "label" : "packing slip"}`;
+            try {
+              const parsed = JSON.parse(await blob.text());
+              if (parsed?.message) reason = parsed.message;
+            } catch {
+              // ignore non-JSON
+            }
+            failures.push({ orderId, orderNumber, reason });
+            continue;
+          }
+
+          const srcDoc = await PDFDocument.load(await blob.arrayBuffer());
+          const copiedPages = await mergedPdf.copyPages(srcDoc, srcDoc.getPageIndices());
+          copiedPages.forEach((p) => mergedPdf.addPage(p));
+          succeededIds.push(orderId);
+        } catch (err: unknown) {
+          const reason = await extractBlobErrorMessage(
+            err,
+            kind === "labels" ? "Failed to fetch shipping label" : "Failed to fetch packing slip"
+          );
+          failures.push({ orderId, orderNumber, reason });
+        }
+      }
+
+      if (succeededIds.length > 0) {
+        const mergedBytes = await mergedPdf.save();
+        const dateTag = getIstTodayDateString();
+        const filename =
+          kind === "labels"
+            ? `shipping-labels-${dateTag}.pdf`
+            : `packing-slips-${dateTag}.pdf`;
+        triggerPdfDownload(mergedBytes, filename);
+      }
+
+      const noun = kind === "labels" ? "shipping label" : "packing slip";
+      if (failures.length === 0) {
+        setSelectedOrderIds([]);
+        setBulkSuccessMsg(
+          `Downloaded merged ${noun} PDF for ${succeededIds.length} order(s).`
+        );
+      } else {
+        setSelectedOrderIds(failures.map((f) => f.orderId));
+        setBulkFailures(failures);
+        if (succeededIds.length > 0) {
+          setBulkSuccessMsg(
+            `Downloaded merged ${noun} PDF for ${succeededIds.length} order(s); ${failures.length} failed/skipped.`
+          );
+        }
+      }
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, "Bulk PDF generation failed"));
+    } finally {
+      setBulkLogisticsRunning(false);
+      setBulkProgress("");
+    }
+  };
+
+  const handleBulkSchedulePickup = async () => {
+    if (selectedOrderIds.length === 0 || selectedOrderIds.length > MAX_BULK_LIMIT) return;
+
+    const trimmedDate = bulkPickupDate.trim();
+    if (trimmedDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate)) {
+        setError("Pickup date must be a valid date in YYYY-MM-DD format.");
+        return;
+      }
+      if (trimmedDate < getIstTodayDateString()) {
+        setError("Pickup date cannot be in the past.");
+        return;
+      }
+    }
+
+    setBulkLogisticsRunning(true);
+    setError("");
+    setBulkFailures([]);
+    setBulkPickupResults([]);
+    setBulkSuccessMsg("");
+
+    const totalCount = selectedOrderIds.length;
+    const failures: Array<{ orderId: string; orderNumber?: string; reason: string }> = [];
+    const scheduled: Array<{ orderId: string; orderNumber?: string; pickupId: string }> = [];
+
+    try {
+      for (let i = 0; i < totalCount; i++) {
+        const orderId = selectedOrderIds[i];
+        const orderNumber = resolveOrderNumber(orderId);
+        setBulkProgress(`Scheduling pickup ${i + 1} of ${totalCount}…`);
+
+        try {
+          const shipRes = await api.get(`/admin/orders/${orderId}/shipment`);
+          const shipment = shipRes.data?.data;
+          if (!shipment) {
+            failures.push({ orderId, orderNumber, reason: "No shipment found" });
+            continue;
+          }
+          if (shipment.provider === "manual") {
+            failures.push({
+              orderId,
+              orderNumber,
+              reason: "Manual shipment (pickup scheduling is only for integrated couriers)",
+            });
+            continue;
+          }
+          if (BLOCKED_PICKUP_STATUSES.includes(shipment.status)) {
+            failures.push({
+              orderId,
+              orderNumber,
+              reason: `Cannot schedule pickup in ${shipment.status} status`,
+            });
+            continue;
+          }
+
+          const payload = trimmedDate ? { pickupDate: trimmedDate } : {};
+          const res = await api.post(`/admin/orders/${orderId}/shipment/pickup`, payload);
+          const pickupId = res.data?.data?.pickupId || "Scheduled";
+          scheduled.push({ orderId, orderNumber, pickupId });
+        } catch (err: unknown) {
+          const reason = getApiErrorMessage(err, "Failed to schedule pickup");
+          failures.push({ orderId, orderNumber, reason });
+        }
+      }
+
+      setBulkPickupResults(scheduled);
+      if (scheduled.length > 0) {
+        await fetchOrders();
+      }
+
+      if (failures.length === 0) {
+        setSelectedOrderIds([]);
+        setBulkSuccessMsg(`Scheduled pickup for ${scheduled.length} order(s).`);
+      } else {
+        setSelectedOrderIds(failures.map((f) => f.orderId));
+        setBulkFailures(failures);
+        if (scheduled.length > 0) {
+          setBulkSuccessMsg(
+            `Scheduled pickup for ${scheduled.length} order(s); ${failures.length} skipped/failed.`
+          );
+        }
+      }
+    } finally {
+      setBulkLogisticsRunning(false);
+      setBulkProgress("");
     }
   };
 
@@ -733,12 +992,32 @@ function AdminOrdersContent() {
           </button>
         </div>
       )}
+      {bulkPickupResults.length > 0 && (
+        <div className="bg-emerald-50 text-emerald-900 border border-emerald-300 p-3.5 rounded-xl text-xs space-y-1.5 shadow-xs animate-fadeIn">
+          <div className="flex items-center justify-between font-bold text-emerald-800">
+            <span className="flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[17px]">event_available</span>
+              Scheduled pickup for {bulkPickupResults.length} order(s):
+            </span>
+            <button onClick={() => setBulkPickupResults([])} className="hover:opacity-70">
+              <span className="material-symbols-outlined text-[16px]">close</span>
+            </button>
+          </div>
+          <ul className="list-disc list-inside space-y-0.5 text-emerald-900/90 pl-1 font-mono text-[11px]">
+            {bulkPickupResults.map((s) => (
+              <li key={s.orderId}>
+                <strong>#{s.orderNumber || s.orderId}</strong>: Pickup ID {s.pickupId}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {bulkFailures.length > 0 && (
         <div className="bg-amber-50 text-amber-900 border border-amber-300 p-3.5 rounded-xl text-xs space-y-1.5 shadow-xs animate-fadeIn">
           <div className="flex items-center justify-between font-bold text-amber-800">
             <span className="flex items-center gap-1.5">
               <span className="material-symbols-outlined text-[17px]">warning</span>
-              {bulkFailures.length} order(s) could not be updated:
+              {bulkFailures.length} order(s) could not be processed:
             </span>
             <button onClick={() => setBulkFailures([])} className="hover:opacity-70">
               <span className="material-symbols-outlined text-[16px]">close</span>
@@ -755,39 +1034,119 @@ function AdminOrdersContent() {
       )}
 
       {/* Bulk Selection Toolbar */}
-      {selectedOrderIds.length > 0 && (
-        <div className="bg-primary/[0.04] border border-primary/25 p-3 rounded-xl flex flex-wrap items-center justify-between gap-3 text-sm shadow-xs animate-fadeIn">
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs font-bold text-primary px-2.5 py-1 bg-primary/10 rounded-md">
-              {selectedOrderIds.length} order{selectedOrderIds.length > 1 ? "s" : ""} selected
-            </span>
-            <button
-              onClick={() => setSelectedOrderIds([])}
-              className="text-xs text-on-surface-variant hover:text-on-surface underline font-medium"
-            >
-              Clear Selection
-            </button>
+      {selectedOrderIds.length > 0 && (() => {
+        const isBulkBusy = bulkUpdating || bulkLogisticsRunning;
+        const exceedsBulkLimit = selectedOrderIds.length > MAX_BULK_LIMIT;
+        return (
+          <div className="bg-primary/[0.04] border border-primary/25 p-3 rounded-xl flex flex-col gap-2.5 text-sm shadow-xs animate-fadeIn">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-xs font-bold text-primary px-2.5 py-1 bg-primary/10 rounded-md tabular-nums">
+                  {selectedOrderIds.length} order{selectedOrderIds.length > 1 ? "s" : ""} selected
+                </span>
+                <button
+                  onClick={() => setSelectedOrderIds([])}
+                  disabled={isBulkBusy}
+                  className="text-xs text-on-surface-variant hover:text-on-surface underline font-medium disabled:opacity-50"
+                >
+                  Clear Selection
+                </button>
+                {bulkProgress && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-primary">
+                    <span className="material-symbols-outlined text-[15px] animate-spin">sync</span>
+                    <span>{bulkProgress}</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={() => handleBulkStatusUpdate("CONFIRMED")}
+                  disabled={isBulkBusy}
+                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-2xs cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px] text-sky-600">check_circle</span>
+                  Mark Confirmed
+                </button>
+                <button
+                  onClick={() => handleBulkStatusUpdate("PROCESSING")}
+                  disabled={isBulkBusy}
+                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-2xs cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px] text-purple-600">sync</span>
+                  Mark Processing
+                </button>
+
+                <div className="h-5 w-px bg-outline-variant/40 hidden sm:block mx-0.5" />
+
+                <button
+                  type="button"
+                  onClick={() => runBulkPdfMerge("labels")}
+                  disabled={isBulkBusy || exceedsBulkLimit}
+                  title={
+                    exceedsBulkLimit
+                      ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
+                      : "Download merged shipping labels PDF for selected orders"
+                  }
+                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px] text-primary">label</span>
+                  Bulk Print Labels
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runBulkPdfMerge("packing-slips")}
+                  disabled={isBulkBusy || exceedsBulkLimit}
+                  title={
+                    exceedsBulkLimit
+                      ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
+                      : "Download merged packing slips PDF for selected orders"
+                  }
+                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px] text-primary">description</span>
+                  Bulk Packing Slips
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={bulkPickupDate}
+                    min={getIstTodayDateString()}
+                    onChange={(e) => setBulkPickupDate(e.target.value)}
+                    disabled={isBulkBusy || exceedsBulkLimit}
+                    aria-label="Optional pickup date"
+                    title="Optional pickup date (leave blank for courier default)"
+                    className="px-2 py-1 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-[11px] text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleBulkSchedulePickup}
+                    disabled={isBulkBusy || exceedsBulkLimit}
+                    title={
+                      exceedsBulkLimit
+                        ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
+                        : "Schedule courier pickup for eligible selected orders"
+                    }
+                    className="px-3 py-1.5 bg-primary text-on-primary rounded-lg font-mono text-xs font-bold hover:opacity-90 transition-[opacity,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">event_available</span>
+                    Bulk Schedule Pickup
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {exceedsBulkLimit && (
+              <p className="text-xs font-mono font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[15px]">warning</span>
+                <span>
+                  Bulk logistics actions are limited to {MAX_BULK_LIMIT} orders at a time ({selectedOrderIds.length} selected). Deselect some orders to continue.
+                </span>
+              </p>
+            )}
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => handleBulkStatusUpdate("CONFIRMED")}
-              disabled={bulkUpdating}
-              className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-colors flex items-center gap-1.5 disabled:opacity-50 shadow-2xs"
-            >
-              <span className="material-symbols-outlined text-[15px] text-sky-600">check_circle</span>
-              Mark Confirmed
-            </button>
-            <button
-              onClick={() => handleBulkStatusUpdate("PROCESSING")}
-              disabled={bulkUpdating}
-              className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-colors flex items-center gap-1.5 disabled:opacity-50 shadow-2xs"
-            >
-              <span className="material-symbols-outlined text-[15px] text-purple-600">sync</span>
-              Mark Processing
-            </button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 1-Click Status Navigation Tabs */}
       <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-outline-variant/20 scrollbar-none">

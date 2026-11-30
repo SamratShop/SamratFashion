@@ -90,6 +90,32 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
     unreadCancellations: 0,
   });
 
+  const opsStorageKey = user?.id
+    ? `admin_sidebar_ops_expanded_${user.id}`
+    : "admin_sidebar_ops_expanded";
+  const [opsExpanded, setOpsExpanded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(opsStorageKey);
+      setOpsExpanded(saved === "true");
+    } catch {
+      // Ignore localStorage unavailability
+    }
+  }, [opsStorageKey]);
+
+  const toggleOpsExpanded = () => {
+    setOpsExpanded((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(opsStorageKey, String(next));
+      } catch {
+        // Ignore localStorage unavailability
+      }
+      return next;
+    });
+  };
+
   const canViewOrders = useMemo(() => {
     if (!permissionsData) return true;
     if (permissionsData.isSuperAdmin) return true;
@@ -247,11 +273,33 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
 
         {/* Grouped Navigation */}
         <nav className="flex-1 overflow-y-auto px-2 space-y-5 custom-scrollbar">
-          {visibleNavGroups.map((group) => (
+          {visibleNavGroups.map((group) => {
+            const isOpsGroup = group.title === "Operations & Reporting";
+            const showItems = !isOpsGroup || opsExpanded;
+            return (
             <div key={group.title} className="space-y-1">
-              <p className="px-4 text-[10.5px] font-mono uppercase tracking-[0.18em] text-neutral-600 font-bold">
-                {group.title}
-              </p>
+              {isOpsGroup ? (
+                <button
+                  type="button"
+                  onClick={toggleOpsExpanded}
+                  aria-expanded={opsExpanded}
+                  className="w-full px-4 py-1 flex items-center justify-between text-[10.5px] font-mono uppercase tracking-[0.18em] text-neutral-600 hover:text-neutral-950 font-bold transition-colors cursor-pointer"
+                >
+                  <span>{group.title}</span>
+                  <span
+                    className={`material-symbols-outlined text-[16px] transition-transform duration-150 ease-out ${
+                      opsExpanded ? "rotate-180" : ""
+                    }`}
+                  >
+                    expand_more
+                  </span>
+                </button>
+              ) : (
+                <p className="px-4 text-[10.5px] font-mono uppercase tracking-[0.18em] text-neutral-600 font-bold">
+                  {group.title}
+                </p>
+              )}
+              {showItems && (
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href));
@@ -326,8 +374,10 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
                   );
                 })}
               </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </nav>
 
         {/* Action Button & Sign Out */}

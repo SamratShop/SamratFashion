@@ -363,8 +363,9 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
 
 // L1: Explicit allowlist serializer for customer-facing order payloads.
 // Internal operational fields (idempotencyKey, cancellationOperations, lastError,
-// couponId, trackingTokenHash, expiryCleanup, paymentAttemptLockExpiresAt) are excluded.
-function sanitizeCustomerOrder(orderDoc: any): Record<string, unknown> {
+// couponId, trackingTokenHash, expiryCleanup, paymentAttemptLockExpiresAt,
+// staffNotes) are strictly excluded.
+export function sanitizeCustomerOrder(orderDoc: any): Record<string, unknown> {
   const raw = typeof orderDoc.toObject === 'function' ? orderDoc.toObject() : { ...orderDoc };
   return {
     _id: raw._id,

@@ -11,6 +11,7 @@ import {
   getOrders,
   bulkUpdateOrderStatus,
   getOrderById,
+  addOrderStaffNote,
   updateOrderStatus,
   adminCancelOrder,
   adminCancelOrderItems,
@@ -91,6 +92,7 @@ router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrde
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
 router.patch('/orders/bulk-status', requirePermission('orders', 'manage'), bulkUpdateOrderStatus);
 router.get('/orders/:id', requirePermission('orders', 'view'), getOrderById);
+router.post('/orders/:id/staff-notes', requirePermission('orders', 'manage'), addOrderStaffNote);
 router.patch('/orders/:id/status', requirePermission('orders', 'manage'), updateOrderStatus);
 router.post('/orders/:id/cancel', requirePermission('orders', 'manage', 'canRefund'), adminCancelOrder);
 router.post('/orders/:id/cancel-items', requirePermission('orders', 'manage', 'canRefund'), adminCancelOrderItems);

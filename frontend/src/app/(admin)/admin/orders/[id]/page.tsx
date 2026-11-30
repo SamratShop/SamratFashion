@@ -269,6 +269,27 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [syncingRefunds, setSyncingRefunds] = useState(false);
   const [syncRefundsMessage, setSyncRefundsMessage] = useState<string | null>(null);
 
+  const [staffNoteInput, setStaffNoteInput] = useState("");
+  const [savingStaffNote, setSavingStaffNote] = useState(false);
+  const [staffNoteError, setStaffNoteError] = useState("");
+
+  const handleAddStaffNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = staffNoteInput.trim();
+    if (!trimmed) return;
+    setSavingStaffNote(true);
+    setStaffNoteError("");
+    try {
+      await api.post(`/admin/orders/${orderId}/staff-notes`, { text: trimmed });
+      setStaffNoteInput("");
+      await fetchOrder();
+    } catch (err: any) {
+      setStaffNoteError(err?.response?.data?.message || "Failed to save staff note");
+    } finally {
+      setSavingStaffNote(false);
+    }
+  };
+
   const handleSyncRefunds = async () => {
     setSyncingRefunds(true);
     setSyncRefundsMessage(null);
@@ -1709,6 +1730,80 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
             ) : (
               <p className="font-body-sm text-[13px] text-on-surface-variant italic">No shipment tracking data created yet.</p>
             )}
+          </div>
+
+          {/* Internal Staff Notes (Admin-Only) */}
+          <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/20 p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-variant/20">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-[20px]">sticky_note_2</span>
+                <h3 className="font-headline-sm text-[16px] text-on-surface">Internal Staff Notes</h3>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-surface-container-high border border-outline-variant/30 font-mono text-[10px] uppercase font-bold text-on-surface-variant">
+                Staff Only · Hidden from customer
+              </span>
+            </div>
+
+            <form onSubmit={handleAddStaffNote} className="space-y-2.5">
+              <textarea
+                rows={2}
+                value={staffNoteInput}
+                onChange={(e) => setStaffNoteInput(e.target.value)}
+                maxLength={2000}
+                placeholder="Add an internal note for warehouse or support staff (e.g., Customer called, deliver after 5 PM)..."
+                disabled={savingStaffNote}
+                className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-lg font-body-sm text-[13px] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+              />
+              {staffNoteError && (
+                <p className="text-xs text-error font-mono">{staffNoteError}</p>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingStaffNote || !staffNoteInput.trim()}
+                  className="px-4 py-2 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-[opacity,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <span className={`material-symbols-outlined text-[16px] ${savingStaffNote ? "animate-spin" : ""}`}>
+                    {savingStaffNote ? "sync" : "add_comment"}
+                  </span>
+                  <span>{savingStaffNote ? "Saving Note..." : "Add Note"}</span>
+                </button>
+              </div>
+            </form>
+
+            {(() => {
+              const staffNotes = [...(order.staffNotes || [])].sort(
+                (a: any, b: any) =>
+                  new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+              );
+              if (staffNotes.length === 0) {
+                return (
+                  <p className="font-body-sm text-[13px] text-on-surface-variant italic">
+                    No internal staff notes yet.
+                  </p>
+                );
+              }
+              return (
+                <ul className="space-y-2.5">
+                  {staffNotes.map((note: any, idx: number) => (
+                    <li
+                      key={note._id || `${note.createdAt}-${idx}`}
+                      className="p-3 bg-surface-container-low/70 border border-outline-variant/25 rounded-lg space-y-1.5"
+                    >
+                      <p className="font-body-sm text-[13px] text-on-surface whitespace-pre-wrap break-words">
+                        {note.text}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-on-surface-variant">
+                        <span className="font-semibold text-on-surface">
+                          {note.createdBy?.name || "Admin"}
+                        </span>
+                        <span>{formatIstDateTime(note.createdAt)} IST</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
           </div>
         </div>
 
