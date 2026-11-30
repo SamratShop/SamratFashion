@@ -1,7 +1,11 @@
 import zlib from 'zlib';
+import bwipjs from 'bwip-js';
 import { NimbusPostLogisticsProvider, formatLabelItemName, shortenProductName } from '../services/logistics/NimbusPostLogisticsProvider';
 import { nimbusPostClient, NimbusPostCreateShipmentRequest } from '../services/logistics/NimbusPostClient';
-import { generateShippingLabelPDFBuffer } from '../utils/pdfLabelGenerator';
+import {
+  generateShippingLabelPDFBuffer,
+  normalizeShippingLabelSize,
+} from '../utils/pdfLabelGenerator';
 import { CreateShipmentParams } from '../services/logistics/ILogisticsProvider';
 
 let passed = 0;
@@ -271,6 +275,39 @@ async function runTests(): Promise<void> {
   check(pdfText.includes('236454103010875'), '3.6 Fallback PDF contains AWB (236454103010875)');
   check(pdfText.includes('SF-2026-468851'), '3.7 Fallback PDF contains Order Number (SF-2026-468851)');
   check(pdfText.includes('PREPAID - DO NOT COLLECT CASH'), '3.8 Fallback PDF contains PREPAID badge');
+  check(!pdfText.includes('|||||'), '3.9 Fallback PDF no longer contains simulated ||||| barcode text');
+  const awbMatches = pdfText.match(/236454103010875/g) || [];
+  check(awbMatches.length >= 2, '3.10 Fallback PDF prints readable AWB both in header and under barcode', `count=${awbMatches.length}`);
+
+  const raw4x6 = pdfBuffer.toString('latin1');
+  const mediaBoxes4x6 = [...raw4x6.matchAll(/\/MediaBox\s*\[\s*([^\]]+)\]/g)].map((m) => m[1].trim());
+  check(mediaBoxes4x6.length === 1 && mediaBoxes4x6[0] === '0 0 288 432', '3.11 4x6 label PDF has exact 4x6 MediaBox [0 0 288 432]', `got: ${JSON.stringify(mediaBoxes4x6)}`);
+
+  // Verify Code128 barcode bars were drawn in the PDF stream
+  const expectedBarcode = bwipjs.raw({ bcid: 'code128', text: '236454103010875' })[0];
+  const expectedBarCount = 'sbs' in expectedBarcode ? Math.ceil(expectedBarcode.sbs.length / 2) : 0;
+  let inflatedStream = '';
+  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let sMatch: RegExpExecArray | null;
+  while ((sMatch = streamRegex.exec(pdfBuffer.toString('binary'))) !== null) {
+    try {
+      inflatedStream += zlib.inflateSync(Buffer.from(sMatch[1], 'binary')).toString('utf-8') + '\n';
+    } catch {
+      // ignore non-deflate streams
+    }
+  }
+  const rectCount = (inflatedStream.match(/\bre\b/g) || []).length;
+  check(expectedBarCount > 20 && rectCount >= expectedBarCount, '3.12 4x6 label PDF contains vector Code128 barcode rectangles', `expectedBars=${expectedBarCount}, rects=${rectCount}`);
+
+  check(normalizeShippingLabelSize(undefined) === '4x6', '3.13 normalizeShippingLabelSize defaults to 4x6');
+  check(normalizeShippingLabelSize('a4') === 'A4' && normalizeShippingLabelSize('A4') === 'A4', '3.14 normalizeShippingLabelSize normalizes A4');
+
+  const pdfBufferA4 = await generateShippingLabelPDFBuffer(mockShipment as any, mockOrderWithVariant, 'A4');
+  const rawA4 = pdfBufferA4.toString('latin1');
+  const mediaBoxesA4 = [...rawA4.matchAll(/\/MediaBox\s*\[\s*([^\]]+)\]/g)].map((m) => m[1].trim());
+  check(mediaBoxesA4.length === 1 && mediaBoxesA4[0] === '0 0 595.28 841.89', '3.15 A4 label PDF has exact single-page A4 MediaBox [0 0 595.28 841.89]', `got: ${JSON.stringify(mediaBoxesA4)}`);
+  const pdfTextA4 = extractPdfText(pdfBufferA4);
+  check(pdfTextA4.includes('VIRASAT CLUB EXPRESS') && pdfTextA4.includes('236454103010875'), '3.16 A4 label PDF preserves label header and AWB content');
 
   // -------------------------------------------------------------------------
   // TEST GROUP 4: Fallback Label Graceful Fallbacks (Missing Variant / Phone)

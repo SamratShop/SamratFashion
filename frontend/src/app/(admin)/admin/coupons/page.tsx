@@ -1,18 +1,31 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
-export default function AdminCouponsPage() {
+function AdminCouponsContent() {
+  const searchParams = useSearchParams();
+  const urlSearch = searchParams.get("search") ?? "";
+  const prevUrlSearchRef = useRef(urlSearch);
+
   const [coupons, setCoupons] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(urlSearch);
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [, setTotalPages] = useState(1);
   const [, setTotal] = useState(0);
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+      setPage(1);
+    }
+  }, [urlSearch]);
 
   const fetchCoupons = useCallback(async () => {
     setLoading(true);
@@ -301,5 +314,13 @@ export default function AdminCouponsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AdminCouponsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-on-surface-variant">Loading coupons...</div>}>
+      <AdminCouponsContent />
+    </Suspense>
   );
 }

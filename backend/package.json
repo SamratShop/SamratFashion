@@ -83,6 +83,7 @@
   "dependencies": {
     "@getbrevo/brevo": "^6.0.3",
     "bcryptjs": "^3.0.3",
+    "bwip-js": "^4.11.4",
     "canvas": "^3.1.2",
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",

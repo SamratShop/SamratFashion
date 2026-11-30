@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { Suspense, useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { api } from "@/lib/api";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 const STATUS_OPTIONS = ["", "ACTIVE", "SUSPENDED", "DISABLED"];
@@ -84,8 +84,12 @@ function formatInitials(name?: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export default function AdminCustomersPage() {
+function AdminCustomersContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlSearch = searchParams.get("search") ?? "";
+  const prevUrlSearchRef = useRef(urlSearch);
+
   const [customers, setCustomers] = useState<CustomerItem[]>([]);
   const [summary, setSummary] = useState<CustomerSummary>({
     total: 0,
@@ -95,8 +99,8 @@ export default function AdminCustomersPage() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearch] = useState(urlSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -141,6 +145,15 @@ export default function AdminCustomersPage() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+      setDebouncedSearch(urlSearch);
+      setPage(1);
+    }
+  }, [urlSearch]);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -625,5 +638,13 @@ export default function AdminCustomersPage() {
 
       <div className="h-6" />
     </div>
+  );
+}
+
+export default function AdminCustomersPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-on-surface-variant">Loading customers...</div>}>
+      <AdminCustomersContent />
+    </Suspense>
   );
 }

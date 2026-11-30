@@ -81,8 +81,8 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
         <span className="font-mono text-xs text-on-surface-variant truncate font-bold uppercase">{getPageTitle()}</span>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-        <form onSubmit={handleQuickSearch} className="relative hidden md:block">
+      <div className="flex items-center gap-2 sm:gap-4 min-w-0 shrink-0">
+        <form onSubmit={handleQuickSearch} className="relative min-w-0">
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">
             search
           </span>
@@ -92,7 +92,7 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
             onChange={(e) => setQuickSearch(e.target.value)}
             placeholder={searchCtx.placeholder}
             aria-label={searchCtx.placeholder}
-            className="w-64 bg-surface-container-low border border-outline-variant text-on-surface rounded-full py-2 pl-10 pr-4 font-body-sm text-body-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all placeholder:text-on-surface-variant/70"
+            className="w-36 sm:w-52 md:w-64 bg-surface-container-low border border-outline-variant text-on-surface rounded-full py-2 pl-9 sm:pl-10 pr-3 sm:pr-4 font-body-sm text-body-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all placeholder:text-on-surface-variant/70"
           />
         </form>
 
