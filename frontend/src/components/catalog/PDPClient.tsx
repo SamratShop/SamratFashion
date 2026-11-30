@@ -1100,7 +1100,7 @@ export function PDPClient({
                     isSelected
                       ? "border-neutral-900 bg-neutral-900 text-white font-bold shadow-xs"
                       : !isAvailable
-                        ? "border-outline-variant/30 bg-surface-container text-neutral-400 line-through cursor-not-allowed opacity-50"
+                        ? "border-neutral-300 bg-neutral-100 text-neutral-600 line-through cursor-not-allowed"
                         : "border-outline-variant/60 hover:border-neutral-900 text-on-surface bg-surface-container-lowest"
                   } ${isSwitching ? "disabled:cursor-progress" : ""}`}
                 >
@@ -1112,6 +1112,11 @@ export function PDPClient({
           {selectedVariant && selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10 && (
             <p className="text-amber-700 font-mono text-xs font-semibold">
               ONLY {selectedVariant.stock} UNITS LEFT IN STOCK
+            </p>
+          )}
+          {selectedVariant && !isSelectedVariantAvailable && (
+            <p className="text-red-700 font-mono text-xs font-semibold">
+              CURRENTLY UNAVAILABLE FOR PURCHASE
             </p>
           )}
         </div>
@@ -1152,7 +1157,7 @@ export function PDPClient({
                 type="button"
                 onClick={handleAddToCart}
                 disabled={!selectedVariant || !isSelectedVariantAvailable || isCartLoading}
-                className="flex-1 h-12 font-mono uppercase tracking-wider font-bold text-xs rounded-lg active:scale-[0.98] transition-[background-color,opacity,transform] flex items-center justify-center gap-2 border-2 border-neutral-950 bg-white text-neutral-950 hover:bg-neutral-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 h-12 font-mono uppercase tracking-wider font-bold text-xs rounded-lg active:scale-[0.98] transition-[background-color,opacity,transform] flex items-center justify-center gap-2 border-2 border-neutral-950 bg-white text-neutral-950 hover:bg-neutral-100 disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-600 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isCartLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1160,7 +1165,7 @@ export function PDPClient({
                   <ShoppingBag className="w-4 h-4" />
                 )}
                 <span>
-                  {isCartLoading ? "ADDING..." : "ADD TO CART"}
+                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}
                 </span>
               </button>
             )}
@@ -1171,13 +1176,15 @@ export function PDPClient({
             type="button"
             onClick={handleBuyNow}
             disabled={!selectedVariant || !isSelectedVariantAvailable || isBuyNowLoading}
-            className="w-full h-12 bg-neutral-950 text-white font-mono uppercase tracking-wider font-bold text-xs rounded-lg hover:bg-neutral-800 active:scale-[0.98] transition-[background-color,transform,opacity] flex items-center justify-center gap-2 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full h-12 bg-neutral-950 text-white font-mono uppercase tracking-wider font-bold text-xs rounded-lg hover:bg-neutral-800 active:scale-[0.98] transition-[background-color,transform,opacity] flex items-center justify-center gap-2 shadow-sm disabled:bg-neutral-300 disabled:text-neutral-700 disabled:cursor-not-allowed cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             <span>
               {isBuyNowLoading
                 ? "PROCESSING..."
-                : "BUY NOW · EXPRESS CHECKOUT →"}
+                : !isSelectedVariantAvailable
+                  ? "CURRENTLY UNAVAILABLE"
+                  : "BUY NOW · EXPRESS CHECKOUT →"}
             </span>
           </button>
           <p className="text-center font-mono text-[11px] text-neutral-500 pt-2 leading-relaxed">
@@ -1487,10 +1494,10 @@ export function PDPClient({
               type="button"
               onClick={handleAddToCart}
               disabled={!selectedVariant || !isSelectedVariantAvailable || isCartLoading}
-              className="h-11 px-3 sm:px-4 bg-white border border-neutral-900 text-neutral-950 font-mono text-[11px] uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-100 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="h-11 px-3 sm:px-4 bg-white border border-neutral-900 text-neutral-950 font-mono text-[11px] uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-100 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-600 cursor-pointer"
             >
               {isCartLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShoppingBag className="w-3.5 h-3.5" />}
-              <span>ADD TO CART</span>
+              <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}</span>
             </button>
           )}
 
@@ -1498,10 +1505,10 @@ export function PDPClient({
             type="button"
             onClick={handleBuyNow}
             disabled={!selectedVariant || !isSelectedVariantAvailable || isBuyNowLoading}
-            className="h-11 px-4 sm:px-5 bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-neutral-800 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            className="h-11 px-4 sm:px-5 bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-neutral-800 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-neutral-300 disabled:text-neutral-700 cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            <span>BUY NOW</span>
+            <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "BUY NOW"}</span>
           </button>
         </div>
       </div>

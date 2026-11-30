@@ -2,6 +2,11 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
+import {
+  ADMIN_UNREAD_EVENT,
+  markAdminSectionSeen,
+  type AdminUnreadCounts,
+} from "@/lib/adminUnread";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 
@@ -16,6 +21,8 @@ interface OrderItem {
   lineTotal?: number;
   isCustomized?: boolean;
   approvalStatus?: string;
+  cancelledAt?: string;
+  cancellationSource?: string;
   productId?: {
     _id?: string;
     name?: string;
@@ -55,6 +62,8 @@ interface Order {
   paymentStatus: string;
   refundedAmount?: number;
   partiallyCancelled?: boolean;
+  cancelledAt?: string;
+  cancellationSource?: string;
   financialSummary?: FinancialSummary;
   cancellationOperations?: Array<{ refundAmount?: number }>;
   createdAt: string;
@@ -175,6 +184,56 @@ export function formatOrderPaymentBadge(order: {
   };
 }
 
+function isOrderRowUnread(
+  order: Order,
+  statusFilter: string,
+  ordersCutoff: string | null | undefined,
+  cancelCutoff: string | null | undefined
+): boolean {
+  if (statusFilter === "CANCELLED") {
+    if (cancelCutoff === undefined) return false;
+    const cancelTimestamps: number[] = [];
+    if (order.cancellationSource === "CUSTOMER" && order.cancelledAt) {
+      cancelTimestamps.push(new Date(order.cancelledAt).getTime());
+    }
+    if (Array.isArray(order.items)) {
+      for (const it of order.items) {
+        if (it.cancellationSource === "CUSTOMER" && it.cancelledAt) {
+          cancelTimestamps.push(new Date(it.cancelledAt).getTime());
+        }
+      }
+    }
+    const valid = cancelTimestamps.filter((t) => !Number.isNaN(t));
+    if (valid.length === 0) return false;
+    const latestCancelMs = Math.max(...valid);
+    const cutoffMs = cancelCutoff
+      ? new Date(cancelCutoff).getTime()
+      : Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return latestCancelMs > cutoffMs;
+  }
+
+  if (ordersCutoff === undefined) return false;
+  if (
+    order.status === "EXPIRED" ||
+    order.status === "CANCELLED" ||
+    order.paymentStatus === "FAILED"
+  ) {
+    return false;
+  }
+  const createdMs = new Date(order.createdAt).getTime();
+  if (Number.isNaN(createdMs)) return false;
+
+  if (ordersCutoff === null) {
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return (
+      createdMs >= sevenDaysAgo &&
+      ["PENDING", "CONFIRMED", "PROCESSING"].includes(order.status)
+    );
+  }
+
+  return createdMs > new Date(ordersCutoff).getTime();
+}
+
 export default function AdminOrdersList() {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -188,6 +247,15 @@ export default function AdminOrdersList() {
   const [statusFilter, setStatusFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [statusOpen, setStatusOpen] = useState(false);
+  const [urlSynced, setUrlSynced] = useState(false);
+  const [unreadOrdersTab, setUnreadOrdersTab] = useState(0);
+  const [unreadCancellationsTab, setUnreadCancellationsTab] = useState(0);
+  const [ordersUnreadCutoff, setOrdersUnreadCutoff] = useState<string | null | undefined>(undefined);
+  const [cancelUnreadCutoff, setCancelUnreadCutoff] = useState<string | null | undefined>(undefined);
+  const markedSectionsRef = useRef<{ orders: boolean; cancellations: boolean }>({
+    orders: false,
+    cancellations: false,
+  });
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -201,7 +269,45 @@ export default function AdminOrdersList() {
         setStatusFilter(sStatus.toUpperCase());
       }
     }
+    setUrlSynced(true);
   }, []);
+
+  useEffect(() => {
+    const handleUnreadUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<AdminUnreadCounts>).detail;
+      if (detail) {
+        setUnreadOrdersTab(detail.unreadOrders);
+        setUnreadCancellationsTab(detail.unreadCancellations);
+      }
+    };
+    window.addEventListener(ADMIN_UNREAD_EVENT, handleUnreadUpdate);
+    return () => window.removeEventListener(ADMIN_UNREAD_EVENT, handleUnreadUpdate);
+  }, []);
+
+  useEffect(() => {
+    if (!urlSynced) return;
+    if (statusFilter === "CANCELLED") {
+      if (!markedSectionsRef.current.cancellations) {
+        markedSectionsRef.current.cancellations = true;
+        markAdminSectionSeen("cancellations").then((res) => {
+          if (res) {
+            setCancelUnreadCutoff(res.previousSeenAt);
+            setUnreadOrdersTab(res.unread.unreadOrders);
+            setUnreadCancellationsTab(res.unread.unreadCancellations);
+          }
+        });
+      }
+    } else if (!markedSectionsRef.current.orders) {
+      markedSectionsRef.current.orders = true;
+      markAdminSectionSeen("orders").then((res) => {
+        if (res) {
+          setOrdersUnreadCutoff(res.previousSeenAt);
+          setUnreadOrdersTab(res.unread.unreadOrders);
+          setUnreadCancellationsTab(res.unread.unreadCancellations);
+        }
+      });
+    }
+  }, [urlSynced, statusFilter]);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportingRange, setExportingRange] = useState<string | null>(null);
@@ -299,8 +405,9 @@ export default function AdminOrdersList() {
   }, [page, debouncedSearch, statusFilter, paymentFilter]);
 
   useEffect(() => {
+    if (!urlSynced) return;
     fetchOrders();
-  }, [fetchOrders]);
+  }, [fetchOrders, urlSynced]);
 
   useEffect(() => {
     const handleFocus = () => fetchOrders();
@@ -679,17 +786,38 @@ export default function AdminOrdersList() {
       <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-outline-variant/20 scrollbar-none">
         {STATUS_TABS.map((tab) => {
           const isActive = statusFilter === tab.status;
+          const tabUnread =
+            tab.id === "ALL"
+              ? unreadOrdersTab
+              : tab.id === "CANCELLED"
+                ? unreadCancellationsTab
+                : 0;
           return (
             <button
               key={tab.id}
               onClick={() => { setStatusFilter(tab.status); setPage(1); }}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg whitespace-nowrap transition-all flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 text-xs font-bold rounded-lg whitespace-nowrap transition-colors active:scale-[0.97] flex items-center gap-1.5 cursor-pointer ${
                 isActive
                   ? "bg-neutral-900 text-white shadow-xs"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
               }`}
             >
               <span>{tab.label}</span>
+              {tabUnread > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                    tab.id === "CANCELLED"
+                      ? isActive
+                        ? "bg-rose-400 text-neutral-950"
+                        : "bg-rose-100 text-rose-800 border border-rose-300"
+                      : isActive
+                        ? "bg-emerald-400 text-neutral-950"
+                        : "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                  }`}
+                >
+                  {tabUnread}
+                </span>
+              )}
             </button>
           );
         })}
@@ -800,6 +928,12 @@ export default function AdminOrdersList() {
             orders.map((order) => {
               const firstItem = order.items?.[0];
               const hasCustomPrint = order.items?.some((i) => i.isCustomized);
+              const isUnreadRow = isOrderRowUnread(
+                order,
+                statusFilter,
+                ordersUnreadCutoff,
+                cancelUnreadCutoff
+              );
               return (
                 <div
                   key={order._id}
@@ -812,10 +946,29 @@ export default function AdminOrdersList() {
                       router.push(`/admin/orders/${order._id}`);
                     }
                   }}
-                  className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-2.5 shadow-2xs cursor-pointer hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
+                  className={`bg-surface border rounded-xl p-3.5 space-y-2.5 shadow-2xs cursor-pointer hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors ${
+                    isUnreadRow
+                      ? statusFilter === "CANCELLED"
+                        ? "border-rose-300 bg-rose-50/20"
+                        : "border-emerald-300 bg-emerald-50/20"
+                      : "border-outline-variant/30"
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-primary">#{order.orderNumber}</span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isUnreadRow && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide shrink-0 ${
+                            statusFilter === "CANCELLED"
+                              ? "bg-rose-600 text-white"
+                              : "bg-emerald-600 text-white"
+                          }`}
+                        >
+                          New
+                        </span>
+                      )}
+                      <span className="font-mono text-xs font-bold text-primary truncate">#{order.orderNumber}</span>
+                    </div>
                     <div className="flex items-center gap-1.5 flex-wrap justify-end">
                       {hasCustomPrint && (
                         <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200">
@@ -940,6 +1093,12 @@ export default function AdminOrdersList() {
                 orders.map((order) => {
                   const firstItem = order.items?.[0];
                   const hasCustomPrint = order.items?.some((i) => i.isCustomized);
+                  const isUnreadRow = isOrderRowUnread(
+                    order,
+                    statusFilter,
+                    ordersUnreadCutoff,
+                    cancelUnreadCutoff
+                  );
                   return (
                     <tr
                       key={order._id}
@@ -951,7 +1110,13 @@ export default function AdminOrdersList() {
                           router.push(`/admin/orders/${order._id}`);
                         }
                       }}
-                      className="hover:bg-surface-container-low transition-colors cursor-pointer group border-b border-outline-variant/10 focus:outline-none focus:bg-surface-container-low focus:ring-2 focus:ring-inset focus:ring-primary"
+                      className={`hover:bg-surface-container-low transition-colors cursor-pointer group border-b border-outline-variant/10 focus:outline-none focus:bg-surface-container-low focus:ring-2 focus:ring-inset focus:ring-primary ${
+                        isUnreadRow
+                          ? statusFilter === "CANCELLED"
+                            ? "bg-rose-50/25"
+                            : "bg-emerald-50/20"
+                          : ""
+                      }`}
                     >
                       <td
                         className="py-3 px-4"
@@ -968,8 +1133,21 @@ export default function AdminOrdersList() {
 
                       {/* Order Number & Placed Date */}
                       <td className="py-3 px-4">
-                        <div className="font-mono text-xs font-bold text-primary group-hover:underline">
-                          #{order.orderNumber}
+                        <div className="flex items-center gap-1.5">
+                          {isUnreadRow && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                statusFilter === "CANCELLED"
+                                  ? "bg-rose-600 text-white"
+                                  : "bg-emerald-600 text-white"
+                              }`}
+                            >
+                              New
+                            </span>
+                          )}
+                          <span className="font-mono text-xs font-bold text-primary group-hover:underline">
+                            #{order.orderNumber}
+                          </span>
                         </div>
                         <div className="text-[11px] text-outline font-mono mt-0.5">
                           {new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}

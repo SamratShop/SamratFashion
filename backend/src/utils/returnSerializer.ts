@@ -13,6 +13,10 @@ export interface CustomerSafeReturnItem {
   variantId: unknown;
   quantity: number;
   reason: string;
+  exchangeVariantId?: unknown;
+  exchangeSize?: string;
+  exchangeColor?: string;
+  exchangeSku?: string;
 }
 
 export interface CustomerSafePickupAddress {
@@ -30,6 +34,9 @@ export interface CustomerSafePickupAddress {
 export interface CustomerSafeReturn {
   _id: unknown;
   orderId: unknown;
+  requestType?: string;
+  exchangeOrderId?: unknown;
+  exchangeOrderNumber?: string;
   items: CustomerSafeReturnItem[];
   status: string;
   customerNote?: string;
@@ -75,20 +82,29 @@ export function serializeCustomerReturn(returnDoc: unknown): CustomerSafeReturn 
   const rawItems = Array.isArray(src.items) ? src.items : [];
   const items: CustomerSafeReturnItem[] = rawItems.map((rawItem: unknown) => {
     const item = rawItem && typeof rawItem === 'object' ? (rawItem as Record<string, unknown>) : {};
-    return {
+    const out: CustomerSafeReturnItem = {
       productId: item.productId,
       variantId: item.variantId,
       quantity: item.quantity as number,
       reason: item.reason as string,
     };
+    if (item.exchangeVariantId !== undefined) out.exchangeVariantId = item.exchangeVariantId;
+    if (typeof item.exchangeSize === 'string') out.exchangeSize = item.exchangeSize;
+    if (typeof item.exchangeColor === 'string') out.exchangeColor = item.exchangeColor;
+    if (typeof item.exchangeSku === 'string') out.exchangeSku = item.exchangeSku;
+    return out;
   });
 
   const result: CustomerSafeReturn = {
     _id: src._id,
     orderId: src.orderId,
+    requestType: typeof src.requestType === 'string' ? src.requestType : 'RETURN',
     items,
     status: src.status as string,
   };
+
+  if (src.exchangeOrderId !== undefined) result.exchangeOrderId = src.exchangeOrderId;
+  if (typeof src.exchangeOrderNumber === 'string') result.exchangeOrderNumber = src.exchangeOrderNumber;
 
   if (src.customerNote !== undefined) result.customerNote = src.customerNote as string;
   if (src.refundId !== undefined) result.refundId = src.refundId;

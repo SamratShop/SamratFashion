@@ -15,6 +15,7 @@ import {
   getPublicOrderTracking
 } from '../controllers/orderController';
 import {
+  getExchangeOptions,
   createReturn,
   getCustomerReturns,
   getOrderReturns,
@@ -54,7 +55,8 @@ router.get('/:id/invoice', getInvoiceByOrder);
 router.get('/:id/invoice/pdf', downloadInvoicePDF);
 router.get('/:id/credit-notes', getCreditNotesByOrder);
 
-// Order-specific returns
+// Order-specific returns & exchanges
+router.get('/:id/exchange-options', getExchangeOptions);
 router.post('/:id/returns', returnLimiter, createReturn);
 router.get('/:id/returns', getOrderReturns);
 router.get('/:id/returns/:returnId', getReturnById);

@@ -1,10 +1,21 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
+import { markAdminSectionSeen } from "@/lib/adminUnread";
 import { useRouter } from "next/navigation";
 
 const STATUS_OPTIONS = ["", "REQUESTED", "INSPECTING", "APPROVED", "RECEIVED", "ACCEPTED", "REJECTED", "COMPLETED"];
+
+function isReturnRowUnread(
+  ret: { status?: string; createdAt?: string; requestedAt?: string },
+  unreadCutoff: string | null | undefined
+): boolean {
+  if (unreadCutoff === undefined) return false;
+  if (unreadCutoff === null) return ret.status === "REQUESTED";
+  const retTime = new Date(ret.createdAt || ret.requestedAt || "").getTime();
+  return !Number.isNaN(retTime) && retTime > new Date(unreadCutoff).getTime();
+}
 
 export default function AdminReturnsPage() {
   const router = useRouter();
@@ -14,6 +25,17 @@ export default function AdminReturnsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [statusOpen, setStatusOpen] = useState(false);
+  const [unreadCutoff, setUnreadCutoff] = useState<string | null | undefined>(undefined);
+  const markedSeenRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rawStatus = new URLSearchParams(window.location.search).get("status");
+    const normalized = rawStatus ? rawStatus.trim().toUpperCase() : "";
+    if (normalized && STATUS_OPTIONS.includes(normalized)) {
+      setStatusFilter(normalized);
+    }
+  }, []);
 
   const fetchReturns = useCallback(async () => {
     setLoading(true);
@@ -30,6 +52,14 @@ export default function AdminReturnsPage() {
 
   useEffect(() => {
     fetchReturns();
+    if (!markedSeenRef.current) {
+      markedSeenRef.current = true;
+      markAdminSectionSeen("returns").then((res) => {
+        if (res) {
+          setUnreadCutoff(res.previousSeenAt);
+        }
+      });
+    }
   }, [fetchReturns]);
 
   const getStatusColor = (status: string) => {
@@ -203,14 +233,27 @@ export default function AdminReturnsPage() {
           ) : filteredReturns.length === 0 ? (
             <div className="py-12 text-center text-xs text-neutral-500 font-mono">No returns found</div>
           ) : (
-            filteredReturns.map((ret) => (
+            filteredReturns.map((ret) => {
+              const isUnreadRow = isReturnRowUnread(ret, unreadCutoff);
+              return (
               <div
                 key={ret._id}
                 onClick={() => router.push(`/admin/returns/${ret._id}`)}
-                className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-2.5 shadow-xs cursor-pointer hover:border-primary transition-colors"
+                className={`bg-surface border rounded-xl p-3.5 space-y-2.5 shadow-xs cursor-pointer hover:border-primary transition-colors ${
+                  isUnreadRow ? "border-amber-300 bg-amber-50/20" : "border-outline-variant/30"
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-primary">Return #{ret._id?.slice(-8).toUpperCase()}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {isUnreadRow && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500 text-neutral-950 text-[9px] font-bold uppercase tracking-wide shrink-0">
+                        New
+                      </span>
+                    )}
+                    <span className="font-mono text-xs font-bold text-primary truncate">
+                      {ret.requestType === "EXCHANGE" ? "Exchange" : "Return"} #{ret._id?.slice(-8).toUpperCase()}
+                    </span>
+                  </div>
                   <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase ${getStatusColor(ret.status)}`}>
                     <span className="material-symbols-outlined text-[13px]">{getStatusIcon(ret.status)}</span>
                     <span>{ret.status}</span>
@@ -243,7 +286,8 @@ export default function AdminReturnsPage() {
                   </span>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -311,14 +355,30 @@ export default function AdminReturnsPage() {
                   </td>
                 </tr>
               ) : (
-                filteredReturns.map((ret) => (
+                filteredReturns.map((ret) => {
+                  const isUnreadRow = isReturnRowUnread(ret, unreadCutoff);
+                  return (
                   <tr
                     key={ret._id}
-                    className="border-b border-outline-variant/10 hover:bg-surface-container-lowest/50 cursor-pointer group transition-colors"
+                    className={`border-b border-outline-variant/10 hover:bg-surface-container-lowest/50 cursor-pointer group transition-colors ${
+                      isUnreadRow ? "bg-amber-50/25" : ""
+                    }`}
                     onClick={() => router.push(`/admin/returns/${ret._id}`)}
                   >
                     <td className="py-3 px-4 font-label-caps text-[11px] text-on-surface-variant tracking-wider">
-                      {ret._id?.slice(-8).toUpperCase()}
+                      <div className="flex items-center gap-1.5">
+                        {isUnreadRow && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500 text-neutral-950 text-[9px] font-bold uppercase">
+                            New
+                          </span>
+                        )}
+                        <span>{ret._id?.slice(-8).toUpperCase()}</span>
+                        {ret.requestType === "EXCHANGE" && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-bold">
+                            EXCHANGE
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <button
@@ -361,7 +421,8 @@ export default function AdminReturnsPage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

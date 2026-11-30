@@ -10,7 +10,13 @@ import { CreditNote, ICreditNote } from "../models/CreditNote";
 import { Counter, incrementCounter } from "../models/Counter";
 import { AuditLog } from "../models/AuditLog";
 import { getOrCreateInvoiceForOrder, getInvoiceByOrder, downloadInvoicePDF } from "../controllers/invoiceController";
-import { generateInvoicePDFStream, getInvoiceAdjustments, formatCurrency } from "../utils/pdfInvoiceGenerator";
+import PDFDocument from "pdfkit";
+import {
+  generateInvoicePDFStream,
+  renderInvoiceDocument,
+  getInvoiceAdjustments,
+  formatCurrency,
+} from "../utils/pdfInvoiceGenerator";
 import { ensureInvoiceFonts } from "../utils/fontLoader";
 import { AppError } from "../utils/AppError";
 import { connectSafeTestDb } from "./testHelpers";
@@ -208,6 +214,80 @@ async function runRegressionTests() {
     check(pdfRawString.includes("/CIDFontType2"), "PDF-3 PDF embeds CIDFontType2 Unicode font");
     check(pdfRawString.includes("/ToUnicode"), "PDF-4 PDF embeds ToUnicode CMap for character mapping");
     check(pdfRawString.includes("/Identity-H"), "PDF-5 PDF uses Identity-H encoding supporting U+20B9 (₹)");
+
+    // ─── 4b. PDF LAYOUT & ANTI-OVERLAP REGRESSION CHECKS ─────────────
+    interface RenderedCall {
+      text: string;
+      x: number;
+      y: number;
+      width?: number;
+      height: number;
+      bottomY: number;
+    }
+    const renderedCalls: RenderedCall[] = [];
+    const layoutDoc = new PDFDocument({ margins: { top: 32, bottom: 25, left: 36, right: 36 }, size: "A4" });
+    const origText = layoutDoc.text.bind(layoutDoc);
+    layoutDoc.text = ((text: string, xOrOpts?: unknown, yOrOpts?: unknown, maybeOpts?: unknown) => {
+      if (typeof text === "string" && typeof xOrOpts === "number" && typeof yOrOpts === "number") {
+        const opts = (typeof maybeOpts === "object" && maybeOpts ? maybeOpts : {}) as Record<string, unknown>;
+        const width = typeof opts.width === "number" ? opts.width : undefined;
+        const height = layoutDoc.heightOfString(text, opts as any);
+        renderedCalls.push({ text, x: xOrOpts, y: yOrOpts, width, height, bottomY: yOrOpts + height });
+      }
+      return (origText as (...args: unknown[]) => unknown)(text, xOrOpts, yOrOpts, maybeOpts);
+    }) as typeof layoutDoc.text;
+
+    const worstCaseInvoice = {
+      ...(invoice1.toObject ? invoice1.toObject() : invoice1),
+      invoiceNumber: "SF-INV-2026-000053",
+      orderNumber: "SF-2026-786464",
+      customerSnapshot: {
+        name: "VU 15 Customer Very Long Full Name Wrapping Check",
+        email: "loadtest-vu15-1795669256963@samratfashion.test",
+        phone: "9876500015",
+      },
+      shippingAddressSnapshot: {
+        fullName: "VU 15 Customer Very Long Delivery Name Wrapping Check",
+        phone: "9876500015",
+        addressLine1: "115 Test Fashion Avenue, Opposite Heritage Textile Market",
+        addressLine2: "Floor 3, Wing B",
+        landmark: "Near Clock Tower",
+        city: "Surat",
+        state: "Gujarat",
+        postalCode: "395003",
+        country: "India",
+      },
+    } as any;
+
+    renderInvoiceDocument(layoutDoc, worstCaseInvoice);
+    layoutDoc.end();
+
+    const headerSupportCall = renderedCalls.find((c) => c.text.includes("Support: support@virasatclub.com"));
+    const metaInvoiceLabel = renderedCalls.find((c) => c.text === "Invoice No:");
+    const emailCall = renderedCalls.find((c) => c.text.startsWith("Email: loadtest-vu15-1795669256963@"));
+    const phoneCall = renderedCalls.find((c) => c.text.startsWith("Phone: 9876500015"));
+    const mobileCall = renderedCalls.find((c) => c.text.startsWith("Mobile: 9876500015"));
+    const shipAddressCall = renderedCalls.find((c) => c.text.includes("115 Test Fashion Avenue"));
+    const tableHeaderCall = renderedCalls.find((c) => c.text === "Item Description & Details");
+
+    check(
+      Boolean(headerSupportCall && metaInvoiceLabel && headerSupportCall.width !== undefined && headerSupportCall.x + headerSupportCall.width < metaInvoiceLabel.x),
+      "PDF-6 Header brand/support text width stays strictly clear of right metadata box"
+    );
+    check(
+      Boolean(emailCall && phoneCall && phoneCall.y >= emailCall.bottomY),
+      "PDF-7 Long wrapped email never overlaps Customer Phone row",
+      emailCall && phoneCall ? `emailBottom=${emailCall.bottomY.toFixed(1)}, phoneY=${phoneCall.y.toFixed(1)}` : "Missing calls"
+    );
+    check(
+      Boolean(shipAddressCall && mobileCall && mobileCall.y >= shipAddressCall.bottomY),
+      "PDF-8 Multi-line shipping address never overlaps Mobile row",
+      shipAddressCall && mobileCall ? `addrBottom=${shipAddressCall.bottomY.toFixed(1)}, mobileY=${mobileCall.y.toFixed(1)}` : "Missing calls"
+    );
+    check(
+      Boolean(tableHeaderCall && phoneCall && mobileCall && tableHeaderCall.y > phoneCall.bottomY && tableHeaderCall.y > mobileCall.bottomY),
+      "PDF-9 Product table header renders cleanly below tallest address card"
+    );
     // ─── 5. SECURITY & CONTROLLER AUTHORIZATION ───────────────────────
     console.log("\n[5. Controller Authentication, Ownership & Response Headers]");
 

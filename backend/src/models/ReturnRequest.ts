@@ -5,11 +5,18 @@ export interface IReturnItem {
   variantId: Types.ObjectId;
   quantity: number;
   reason: 'WRONG_SIZE' | 'WRONG_PRODUCT' | 'DAMAGED' | 'DEFECTIVE' | 'NOT_AS_DESCRIBED' | 'OTHER';
+  exchangeVariantId?: Types.ObjectId;
+  exchangeSize?: string;
+  exchangeColor?: string;
+  exchangeSku?: string;
 }
 
 export interface IReturnRequest extends Document {
   orderId: Types.ObjectId;
   userId: Types.ObjectId;
+  requestType: 'RETURN' | 'EXCHANGE';
+  exchangeOrderId?: Types.ObjectId;
+  exchangeOrderNumber?: string;
   items: IReturnItem[];
   status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'INSPECTING' | 'ACCEPTED' | 'REJECTED_AFTER_INSPECTION' | 'COMPLETED' | 'CANCELLED';
   customerNote?: string;
@@ -68,12 +75,19 @@ const returnItemSchema = new Schema<IReturnItem>({
     type: String, 
     enum: ['WRONG_SIZE', 'WRONG_PRODUCT', 'DAMAGED', 'DEFECTIVE', 'NOT_AS_DESCRIBED', 'OTHER'], 
     required: true 
-  }
+  },
+  exchangeVariantId: { type: Schema.Types.ObjectId },
+  exchangeSize: { type: String },
+  exchangeColor: { type: String },
+  exchangeSku: { type: String }
 }, { _id: false });
 
 const returnRequestSchema = new Schema<IReturnRequest>({
   orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true, index: true },
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  requestType: { type: String, enum: ['RETURN', 'EXCHANGE'], default: 'RETURN', required: true },
+  exchangeOrderId: { type: Schema.Types.ObjectId, ref: 'Order' },
+  exchangeOrderNumber: { type: String },
   items: { type: [returnItemSchema], required: true },
   status: {
     type: String,

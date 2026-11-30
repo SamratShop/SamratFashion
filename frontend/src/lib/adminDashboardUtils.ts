@@ -12,6 +12,8 @@ export interface ActionChipCounts {
   failedPayments: number;
   failedEmails: number | null;
   lowStockProducts: number;
+  pendingReturns?: number;
+  unreadCancellations?: number;
   reconciliationCheckFailed?: boolean;
   notificationsCheckFailed?: boolean;
 }
@@ -58,6 +60,30 @@ export function computeActionChips(counts: ActionChipCounts): ActionChipItem[] {
       href: "/admin/orders?paymentStatus=FAILED",
       severity: "red",
       icon: "credit_card_off",
+    });
+  }
+
+  // 2a. Unread customer order cancellations (Severity: RED)
+  if (typeof counts.unreadCancellations === "number" && counts.unreadCancellations > 0) {
+    chips.push({
+      id: "cancellations",
+      label: `${counts.unreadCancellations} new order cancellation${counts.unreadCancellations === 1 ? "" : "s"}`,
+      count: counts.unreadCancellations,
+      href: "/admin/orders?status=CANCELLED",
+      severity: "red",
+      icon: "cancel",
+    });
+  }
+
+  // 2b. Pending return / exchange requests awaiting review (Severity: AMBER)
+  if (typeof counts.pendingReturns === "number" && counts.pendingReturns > 0) {
+    chips.push({
+      id: "returns",
+      label: `${counts.pendingReturns} return request${counts.pendingReturns === 1 ? "" : "s"} awaiting review`,
+      count: counts.pendingReturns,
+      href: "/admin/returns?status=REQUESTED",
+      severity: "amber",
+      icon: "assignment_return",
     });
   }
 

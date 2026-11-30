@@ -390,6 +390,8 @@ function sanitizeCustomerOrder(orderDoc: any): Record<string, unknown> {
     refundStatus: raw.refundStatus,
     tracking: raw.tracking,
     notes: raw.notes,
+    exchangeForReturnId: raw.exchangeForReturnId,
+    exchangeSourceOrderNumber: raw.exchangeSourceOrderNumber,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };

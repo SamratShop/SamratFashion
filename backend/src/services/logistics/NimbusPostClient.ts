@@ -326,7 +326,8 @@ export class NimbusPostClient {
     }
 
     if (status === 403) {
-      return new AppError('NimbusPost permission denied. Admin role required.', 403, 'FORBIDDEN');
+      const detailSuffix = message && message !== 'Unknown NimbusPost error' ? `: ${message}` : '.';
+      return new AppError(`NimbusPost permission denied${detailSuffix}`, 403, code);
     }
 
     return new AppError(

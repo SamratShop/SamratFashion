@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
+import { getPaymentHealthWidgetState } from "@/lib/adminDashboardUtils";
 import { Activity, Database, CreditCard, Truck, Mail, RefreshCw, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 
 interface ServiceConfigStatus {
@@ -19,21 +21,64 @@ interface DiagnosticsData {
   requestId: string;
 }
 
+interface ServiceHealthStatus {
+  database: { connected: boolean };
+  razorpay: { configured: boolean; lastWebhookAt: string | null };
+  email: { configured: boolean; provider: string; lastEmailSentAt: string | null; recentFailures: boolean };
+  recoveryScheduler: { running: boolean; lastRunCompletedAt: string | null; status: string };
+}
+
+interface PaymentHealthCounts {
+  webhooks: { processed: number; failed: number; unresolved?: number };
+  attempts: { captured: number; pending: number; failed: number };
+}
+
 export default function AdminSystemHealthPage() {
   const [data, setData] = useState<DiagnosticsData | null>(null);
+  const [services, setServices] = useState<ServiceHealthStatus | null>(null);
+  const [paymentHealth, setPaymentHealth] = useState<PaymentHealthCounts | null>(null);
+  const [reconSummary, setReconSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState<string>("");
 
+  const formatServiceTime = (isoString?: string | null) => {
+    if (!isoString) return "never";
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return "never";
+    return d.toLocaleString("en-IN", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
   const fetchDiagnostics = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get("/admin/diagnostics");
-      if (res.data) {
-        setData(res.data);
+      const [diagRes, dashRes, reconRes] = await Promise.allSettled([
+        api.get("/admin/diagnostics"),
+        api.get("/admin/dashboard"),
+        api.get("/admin/payment-reconciliation", { params: { limit: 1 } }),
+      ]);
+
+      if (diagRes.status === "fulfilled" && diagRes.value.data) {
+        setData(diagRes.value.data);
         setLastChecked(new Date().toLocaleTimeString("en-IN"));
+        setError("");
+      } else {
+        setError("Failed to fetch system diagnostics. Check server connectivity.");
       }
-      setError("");
+
+      if (dashRes.status === "fulfilled" && dashRes.value.data?.data) {
+        setServices(dashRes.value.data.data.services || null);
+        setPaymentHealth(dashRes.value.data.data.paymentHealth || null);
+      }
+
+      if (reconRes.status === "fulfilled" && reconRes.value.data?.success) {
+        setReconSummary(reconRes.value.data.data?.summary || null);
+      }
     } catch {
       setError("Failed to fetch system diagnostics. Check server connectivity.");
     } finally {
@@ -218,6 +263,181 @@ export default function AdminSystemHealthPage() {
           );
         })()}
       </div>
+
+      {/* Relocated Operations & Health Bento: Payment Reconciliation Health & System Services */}
+      {(() => {
+        const unresolvedTotal = reconSummary?.unresolvedTotal ?? 0;
+        const paymentHealthState = getPaymentHealthWidgetState(unresolvedTotal);
+        const webhooksProcessed = reconSummary?.webhooks?.processed ?? paymentHealth?.webhooks?.processed ?? 0;
+        const webhooksFailed = reconSummary?.webhooks?.failed ?? reconSummary?.failedRazorpayWebhooks ?? paymentHealth?.webhooks?.failed ?? 0;
+        const attemptsCaptured = reconSummary?.attempts?.captured ?? paymentHealth?.attempts?.captured ?? 0;
+        const attemptsPending = reconSummary?.attempts?.pending ?? paymentHealth?.attempts?.pending ?? 0;
+        const attemptsFailed = reconSummary?.attempts?.failed ?? paymentHealth?.attempts?.failed ?? 0;
+
+        return (
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+            {/* Payment Reconciliation Health */}
+            <div className={`bg-surface border rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 ${
+              unresolvedTotal > 0 ? "border-amber-300/80 shadow-xs" : "border-outline-variant"
+            }`}>
+              <div className="flex justify-between items-start gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-primary text-[20px]">account_balance</span>
+                    <h2 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">
+                      Payment Reconciliation Health
+                    </h2>
+                  </div>
+                  <p className="font-body-sm text-xs text-on-surface-variant mt-1">
+                    Gateway webhook delivery and payment attempt states
+                  </p>
+                </div>
+                {paymentHealthState.isHealthy ? (
+                  <span className="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1 shrink-0">
+                    <span className="material-symbols-outlined text-[14px] text-emerald-700">check</span> {paymentHealthState.statusText}
+                  </span>
+                ) : (
+                  <span className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase ${paymentHealthState.badgeClass} shrink-0`}>
+                    {paymentHealthState.statusText}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
+                <div className="bg-surface-container-low p-3 rounded-lg border border-outline-variant/50 flex flex-col">
+                  <span className="font-label-caps text-neutral-600 text-[10px] uppercase font-bold">Webhooks</span>
+                  <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                    <span className="text-emerald-700 font-mono font-bold text-base">{webhooksProcessed}</span>
+                    <span className="text-[10px] text-neutral-500 font-medium">proc</span>
+                    <span className="text-neutral-400">/</span>
+                    <span className={`font-mono font-bold text-base ${webhooksFailed > 0 ? "text-red-600" : "text-neutral-700"}`}>
+                      {webhooksFailed}
+                    </span>
+                    <span className="text-[10px] text-neutral-500 font-medium">fail</span>
+                  </div>
+                </div>
+
+                <div className="bg-surface-container-low p-3 rounded-lg border border-outline-variant/50 flex flex-col">
+                  <span className="font-label-caps text-neutral-600 text-[10px] uppercase font-bold">Attempts: Captured</span>
+                  <span className="mt-1 text-emerald-700 font-mono font-bold text-base tabular-nums">{attemptsCaptured}</span>
+                </div>
+
+                <div className="bg-surface-container-low p-3 rounded-lg border border-outline-variant/50 flex flex-col col-span-2 sm:col-span-1">
+                  <span className="font-label-caps text-neutral-600 text-[10px] uppercase font-bold">Attempts: Pend / Fail</span>
+                  <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                    <span className="text-amber-700 font-mono font-bold text-base">{attemptsPending}</span>
+                    <span className="text-[10px] text-neutral-500 font-medium">pend</span>
+                    <span className="text-neutral-400">/</span>
+                    <span className={`font-mono font-bold text-base ${attemptsFailed > 0 ? "text-red-600" : "text-neutral-700"}`}>
+                      {attemptsFailed}
+                    </span>
+                    <span className="text-[10px] text-neutral-500 font-medium">fail</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-outline-variant/30 flex justify-between items-center">
+                <span className="text-xs font-mono text-on-surface-variant">
+                  {unresolvedTotal > 0 ? "Manual action needed on pending events" : "No lingering payment incidents"}
+                </span>
+                <Link
+                  href="/admin/payment-reconciliation"
+                  className="min-h-[44px] px-3 py-2 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1"
+                >
+                  Open reconciliation →
+                </Link>
+              </div>
+            </div>
+
+            {/* System Services (Live Status) */}
+            <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+              <div className="flex justify-between items-start gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-primary text-[20px]">dns</span>
+                    <h2 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">
+                      System Services (Live Status)
+                    </h2>
+                  </div>
+                  <p className="font-body-sm text-xs text-on-surface-variant mt-1">
+                    Real operational state, delivery history &amp; scheduler
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
+                  <div className="flex justify-between items-center">
+                    <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">DATABASE</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      services?.database?.connected
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-red-50 text-red-700 border border-red-200"
+                    }`}>
+                      {services?.database?.connected ? "CONNECTED" : "DISCONNECTED"}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-on-surface-variant truncate">MongoDB core replica</span>
+                </div>
+
+                <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
+                  <div className="flex justify-between items-center">
+                    <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">RAZORPAY GATEWAY</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      services?.razorpay?.configured
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-amber-50 text-amber-700 border border-amber-200"
+                    }`}>
+                      {services?.razorpay?.configured ? "CONFIGURED" : "MISSING KEY"}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-on-surface-variant truncate">
+                    Last webhook: {formatServiceTime(services?.razorpay?.lastWebhookAt)}
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
+                  <div className="flex justify-between items-center">
+                    <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">
+                      EMAIL ({services?.email?.provider || "BREVO"})
+                    </span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      services?.email?.recentFailures
+                        ? "bg-red-50 text-red-700 border border-red-200"
+                        : services?.email?.configured
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                    }`}>
+                      {services?.email?.recentFailures
+                        ? "SENDS FAILING"
+                        : services?.email?.configured ? "ACTIVE" : "UNCONFIGURED"}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-on-surface-variant truncate">
+                    Last sent: {formatServiceTime(services?.email?.lastEmailSentAt)}
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
+                  <div className="flex justify-between items-center">
+                    <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">RECOVERY SCHEDULER</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      services?.recoveryScheduler?.running
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-neutral-100 text-neutral-600 border border-neutral-300"
+                    }`}>
+                      {services?.recoveryScheduler?.running ? "RUNNING" : "NOT RUNNING"}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-on-surface-variant truncate">
+                    Last run: {formatServiceTime(services?.recoveryScheduler?.lastRunCompletedAt)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Non-intrusive notice */}
       <div className="p-3.5 bg-surface-container-low rounded-xl border border-outline-variant/30 font-mono text-[11px] text-neutral-500 leading-relaxed">

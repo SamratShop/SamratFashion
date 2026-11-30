@@ -6,18 +6,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   computeActionChips,
-  getPaymentHealthWidgetState,
   limitLowStockItems,
 } from "@/lib/adminDashboardUtils";
 import { fetchAdminPermissions, getFirstAllowedRoute } from "@/lib/adminPermissions";
 import {
+  ADMIN_UNREAD_EVENT,
+  markAdminSectionSeen,
+  type AdminUnreadCounts,
+} from "@/lib/adminUnread";
+import {
   CheckCircle2,
-  CreditCard,
   ShoppingCart,
   Truck,
   AlertTriangle,
   Boxes,
-  TrendingUp,
   Clock,
   CheckCheck,
   Check,
@@ -25,6 +27,9 @@ import {
   VolumeX,
   X,
   Package,
+  Users,
+  RotateCcw,
+  Ban,
 } from "lucide-react";
 
 interface LowStockItem {
@@ -72,9 +77,40 @@ interface PaymentHealthCounts {
   };
 }
 
+interface PeriodMetric {
+  orders: number;
+  revenue: number;
+}
+
+interface DashboardPeriods {
+  today: PeriodMetric;
+  yesterday: PeriodMetric;
+  dayBefore: PeriodMetric;
+  last7Days: PeriodMetric;
+  last30Days: PeriodMetric;
+  last365Days: PeriodMetric;
+}
+
+interface DashboardReturnItem {
+  _id: string;
+  orderId: string | null;
+  orderNumber: string | null;
+  customerName: string;
+  customerEmail?: string;
+  requestType: "RETURN" | "EXCHANGE";
+  status: string;
+  reason: string | null;
+  exchangeSummary: string | null;
+  itemCount: number;
+  requestedAt: string;
+}
+
 interface DashboardMetrics {
   todayOrders?: number;
   todayRevenue?: number;
+  periods?: DashboardPeriods;
+  totalProducts?: number;
+  totalCustomers?: number;
   totalOrders: number;
   pendingOrders: number;
   confirmedOrders: number;
@@ -87,6 +123,16 @@ interface DashboardMetrics {
   revenue: number;
   lowStockProducts: number;
   lowStockList?: LowStockItem[];
+  pendingReturns?: number;
+  inProgressReturns?: number;
+  activeReturns?: number;
+  pendingExchanges?: number;
+  activeExchanges?: number;
+  totalReturns?: number;
+  pendingReturnsList?: DashboardReturnItem[];
+  unreadOrders?: number;
+  unreadReturns?: number;
+  unreadCancellations?: number;
   isTestData?: boolean;
   services?: ServiceHealthStatus;
   paymentHealth?: PaymentHealthCounts;
@@ -102,6 +148,34 @@ interface RecentOrder {
   createdAt: string;
 }
 
+type SalesPreset =
+  | "today"
+  | "yesterday"
+  | "day_before"
+  | "last_7_days"
+  | "last_30_days"
+  | "last_365_days"
+  | "custom";
+
+interface SalesRangeResult {
+  preset: string;
+  granularity?: "hourly" | "daily" | "monthly";
+  startDate: string;
+  endDate: string;
+  paidRevenue: number;
+  paidOrders: number;
+  totalOrders: number;
+  pendingOrders: number;
+  confirmedOrders: number;
+  processingOrders: number;
+  shippedOrders: number;
+  deliveredOrders: number;
+  cancelledOrders: number;
+  failedPayments: number;
+  averageOrderValue: number;
+  trend?: TrendDayItem[];
+}
+
 interface TrendDayItem {
   date: string;
   label: string;
@@ -114,6 +188,7 @@ export default function AdminDashboard() {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const router = useRouter();
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
+  const [todayOrdersList, setTodayOrdersList] = useState<RecentOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [greeting, setGreeting] = useState("Good morning");
@@ -123,18 +198,43 @@ export default function AdminDashboard() {
   const [failedEmailsCount, setFailedEmailsCount] = useState<number | null>(null);
   const [reconciliationCheckFailed, setReconciliationCheckFailed] = useState(false);
   const [notificationsCheckFailed, setNotificationsCheckFailed] = useState(false);
-  const [reconSummary, setReconSummary] = useState<any>(null);
 
-  // Revenue trend chart state
-  const [trendDays, setTrendDays] = useState<7 | 30>(7);
-  const [trendData, setTrendData] = useState<TrendDayItem[]>([]);
-  const [trendLoading, setTrendLoading] = useState(false);
+  // Sales filter state (Today / Yesterday / Last Week / Last Month / Last Year / Custom)
+  const [salesPreset, setSalesPreset] = useState<SalesPreset>("last_30_days");
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    return new Date(istNow.getTime() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => {
+    const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    return istNow.toISOString().slice(0, 10);
+  });
+  const [salesRangeData, setSalesRangeData] = useState<SalesRangeResult | null>(null);
+  const [salesRangeLoading, setSalesRangeLoading] = useState(false);
+  const [salesRangeError, setSalesRangeError] = useState("");
 
-  // Live new order alerts
+  // Live new order, return & cancellation alerts
   const [refreshKey, setRefreshKey] = useState(0);
+  const [canViewOrders, setCanViewOrders] = useState(true);
+  const [canViewReturns, setCanViewReturns] = useState(true);
+  const [unreadCounts, setUnreadCounts] = useState<AdminUnreadCounts | null>(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [liveOrderToast, setLiveOrderToast] = useState<{ orderNumber: string; total: number } | null>(null);
+  const [liveReturnToast, setLiveReturnToast] = useState<{
+    id: string;
+    requestType: "RETURN" | "EXCHANGE";
+    orderNumber: string | null;
+    customerName: string | null;
+  } | null>(null);
+  const [liveCancelToast, setLiveCancelToast] = useState<{
+    id: string;
+    orderNumber: string | null;
+    customerName: string | null;
+  } | null>(null);
   const [isSoundMuted, setIsSoundMuted] = useState(false);
   const lastSeenOrderIdRef = useRef<string | null>(null);
+  const lastSeenReturnIdRef = useRef<string | null>(null);
+  const lastSeenCancelKeyRef = useRef<string | null>(null);
 
   const playOrderChime = useCallback(() => {
     try {
@@ -199,7 +299,40 @@ export default function AdminDashboard() {
       try {
         const res = await api.get("/admin/orders/poll");
         if (res.data?.success && res.data.data) {
-          const { latestOrderId, latestOrderNumber, latestOrderTotal } = res.data.data;
+          const {
+            latestOrderId,
+            latestOrderNumber,
+            latestOrderTotal,
+            latestReturnId,
+            latestReturnType,
+            latestReturnOrderNumber,
+            latestReturnCustomerName,
+            latestCancelledOrderId,
+            latestCancelledOrderNumber,
+            latestCancelledCustomerName,
+            latestCancelledAt,
+            unreadOrders,
+            unreadReturns,
+            unreadCancellations,
+          } = res.data.data;
+
+          if (
+            typeof unreadOrders === "number" ||
+            typeof unreadReturns === "number" ||
+            typeof unreadCancellations === "number"
+          ) {
+            setUnreadCounts((prev) => ({
+              unreadOrders: typeof unreadOrders === "number" ? unreadOrders : (prev?.unreadOrders ?? 0),
+              unreadReturns: typeof unreadReturns === "number" ? unreadReturns : (prev?.unreadReturns ?? 0),
+              unreadCancellations:
+                typeof unreadCancellations === "number"
+                  ? unreadCancellations
+                  : (prev?.unreadCancellations ?? 0),
+            }));
+          }
+
+          let hasUpdate = false;
+
           if (latestOrderId) {
             if (lastSeenOrderIdRef.current === null) {
               lastSeenOrderIdRef.current = latestOrderId;
@@ -209,11 +342,45 @@ export default function AdminDashboard() {
                 orderNumber: latestOrderNumber || "New Order",
                 total: latestOrderTotal || 0,
               });
-              if (!isSoundMuted) {
-                playOrderChime();
-              }
-              setRefreshKey((k) => k + 1);
+              hasUpdate = true;
             }
+          }
+
+          if (latestReturnId) {
+            if (lastSeenReturnIdRef.current === null) {
+              lastSeenReturnIdRef.current = latestReturnId;
+            } else if (lastSeenReturnIdRef.current !== latestReturnId) {
+              lastSeenReturnIdRef.current = latestReturnId;
+              setLiveReturnToast({
+                id: latestReturnId,
+                requestType: latestReturnType === "EXCHANGE" ? "EXCHANGE" : "RETURN",
+                orderNumber: latestReturnOrderNumber || null,
+                customerName: latestReturnCustomerName || null,
+              });
+              hasUpdate = true;
+            }
+          }
+
+          if (latestCancelledOrderId && latestCancelledAt) {
+            const cancelKey = `${latestCancelledOrderId}:${latestCancelledAt}`;
+            if (lastSeenCancelKeyRef.current === null) {
+              lastSeenCancelKeyRef.current = cancelKey;
+            } else if (lastSeenCancelKeyRef.current !== cancelKey) {
+              lastSeenCancelKeyRef.current = cancelKey;
+              setLiveCancelToast({
+                id: latestCancelledOrderId,
+                orderNumber: latestCancelledOrderNumber || null,
+                customerName: latestCancelledCustomerName || null,
+              });
+              hasUpdate = true;
+            }
+          }
+
+          if (hasUpdate) {
+            if (!isSoundMuted) {
+              playOrderChime();
+            }
+            setRefreshKey((k) => k + 1);
           }
         }
       } catch {
@@ -230,11 +397,20 @@ export default function AdminDashboard() {
       }
     };
 
+    const handleUnreadEvent = (event: Event) => {
+      const detail = (event as CustomEvent<AdminUnreadCounts>).detail;
+      if (detail) {
+        setUnreadCounts(detail);
+      }
+    };
+
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener(ADMIN_UNREAD_EVENT, handleUnreadEvent);
 
     return () => {
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(ADMIN_UNREAD_EVENT, handleUnreadEvent);
     };
   }, [isSoundMuted, playOrderChime]);
 
@@ -252,6 +428,19 @@ export default function AdminDashboard() {
       try {
         const perms = await fetchAdminPermissions().catch(() => null);
         if (!active) return;
+        const returnsAllowed =
+          !perms ||
+          perms.isSuperAdmin ||
+          perms.permissions?.returns === "view" ||
+          perms.permissions?.returns === "manage";
+        const ordersAllowed =
+          !perms ||
+          perms.isSuperAdmin ||
+          perms.permissions?.orders === "view" ||
+          perms.permissions?.orders === "manage";
+        setCanViewOrders(ordersAllowed);
+        setCanViewReturns(returnsAllowed);
+
         if (perms && !perms.isSuperAdmin && perms.permissions?.dashboard === "none") {
           const firstRoute = getFirstAllowedRoute(perms);
           if (firstRoute && firstRoute !== "/admin") {
@@ -264,11 +453,31 @@ export default function AdminDashboard() {
 
         const [metricsRes, ordersRes] = await Promise.all([
           api.get("/admin/dashboard"),
-          api.get("/admin/orders?page=1&limit=5"),
+          api.get("/admin/orders?page=1&limit=20"),
         ]);
         if (!active) return;
-        setMetrics(metricsRes.data.data);
-        setRecentOrders(ordersRes.data.data.items || []);
+        const dashData = metricsRes.data.data;
+        setMetrics(dashData);
+        setUnreadCounts({
+          unreadOrders: typeof dashData?.unreadOrders === "number" ? dashData.unreadOrders : 0,
+          unreadReturns: typeof dashData?.unreadReturns === "number" ? dashData.unreadReturns : 0,
+          unreadCancellations:
+            typeof dashData?.unreadCancellations === "number" ? dashData.unreadCancellations : 0,
+        });
+        const allFetchedOrders: RecentOrder[] = ordersRes.data.data.items || [];
+        setRecentOrders(allFetchedOrders.slice(0, 5));
+
+        // Filter orders created today (Asia/Kolkata IST)
+        const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+        const istNow = new Date(Date.now() + IST_OFFSET_MS);
+        const istMidnightUtcMs =
+          Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS;
+        setTodayOrdersList(
+          allFetchedOrders.filter((o) => {
+            const createdMs = new Date(o.createdAt).getTime();
+            return !Number.isNaN(createdMs) && createdMs >= istMidnightUtcMs;
+          })
+        );
       } catch (err: any) {
         if (active) {
           setError(err.response?.data?.message || "Failed to load dashboard");
@@ -293,7 +502,6 @@ export default function AdminDashboard() {
         const reconRes = await api.get("/admin/payment-reconciliation", { params: { limit: 1 } });
         if (reconRes.data?.success) {
           const summary = reconRes.data.data?.summary;
-          setReconSummary(summary);
           const failed = summary?.failedRazorpayWebhooks ?? summary?.unresolvedTotal ?? 0;
           setFailedWebhooksCount(typeof failed === "number" ? failed : 0);
           setReconciliationCheckFailed(false);
@@ -326,24 +534,45 @@ export default function AdminDashboard() {
     fetchActionStripData();
   }, []);
 
-  // Revenue trend data fetch
-  const fetchTrend = useCallback(async (days: 7 | 30) => {
-    setTrendLoading(true);
-    try {
-      const res = await api.get("/admin/dashboard/trend", { params: { days } });
-      if (res.data?.success && Array.isArray(res.data.data?.items)) {
-        setTrendData(res.data.data.items);
+  // Sales filter data fetch
+  const fetchSalesRange = useCallback(
+    async (preset: SalesPreset, startDate?: string, endDate?: string) => {
+      if (preset === "custom") {
+        if (!startDate || !endDate) {
+          setSalesRangeError("Please select both start and end dates.");
+          return;
+        }
+        if (startDate > endDate) {
+          setSalesRangeError("Start date cannot be after end date.");
+          return;
+        }
       }
-    } catch {
-      // Keep empty or existing trend on error
-    } finally {
-      setTrendLoading(false);
-    }
-  }, []);
+      setSalesRangeError("");
+      setSalesRangeLoading(true);
+      try {
+        const params: Record<string, string> = { preset };
+        if (preset === "custom" && startDate && endDate) {
+          params.startDate = startDate;
+          params.endDate = endDate;
+        }
+        const res = await api.get("/admin/dashboard/sales", { params });
+        if (res.data?.success && res.data.data) {
+          setSalesRangeData(res.data.data);
+        }
+      } catch (err: any) {
+        setSalesRangeError(err.response?.data?.message || "Could not load sales for selected dates.");
+      } finally {
+        setSalesRangeLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    fetchTrend(trendDays);
-  }, [trendDays, fetchTrend]);
+    if (salesPreset !== "custom") {
+      fetchSalesRange(salesPreset);
+    }
+  }, [salesPreset, fetchSalesRange, refreshKey]);
 
   const getPaymentBadge = (status: string) => {
     switch (status) {
@@ -371,16 +600,102 @@ export default function AdminDashboard() {
     }
   };
 
-  const formatServiceTime = (isoString?: string | null) => {
-    if (!isoString) return "never";
-    const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return "never";
-    return d.toLocaleString("en-IN", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  const getPlainOrderStatus = (status: string, paymentStatus?: string) => {
+    if (paymentStatus?.toUpperCase() === "FAILED") return "Payment Failed";
+    switch (status?.toUpperCase()) {
+      case "PENDING":
+        return "Waiting";
+      case "CONFIRMED":
+        return "Confirmed";
+      case "PROCESSING":
+        return "Packing";
+      case "SHIPPED":
+        return "Shipped";
+      case "DELIVERED":
+        return "Delivered";
+      case "CANCELLED":
+        return "Cancelled";
+      case "EXPIRED":
+        return "Expired";
+      default:
+        return status || "Unknown";
+    }
+  };
+
+  const getPlainPaymentStatus = (status: string) => {
+    switch (status?.toUpperCase()) {
+      case "PAID":
+        return "Paid";
+      case "FAILED":
+        return "Payment Failed";
+      case "REFUNDED":
+        return "Refunded";
+      default:
+        return "Unpaid";
+    }
+  };
+
+  const getPlainActionChipLabel = (chip: { id: string; count: number; label: string }) => {
+    switch (chip.id) {
+      case "cancellations":
+        return `${chip.count} new order cancellation${chip.count === 1 ? "" : "s"} by customer`;
+      case "returns":
+        return `${chip.count} return / exchange request${chip.count === 1 ? "" : "s"} awaiting review`;
+      case "payments":
+        return `${chip.count} payment${chip.count === 1 ? "" : "s"} failed — customer${chip.count === 1 ? "" : "s"} did not pay`;
+      case "lowStock":
+        return `${chip.count} product${chip.count === 1 ? "" : "s"} running low on stock`;
+      case "webhooks":
+        return `${chip.count} payment update${chip.count === 1 ? "" : "s"} need a check`;
+      case "emails":
+        return `${chip.count} order email${chip.count === 1 ? "" : "s"} failed to send`;
+      case "healthChecksUnavailable":
+        return "Some system checks could not load";
+      default:
+        return chip.label;
+    }
+  };
+
+  const getPlainReturnReason = (reason: string | null) => {
+    const map: Record<string, string> = {
+      WRONG_SIZE: "Wrong size / fit",
+      WRONG_PRODUCT: "Wrong item received",
+      DAMAGED: "Item arrived damaged",
+      DEFECTIVE: "Defective product",
+      NOT_AS_DESCRIBED: "Different from listing",
+      OTHER: "Customer note",
+    };
+    return (reason && map[reason]) || "Return request";
+  };
+
+  const getReturnStatusUi = (status: string) => {
+    switch (status) {
+      case "REQUESTED":
+        return {
+          label: "New Request",
+          cls: "bg-amber-50 text-amber-900 border border-amber-300 font-bold",
+        };
+      case "APPROVED":
+        return {
+          label: "Approved · Pickup",
+          cls: "bg-blue-50 text-blue-800 border border-blue-300 font-semibold",
+        };
+      case "RECEIVED":
+        return {
+          label: "Received",
+          cls: "bg-indigo-50 text-indigo-800 border border-indigo-300 font-semibold",
+        };
+      case "INSPECTING":
+        return {
+          label: "Inspecting",
+          cls: "bg-violet-50 text-violet-800 border border-violet-300 font-semibold",
+        };
+      default:
+        return {
+          label: status,
+          cls: "bg-neutral-100 text-neutral-800 border border-neutral-300 font-medium",
+        };
+    }
   };
 
   if (loading) {
@@ -429,59 +744,143 @@ export default function AdminDashboard() {
     );
   }
 
-  const orderTotal = metrics.totalOrders || 1;
-  const completedPct = Math.round((metrics.deliveredOrders / orderTotal) * 100);
-  const pendingPct = Math.round((metrics.pendingOrders / orderTotal) * 100);
-  const cancelledPct = Math.round((metrics.cancelledOrders / orderTotal) * 100);
+  const chartSource = salesRangeData ?? metrics;
 
-  // Exact Donut Chart metrics (P0-1)
-  const totalOrders = metrics.totalOrders || 0;
-  const deliveredCount = metrics.deliveredOrders || 0;
+  // Exact Donut Chart metrics (including Failed Payments, synced to active filter)
+  const totalOrders = chartSource.totalOrders || 0;
+  const deliveredCount = chartSource.deliveredOrders || 0;
   const inProgressCount =
-    (metrics.confirmedOrders || 0) +
-    (metrics.processingOrders || 0) +
-    (metrics.shippedOrders || 0);
-  const pendingCount = metrics.pendingOrders || 0;
-  const cancelledCount = metrics.cancelledOrders || 0;
+    (chartSource.confirmedOrders || 0) +
+    (chartSource.processingOrders || 0) +
+    (chartSource.shippedOrders || 0);
+  const pendingCount = chartSource.pendingOrders || 0;
+  const cancelledCount = chartSource.cancelledOrders || 0;
+  const failedCount = chartSource.failedPayments || 0;
 
-  const donutDeliveredPct = totalOrders > 0 ? Math.round((deliveredCount / totalOrders) * 100) : 0;
-  const donutInProgressPct = totalOrders > 0 ? Math.round((inProgressCount / totalOrders) * 100) : 0;
-  const donutPendingPct = totalOrders > 0 ? Math.round((pendingCount / totalOrders) * 100) : 0;
-  const donutCancelledPct = totalOrders > 0 ? Math.round((cancelledCount / totalOrders) * 100) : 0;
+  const donutTotal = Math.max(
+    totalOrders,
+    deliveredCount + inProgressCount + pendingCount + cancelledCount + failedCount
+  );
+
+  const donutDeliveredPct = donutTotal > 0 ? Math.round((deliveredCount / donutTotal) * 100) : 0;
+  const donutInProgressPct = donutTotal > 0 ? Math.round((inProgressCount / donutTotal) * 100) : 0;
+  const donutPendingPct = donutTotal > 0 ? Math.round((pendingCount / donutTotal) * 100) : 0;
+  const donutCancelledPct = donutTotal > 0 ? Math.round((cancelledCount / donutTotal) * 100) : 0;
+  const donutFailedPct = donutTotal > 0 ? Math.round((failedCount / donutTotal) * 100) : 0;
 
   // Cumulative percentage stops for exact conic-gradient
-  const stopDelivered = totalOrders > 0 ? (deliveredCount / totalOrders) * 100 : 0;
-  const stopInProgress = stopDelivered + (totalOrders > 0 ? (inProgressCount / totalOrders) * 100 : 0);
-  const stopPending = stopInProgress + (totalOrders > 0 ? (pendingCount / totalOrders) * 100 : 0);
-  const stopCancelled = stopPending + (totalOrders > 0 ? (cancelledCount / totalOrders) * 100 : 0);
+  const stopDelivered = donutTotal > 0 ? (deliveredCount / donutTotal) * 100 : 0;
+  const stopInProgress = stopDelivered + (donutTotal > 0 ? (inProgressCount / donutTotal) * 100 : 0);
+  const stopPending = stopInProgress + (donutTotal > 0 ? (pendingCount / donutTotal) * 100 : 0);
+  const stopCancelled = stopPending + (donutTotal > 0 ? (cancelledCount / donutTotal) * 100 : 0);
+  const stopFailed = stopCancelled + (donutTotal > 0 ? (failedCount / donutTotal) * 100 : 0);
 
-  const donutBackground = totalOrders === 0
+  const donutBackground = donutTotal === 0
     ? "conic-gradient(var(--color-outline-variant, #e4e4e7) 0% 100%)"
-    : `conic-gradient(var(--color-emerald-600, #059669) 0% ${stopDelivered}%, var(--color-blue-600, #2563eb) ${stopDelivered}% ${stopInProgress}%, var(--color-amber-500, #f59e0b) ${stopInProgress}% ${stopPending}%, var(--color-error, #dc2626) ${stopPending}% ${stopCancelled}%, var(--color-outline-variant, #e4e4e7) ${stopCancelled}% 100%)`;
+    : `conic-gradient(#059669 0% ${stopDelivered}%, #2563eb ${stopDelivered}% ${stopInProgress}%, #f59e0b ${stopInProgress}% ${stopPending}%, #64748b ${stopPending}% ${stopCancelled}%, #dc2626 ${stopCancelled}% ${stopFailed}%, var(--color-outline-variant, #e4e4e7) ${stopFailed}% 100%)`;
 
-  // Compute Action Strip chips using authoritative helper
+  // Compute Action Strip chips & live unread counters
+  const pendingReturnsCount = canViewReturns ? (metrics.pendingReturns ?? 0) : 0;
+  const inProgressReturnsCount = canViewReturns ? (metrics.inProgressReturns ?? 0) : 0;
+  const activeReturnsCount = canViewReturns ? (metrics.activeReturns ?? 0) : 0;
+  const pendingReturnsList = canViewReturns ? (metrics.pendingReturnsList ?? []) : [];
+  const effectiveUnreadOrders = canViewOrders
+    ? (unreadCounts?.unreadOrders ?? metrics.unreadOrders ?? 0)
+    : 0;
+  const effectiveUnreadReturns = canViewReturns
+    ? (unreadCounts?.unreadReturns ?? metrics.unreadReturns ?? 0)
+    : 0;
+  const effectiveUnreadCancellations = canViewOrders
+    ? (unreadCounts?.unreadCancellations ?? metrics.unreadCancellations ?? 0)
+    : 0;
+  const totalUnreadCount =
+    effectiveUnreadOrders + effectiveUnreadReturns + effectiveUnreadCancellations;
+
+  const handleMarkAllRead = async () => {
+    setMarkingAllRead(true);
+    try {
+      await markAdminSectionSeen("all");
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
+
   const chips = computeActionChips({
     failedWebhooks: failedWebhooksCount,
     failedPayments: metrics.failedPayments,
     failedEmails: failedEmailsCount,
     lowStockProducts: metrics.lowStockProducts,
+    pendingReturns: pendingReturnsCount,
+    unreadCancellations: effectiveUnreadCancellations,
     reconciliationCheckFailed,
     notificationsCheckFailed,
   });
 
-  // Payment health counts derived from reconciliation summary or dashboard metrics
-  const unresolvedTotal = reconSummary?.unresolvedTotal ?? 0;
-  const paymentHealthState = getPaymentHealthWidgetState(unresolvedTotal);
-  const webhooksProcessed = reconSummary?.webhooks?.processed ?? metrics.paymentHealth?.webhooks?.processed ?? 0;
-  const webhooksFailed = reconSummary?.webhooks?.failed ?? reconSummary?.failedRazorpayWebhooks ?? metrics.paymentHealth?.webhooks?.failed ?? 0;
-  const attemptsCaptured = reconSummary?.attempts?.captured ?? metrics.paymentHealth?.attempts?.captured ?? 0;
-  const attemptsPending = reconSummary?.attempts?.pending ?? metrics.paymentHealth?.attempts?.pending ?? 0;
-  const attemptsFailed = reconSummary?.attempts?.failed ?? metrics.paymentHealth?.attempts?.failed ?? 0;
+  // Today vs Yesterday comparison (paid revenue)
+  const todayPaidRev = metrics.periods?.today?.revenue ?? metrics.todayRevenue ?? 0;
+  const yesterdayPaidRev = metrics.periods?.yesterday?.revenue ?? 0;
+  const revDiff = todayPaidRev - yesterdayPaidRev;
+  const todayVsYesterdayText =
+    revDiff > 0
+      ? `₹${revDiff.toLocaleString("en-IN")} more than yesterday`
+      : revDiff < 0
+        ? `₹${Math.abs(revDiff).toLocaleString("en-IN")} less than yesterday`
+        : "Same as yesterday";
 
-  // Trend chart metrics
-  const maxTrendRevenue = Math.max(1, ...trendData.map(t => t.revenue));
-  const periodTotalRevenue = trendData.reduce((acc, t) => acc + t.revenue, 0);
-  const periodTotalOrders = trendData.reduce((acc, t) => acc + t.orders, 0);
+  const periodColumns = [
+    {
+      key: "today",
+      label: "Today",
+      orders: metrics.periods?.today?.orders ?? 0,
+      revenue: metrics.periods?.today?.revenue ?? metrics.todayRevenue ?? 0,
+    },
+    {
+      key: "yesterday",
+      label: "Yesterday",
+      orders: metrics.periods?.yesterday?.orders ?? 0,
+      revenue: metrics.periods?.yesterday?.revenue ?? 0,
+    },
+    {
+      key: "dayBefore",
+      label: "Day Before",
+      orders: metrics.periods?.dayBefore?.orders ?? 0,
+      revenue: metrics.periods?.dayBefore?.revenue ?? 0,
+    },
+    {
+      key: "last7Days",
+      label: "Last 7 Days",
+      orders: metrics.periods?.last7Days?.orders ?? 0,
+      revenue: metrics.periods?.last7Days?.revenue ?? 0,
+    },
+    {
+      key: "last30Days",
+      label: "Last 30 Days",
+      orders: metrics.periods?.last30Days?.orders ?? 0,
+      revenue: metrics.periods?.last30Days?.revenue ?? 0,
+    },
+    {
+      key: "last365Days",
+      label: "Last 365 Days",
+      orders: metrics.periods?.last365Days?.orders ?? 0,
+      revenue: metrics.periods?.last365Days?.revenue ?? 0,
+    },
+  ];
+
+  // Trend chart metrics (synced to active filter)
+  const activeTrendData = salesRangeData?.trend ?? [];
+  const activeTrendGranularity = salesRangeData?.granularity ?? "daily";
+  const maxTrendRevenue = Math.max(1, ...activeTrendData.map(t => t.revenue));
+
+  const presetLabelMap: Record<SalesPreset, string> = {
+    today: "Today",
+    yesterday: "Yesterday",
+    day_before: "Day Before",
+    last_7_days: "Last 7 Days",
+    last_30_days: "Last 30 Days",
+    last_365_days: "Last Year",
+    custom: "Custom Range",
+  };
+  const activeFilterLabel = presetLabelMap[salesPreset] || "Selected Period";
 
   return (
     <div className="flex flex-col gap-6 sm:gap-8 lg:gap-10">
@@ -496,86 +895,189 @@ export default function AdminDashboard() {
       )}
 
       {/* Header & Quick Actions Row */}
-      <section className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 sm:gap-6 border-b border-outline-variant/20 pb-5">
-        <div className="flex flex-col gap-1 sm:gap-2">
-          <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
-            {greeting}
-          </h1>
-          <p className="font-body-sm text-xs sm:text-sm text-on-surface-variant flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-[15px]">calendar_today</span>
-            {new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
-          </p>
+      <section className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-outline-variant/20 pb-5">
+        <div className="flex items-start justify-between w-full lg:w-auto gap-3">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-xl sm:text-2xl font-bold text-on-surface tracking-[-0.02em]">
+              {greeting}
+            </h1>
+            <p className="font-body-sm text-xs sm:text-sm text-on-surface-variant flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[15px]">calendar_today</span>
+              {new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={toggleSoundMute}
+            title={isSoundMuted ? "Order alert sound is off (click to turn on)" : "Order alert sound is on (click to mute)"}
+            aria-label={isSoundMuted ? "Unmute new order alert sound" : "Mute new order alert sound"}
+            className={`min-h-[40px] min-w-[40px] p-2 rounded-lg border border-outline-variant/60 transition-colors active:scale-[0.97] flex items-center justify-center cursor-pointer shrink-0 ${
+              isSoundMuted
+                ? "bg-surface text-neutral-400 hover:text-on-surface"
+                : "bg-surface-container-low text-primary hover:border-primary"
+            }`}
+          >
+            {isSoundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
         </div>
+
         {/* Quick Actions (min 44px tap targets on touch) */}
         <div className="flex flex-wrap gap-2 w-full lg:w-auto">
-          <Link
-            href="/admin/products/new"
-            className="min-h-[44px] px-3.5 py-2 bg-neutral-900 text-white font-mono text-xs uppercase font-bold tracking-wider rounded-lg hover:bg-neutral-800 transition-all flex items-center gap-1.5 shadow-xs"
-          >
-            <span className="material-symbols-outlined text-[16px]">add_box</span> Add Product
-          </Link>
-          <Link
-            href="/admin/bulk-orders"
-            className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-all flex items-center gap-1.5"
-          >
-            <span className="material-symbols-outlined text-[16px]">view_in_ar</span> B2B Quotes
-          </Link>
+          {canViewOrders && (
+            <Link
+              href="/admin/orders"
+              className={`min-h-[44px] px-3.5 py-2 border text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 ${
+                effectiveUnreadOrders > 0
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-950 hover:bg-emerald-100/80"
+                  : "bg-surface border-outline-variant hover:border-primary text-on-surface"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">shopping_bag</span>
+              <span>Orders</span>
+              {effectiveUnreadOrders > 0 && (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white tabular-nums"
+                  title={`${effectiveUnreadOrders} unread order(s)`}
+                >
+                  {effectiveUnreadOrders}
+                </span>
+              )}
+            </Link>
+          )}
+          {canViewOrders && (
+            <Link
+              href="/admin/orders?status=CANCELLED"
+              className={`min-h-[44px] px-3.5 py-2 border text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 ${
+                effectiveUnreadCancellations > 0
+                  ? "bg-rose-50 border-rose-300 text-rose-900 hover:bg-rose-100/80"
+                  : "bg-surface border-outline-variant hover:border-primary text-on-surface"
+              }`}
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0" />
+              <span>Cancellations</span>
+              {effectiveUnreadCancellations > 0 && (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white tabular-nums"
+                  title={`${effectiveUnreadCancellations} unread cancellation(s)`}
+                >
+                  {effectiveUnreadCancellations}
+                </span>
+              )}
+            </Link>
+          )}
+          {canViewReturns && (
+            <Link
+              href={pendingReturnsCount > 0 ? "/admin/returns?status=REQUESTED" : "/admin/returns"}
+              className={`min-h-[44px] px-3.5 py-2 border text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 ${
+                effectiveUnreadReturns > 0 || pendingReturnsCount > 0
+                  ? "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100/80"
+                  : "bg-surface border-outline-variant hover:border-primary text-on-surface"
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>Returns</span>
+              {effectiveUnreadReturns > 0 ? (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white tabular-nums"
+                  title={`${effectiveUnreadReturns} unread return / exchange request(s)`}
+                >
+                  {effectiveUnreadReturns}
+                </span>
+              ) : activeReturnsCount > 0 ? (
+                <span
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-950 tabular-nums"
+                  title={`${activeReturnsCount} active return(s)`}
+                >
+                  {activeReturnsCount}
+                </span>
+              ) : null}
+            </Link>
+          )}
           <Link
             href="/admin/invoices"
-            className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-all flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5"
           >
             <span className="material-symbols-outlined text-[16px]">receipt_long</span> Invoices
           </Link>
           <Link
             href="/admin/system-health"
-            className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-all flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5"
           >
-            <span className="material-symbols-outlined text-[16px]">monitor_heart</span> Health
+            <span className="material-symbols-outlined text-[16px]">monitor_heart</span> System Health
           </Link>
-          <button
-            type="button"
-            onClick={toggleSoundMute}
-            title={isSoundMuted ? "Order Alert Sound: Muted (Click to Unmute)" : "Order Alert Sound: Active (Click to Mute)"}
-            className={`min-h-[44px] px-3.5 py-2 border rounded-lg font-mono text-xs uppercase font-bold tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${
-              isSoundMuted
-                ? "bg-surface border-outline-variant text-neutral-400 hover:text-on-surface"
-                : "bg-surface border-outline-variant hover:border-primary text-primary"
-            }`}
-          >
-            {isSoundMuted ? <VolumeX className="w-4 h-4 text-neutral-400" /> : <Volume2 className="w-4 h-4 text-primary" />}
-            <span>{isSoundMuted ? "Sound: Off" : "Sound: On"}</span>
-          </button>
+          {totalUnreadCount > 0 && (
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              disabled={markingAllRead}
+              className="min-h-[44px] px-3 py-2 bg-surface border border-outline-variant hover:border-primary text-on-surface-variant hover:text-on-surface text-xs font-semibold rounded-lg transition-colors active:scale-[0.97] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>{markingAllRead ? "Marking..." : "Mark all read"}</span>
+            </button>
+          )}
         </div>
       </section>
 
-      {/* P1-3: Today Strip (orders + revenue today, IST) */}
-      <section aria-label="Today summary strip" className="flex items-center justify-between px-4 py-2.5 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs sm:text-sm">
-        <Link
-          href="/admin/orders"
-          className="group inline-flex items-center gap-2 text-on-surface hover:text-primary transition-colors font-medium"
-        >
-          <span className="material-symbols-outlined text-[18px] text-primary">today</span>
-          <span>
-            Today: <strong className="font-bold text-on-surface">{(metrics.todayOrders ?? 0).toLocaleString()} orders</strong> · <strong className="font-bold text-on-surface">₹{(metrics.todayRevenue ?? 0).toLocaleString("en-IN")} revenue</strong>
-          </span>
-          <span className="material-symbols-outlined text-[14px] text-on-surface-variant group-hover:translate-x-0.5 transition-transform">
-            arrow_forward
-          </span>
-        </Link>
-        <span className="text-[11px] font-mono text-on-surface-variant hidden sm:inline">
-          Asia/Kolkata (IST)
-        </span>
+      {/* Today Hero */}
+      <section aria-label="Today summary" className="bg-surface border border-outline-variant rounded-2xl p-5 sm:p-7 flex flex-col gap-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-neutral-900 text-white shrink-0">
+              <span className="material-symbols-outlined text-[18px]">today</span>
+            </span>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-on-surface tracking-[-0.02em]">
+                Today in your shop
+              </h2>
+              <p className="text-xs text-on-surface-variant">
+                {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · India Time
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/admin/orders"
+            className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+          >
+            <span>See all orders</span>
+            <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-8 pt-1">
+          <div className="flex flex-col gap-1 p-4 rounded-xl bg-surface-container-low border border-outline-variant/40">
+            <span className="text-xs font-medium text-on-surface-variant">Today&apos;s Revenue (Paid)</span>
+            <div className="text-3xl sm:text-4xl font-black text-on-surface tracking-[-0.02em] tabular-nums">
+              ₹{(metrics.todayRevenue ?? 0).toLocaleString("en-IN")}
+            </div>
+            <p className={`text-xs sm:text-sm font-medium mt-1 tabular-nums ${
+              revDiff > 0 ? "text-emerald-700" : revDiff < 0 ? "text-amber-700" : "text-on-surface-variant"
+            }`}>
+              {todayVsYesterdayText}
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1 p-4 rounded-xl bg-surface-container-low border border-outline-variant/40">
+            <span className="text-xs font-medium text-on-surface-variant">Today&apos;s Orders</span>
+            <div className="text-3xl sm:text-4xl font-black text-on-surface tracking-[-0.02em] tabular-nums">
+              {(metrics.todayOrders ?? 0).toLocaleString()}
+            </div>
+            <p className="text-xs sm:text-sm text-on-surface-variant mt-1 tabular-nums">
+              {(metrics.periods?.today?.orders ?? 0)} paid order{(metrics.periods?.today?.orders ?? 0) === 1 ? "" : "s"} today
+            </p>
+          </div>
+        </div>
       </section>
 
-      {/* 1. "Action Needed" Strip — Top of Dashboard, Above KPI Cards */}
+      {/* "Action Needed" Strip — Plain Language */}
       <section aria-label="Action items strip" className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <span className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider font-bold text-[11px]">
+          <span className="text-xs font-semibold text-on-surface-variant">
             Action Needed
           </span>
           {chips.length > 0 && (
-            <span className="text-[11px] font-mono font-medium text-on-surface-variant">
-              {chips.length} item{chips.length === 1 ? "" : "s"} require attention
+            <span className="text-xs font-medium text-on-surface-variant tabular-nums">
+              {chips.length} item{chips.length === 1 ? "" : "s"} {chips.length === 1 ? "requires" : "require"} attention
             </span>
           )}
         </div>
@@ -583,9 +1085,9 @@ export default function AdminDashboard() {
         {/* Horizontal scrollable row on mobile (<640px), wrapping on desktop */}
         <div className="flex items-center gap-2.5 overflow-x-auto pb-1.5 pt-0.5 scrollbar-none sm:flex-wrap sm:overflow-visible">
           {chips.length === 0 ? (
-            <div className="min-h-[44px] px-4 py-2.5 bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-xl inline-flex items-center gap-2 text-xs font-mono font-bold uppercase shrink-0 shadow-2xs">
+            <div className="min-h-[44px] px-4 py-2.5 bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-xl inline-flex items-center gap-2 text-xs font-semibold shrink-0 shadow-2xs">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>All caught up — no urgent actions needed</span>
+              <span>All caught up — nothing urgent right now</span>
             </div>
           ) : (
             chips.map((chip) => {
@@ -594,21 +1096,21 @@ export default function AdminDashboard() {
                 <Link
                   key={chip.id}
                   href={chip.href}
-                  className={`min-h-[44px] px-3.5 py-2 rounded-xl inline-flex items-center gap-2 text-xs font-mono font-bold uppercase transition-all shadow-2xs shrink-0 border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl inline-flex items-center gap-2 text-xs font-semibold transition-colors active:scale-[0.97] shadow-2xs shrink-0 border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
                     isRed
                       ? "bg-red-50 hover:bg-red-100/90 text-red-800 border-red-300"
                       : "bg-amber-50 hover:bg-amber-100/90 text-amber-900 border-amber-300"
                   }`}
                 >
                   <span
-                    className={`material-symbols-outlined text-[18px] ${
+                    className={`material-symbols-outlined text-[18px] shrink-0 ${
                       isRed ? "text-red-600" : "text-amber-600"
                     }`}
                   >
                     {chip.icon}
                   </span>
-                  <span>{chip.label}</span>
-                  <span className="material-symbols-outlined text-[14px] opacity-70">arrow_forward</span>
+                  <span>{getPlainActionChipLabel(chip)}</span>
+                  <span className="material-symbols-outlined text-[14px] opacity-70 shrink-0">arrow_forward</span>
                 </Link>
               );
             })
@@ -616,224 +1118,51 @@ export default function AdminDashboard() {
         </div>
       </section>
 
-      {/* 2 & 5. Operations & Health Bento: Payment Health Widget & Real System Services */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        {/* 2. Payment Health Widget */}
-        <div className={`bg-surface border rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all ${
-          unresolvedTotal > 0
-            ? "border-amber-300/80 shadow-xs"
-            : "border-outline-variant"
-        }`}>
-          <div className="flex justify-between items-start gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[20px]">account_balance</span>
-                <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">Payment Reconciliation Health</h3>
-              </div>
-              <p className="font-body-sm text-xs text-on-surface-variant mt-1">
-                Gateway webhook delivery and payment attempt states
-              </p>
-            </div>
-            {paymentHealthState.isHealthy ? (
-              <span className="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1 shrink-0">
-                <span className="material-symbols-outlined text-[14px] text-emerald-700">check</span> {paymentHealthState.statusText}
-              </span>
-            ) : (
-              <span className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase ${paymentHealthState.badgeClass} shrink-0`}>
-                {paymentHealthState.statusText}
-              </span>
-            )}
-          </div>
-
-          {/* Counts Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
-            <div className="bg-surface-container-low p-3 rounded-lg border border-outline-variant/50 flex flex-col">
-              <span className="font-label-caps text-neutral-600 text-[10px] uppercase font-bold">Webhooks</span>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-emerald-700 font-mono font-bold text-base">{webhooksProcessed}</span>
-                <span className="text-[10px] text-neutral-500 font-medium">proc</span>
-                <span className="text-neutral-400">/</span>
-                <span className={`font-mono font-bold text-base ${webhooksFailed > 0 ? "text-red-600" : "text-neutral-700"}`}>
-                  {webhooksFailed}
+      {/* Primary KPI Row: headline cards (Store overview) */}
+      <section className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${canViewReturns ? "xl:grid-cols-6" : "xl:grid-cols-5"} gap-3 sm:gap-4`}>
+        {/* KPI Card 1: Total Orders */}
+        <Link
+          href="/admin/orders"
+          className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+        >
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-semibold text-on-surface-variant">Total Orders</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {effectiveUnreadOrders > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white tabular-nums">
+                  {effectiveUnreadOrders} new
                 </span>
-                <span className="text-[10px] text-neutral-500 font-medium">fail</span>
+              )}
+              <div className="p-1.5 rounded-md bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center shrink-0">
+                <ShoppingCart className="w-4 h-4" />
               </div>
-            </div>
-
-            <div className="bg-surface-container-low p-3 rounded-lg border border-outline-variant/50 flex flex-col">
-              <span className="font-label-caps text-neutral-600 text-[10px] uppercase font-bold">Attempts: Captured</span>
-              <span className="mt-1 text-emerald-700 font-mono font-bold text-base">{attemptsCaptured}</span>
-            </div>
-
-            <div className="bg-surface-container-low p-3 rounded-lg border border-outline-variant/50 flex flex-col col-span-2 sm:col-span-1">
-              <span className="font-label-caps text-neutral-600 text-[10px] uppercase font-bold">Attempts: Pend / Fail</span>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-amber-700 font-mono font-bold text-base">{attemptsPending}</span>
-                <span className="text-[10px] text-neutral-500 font-medium">pend</span>
-                <span className="text-neutral-400">/</span>
-                <span className={`font-mono font-bold text-base ${attemptsFailed > 0 ? "text-red-600" : "text-neutral-700"}`}>
-                  {attemptsFailed}
-                </span>
-                <span className="text-[10px] text-neutral-500 font-medium">fail</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-outline-variant/30 flex justify-between items-center">
-            <span className="text-xs font-mono text-on-surface-variant">
-              {unresolvedTotal > 0 ? "Manual action needed on pending events" : "No lingering payment incidents"}
-            </span>
-            <Link
-              href="/admin/payment-reconciliation"
-              className="min-h-[44px] px-3 py-2 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1"
-            >
-              Open reconciliation →
-            </Link>
-          </div>
-        </div>
-
-        {/* 5. Real System Health ("Services" Card) */}
-        <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <div className="flex justify-between items-start gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[20px]">dns</span>
-                <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">System Services (Live Status)</h3>
-              </div>
-              <p className="font-body-sm text-xs text-on-surface-variant mt-1">
-                Real operational state, delivery history &amp; scheduler
-              </p>
-            </div>
-            <Link
-              href="/admin/system-health"
-              className="min-h-[44px] px-2 py-2 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1 shrink-0"
-            >
-              Open System Health →
-            </Link>
-          </div>
-
-          {/* Compact Services List */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {/* Database */}
-            <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
-              <div className="flex justify-between items-center">
-                <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">DATABASE</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                  metrics.services?.database?.connected
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-red-50 text-red-700 border border-red-200"
-                }`}>
-                  {metrics.services?.database?.connected ? "CONNECTED" : "DISCONNECTED"}
-                </span>
-              </div>
-              <span className="text-[11px] text-on-surface-variant truncate">MongoDB core replica</span>
-            </div>
-
-            {/* Razorpay */}
-            <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
-              <div className="flex justify-between items-center">
-                <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">RAZORPAY GATEWAY</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                  metrics.services?.razorpay?.configured
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-amber-50 text-amber-700 border border-amber-200"
-                }`}>
-                  {metrics.services?.razorpay?.configured ? "CONFIGURED" : "MISSING KEY"}
-                </span>
-              </div>
-              <span className="text-[11px] text-on-surface-variant truncate">
-                Last webhook: {formatServiceTime(metrics.services?.razorpay?.lastWebhookAt)}
-              </span>
-            </div>
-
-            {/* Email (Brevo) */}
-            <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
-              <div className="flex justify-between items-center">
-                <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">
-                  EMAIL ({metrics.services?.email?.provider || "BREVO"})
-                </span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                  metrics.services?.email?.recentFailures
-                    ? "bg-red-50 text-red-700 border border-red-200"
-                    : metrics.services?.email?.configured
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-amber-50 text-amber-700 border border-amber-200"
-                }`}>
-                  {metrics.services?.email?.recentFailures
-                    ? "SENDS FAILING"
-                    : metrics.services?.email?.configured ? "ACTIVE" : "UNCONFIGURED"}
-                </span>
-              </div>
-              <span className="text-[11px] text-on-surface-variant truncate">
-                Last sent: {formatServiceTime(metrics.services?.email?.lastEmailSentAt)}
-              </span>
-            </div>
-
-            {/* Recovery Scheduler */}
-            <div className="p-3 rounded-lg bg-surface-container-low border border-outline-variant/30 flex flex-col gap-1">
-              <div className="flex justify-between items-center">
-                <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">RECOVERY SCHEDULER</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                  metrics.services?.recoveryScheduler?.running
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-neutral-100 text-neutral-600 border border-neutral-300"
-                }`}>
-                  {metrics.services?.recoveryScheduler?.running ? "RUNNING" : "NOT RUNNING"}
-                </span>
-              </div>
-              <span className="text-[11px] text-on-surface-variant truncate">
-                Last run: {formatServiceTime(metrics.services?.recoveryScheduler?.lastRunCompletedAt)}
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Primary KPI Row: 1 col on mobile (<640px), 2 cols on tablet (640-1023px), 4 cols on desktop (>=1024px) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-        {/* KPI Card 1: Revenue */}
-        <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4 relative overflow-hidden group hover:scale-[1.01] transition-transform duration-300">
-          <div className="flex justify-between items-start">
-            <span className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider font-semibold">Total Revenue</span>
-            <div className="p-1.5 rounded-md bg-emerald-100 border border-emerald-200 text-emerald-800 flex items-center justify-center">
-              <CreditCard className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="font-price-lg text-[22px] sm:text-price-lg text-on-surface tracking-tight truncate">
-              ₹{metrics.revenue.toLocaleString("en-IN")}
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 text-emerald-800 font-body-sm text-body-sm font-medium">
-              <TrendingUp className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>All time · From paid orders</span>
-            </div>
-          </div>
-        </div>
-
-        {/* KPI Card 2: Total Orders */}
-        <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4 relative overflow-hidden group hover:scale-[1.01] transition-transform duration-300">
-          <div className="flex justify-between items-start">
-            <span className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider font-semibold">Total Orders</span>
-            <div className="p-1.5 rounded-md bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center">
-              <ShoppingCart className="w-4 h-4" />
-            </div>
-          </div>
-          <div>
-            <div className="font-price-lg text-[22px] sm:text-price-lg text-on-surface tracking-tight truncate">
+            <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
               {metrics.totalOrders.toLocaleString()}
             </div>
-            <div className="flex items-center gap-1.5 mt-2 text-on-surface-variant font-body-sm text-body-sm">
-              <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
-              <span>All time</span>
+            <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+              <span className="truncate">
+                {effectiveUnreadCancellations > 0
+                  ? `${effectiveUnreadCancellations} cancelled unread`
+                  : effectiveUnreadOrders > 0
+                    ? `${effectiveUnreadOrders} unread`
+                    : "All time"}
+              </span>
             </div>
           </div>
-        </div>
+        </Link>
 
-        {/* KPI Card 3: Pending Orders (Pending Orders 0 renders 'All caught up' with green check) */}
-        <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4 relative overflow-hidden group hover:scale-[1.01] transition-transform duration-300">
-          <div className="flex justify-between items-start">
-            <span className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider font-semibold">Pending Orders</span>
-            <div className={`p-1.5 rounded-md flex items-center justify-center ${
+        {/* KPI Card 3: Pending Orders */}
+        <Link
+          href="/admin/orders?status=PENDING"
+          className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+        >
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-semibold text-on-surface-variant">Pending Orders</span>
+            <div className={`p-1.5 rounded-md flex items-center justify-center shrink-0 ${
               metrics.pendingOrders === 0
                 ? "text-emerald-800 bg-emerald-100 border border-emerald-200"
                 : "text-amber-800 bg-amber-100 border border-amber-200"
@@ -847,35 +1176,104 @@ export default function AdminDashboard() {
           </div>
           <div>
             {metrics.pendingOrders === 0 ? (
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0" />
-                <span className="font-headline-sm text-lg sm:text-xl font-bold text-emerald-800">
-                  All caught up
-                </span>
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="text-base font-bold text-emerald-800 whitespace-nowrap">All caught up</span>
               </div>
             ) : (
-              <div className="font-price-lg text-[22px] sm:text-price-lg text-on-surface tracking-tight truncate">
+              <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
                 {metrics.pendingOrders}
               </div>
             )}
-            <div className={`flex items-center gap-1.5 mt-2 font-body-sm text-body-sm ${
+            <div className={`flex items-center gap-1.5 mt-1.5 text-xs ${
               metrics.pendingOrders === 0 ? "text-emerald-800 font-medium" : "text-amber-800 font-medium"
             }`}>
               {metrics.pendingOrders === 0 ? (
-                <CheckCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                <CheckCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               ) : (
-                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
               )}
-              <span>{metrics.pendingOrders === 0 ? "No pending orders" : "Needs attention"}</span>
+              <span>{metrics.pendingOrders === 0 ? "No pending orders" : "Needs packing"}</span>
             </div>
           </div>
-        </div>
+        </Link>
 
-        {/* KPI Card 4: Low Stock */}
-        <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4 relative overflow-hidden group hover:scale-[1.01] transition-transform duration-300">
-          <div className="flex justify-between items-start">
-            <span className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider font-semibold">Low Stock Alerts</span>
-            <div className={`p-1.5 rounded-md flex items-center justify-center ${
+        {/* KPI Card: Returns & Exchanges */}
+        {canViewReturns && (
+          <Link
+            href={pendingReturnsCount > 0 ? "/admin/returns?status=REQUESTED" : "/admin/returns"}
+            className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+          >
+            <div className="flex justify-between items-start gap-2">
+              <span className="text-xs font-semibold text-on-surface-variant">Returns &amp; Exchanges</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {effectiveUnreadReturns > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white tabular-nums">
+                    {effectiveUnreadReturns} new
+                  </span>
+                )}
+                <div
+                  className={`p-1.5 rounded-md flex items-center justify-center shrink-0 ${
+                    pendingReturnsCount > 0
+                      ? "text-amber-800 bg-amber-100 border border-amber-200"
+                      : inProgressReturnsCount > 0
+                        ? "text-blue-800 bg-blue-100 border border-blue-200"
+                        : "text-emerald-800 bg-emerald-100 border border-emerald-200"
+                  }`}
+                >
+                  {activeReturnsCount === 0 ? (
+                    <CheckCircle2 className="w-4 h-4" />
+                  ) : (
+                    <RotateCcw className="w-4 h-4" />
+                  )}
+                </div>
+              </div>
+            </div>
+            <div>
+              {activeReturnsCount === 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span className="text-base font-bold text-emerald-800 whitespace-nowrap">All caught up</span>
+                </div>
+              ) : (
+                <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
+                  {pendingReturnsCount > 0 ? pendingReturnsCount : inProgressReturnsCount}
+                </div>
+              )}
+              <div
+                className={`flex items-center gap-1.5 mt-1.5 text-xs ${
+                  pendingReturnsCount > 0
+                    ? "text-amber-800 font-medium"
+                    : inProgressReturnsCount > 0
+                      ? "text-blue-800 font-medium"
+                      : "text-emerald-800 font-medium"
+                }`}
+              >
+                {activeReturnsCount === 0 ? (
+                  <CheckCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                ) : (
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${pendingReturnsCount > 0 ? "text-amber-700" : "text-blue-700"}`} />
+                )}
+                <span className="tabular-nums truncate">
+                  {activeReturnsCount === 0
+                    ? "No open requests"
+                    : pendingReturnsCount > 0
+                      ? `Needs review${inProgressReturnsCount > 0 ? ` · ${inProgressReturnsCount} in progress` : ""}`
+                      : "Pickup / inspection active"}
+                </span>
+              </div>
+            </div>
+          </Link>
+        )}
+
+        {/* KPI Card 4: Low Stock Alerts */}
+        <Link
+          href="/admin/inventory"
+          className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+        >
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-semibold text-on-surface-variant">Low Stock</span>
+            <div className={`p-1.5 rounded-md flex items-center justify-center shrink-0 ${
               metrics.lowStockProducts > 0
                 ? "text-red-700 bg-red-100 border border-red-200"
                 : "text-neutral-700 bg-neutral-100 border border-neutral-200"
@@ -888,310 +1286,609 @@ export default function AdminDashboard() {
             </div>
           </div>
           <div>
-            <div className={`font-price-lg text-[22px] sm:text-price-lg tracking-tight truncate ${
-              metrics.lowStockProducts > 0 ? "text-red-600 font-bold" : "text-on-surface"
+            <div className={`text-2xl font-bold tracking-tight truncate tabular-nums ${
+              metrics.lowStockProducts > 0 ? "text-red-600" : "text-on-surface"
             }`}>
               {metrics.lowStockProducts}
             </div>
-            <div className={`flex items-center gap-1.5 mt-2 font-body-sm text-body-sm ${
+            <div className={`flex items-center gap-1.5 mt-1.5 text-xs ${
               metrics.lowStockProducts > 0 ? "text-red-600 font-medium" : "text-on-surface-variant"
             }`}>
               {metrics.lowStockProducts > 0 ? (
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
               ) : (
-                <Check className="w-4 h-4 text-neutral-500 shrink-0" />
+                <Check className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
               )}
-              <span>{metrics.lowStockProducts > 0 ? "Variants < 5 units" : "All variants in stock"}</span>
+              <span>{metrics.lowStockProducts > 0 ? "Items running low" : "All stocked up"}</span>
             </div>
           </div>
-        </div>
-      </section>
+        </Link>
 
-      {/* 4. Low Stock: from a number to a list */}
-      <section className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant/30 pb-3">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-error text-[20px]">inventory_2</span>
-            <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">Low Stock Inventory</h3>
-            {metrics.lowStockProducts > 0 && (
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-error-container/40 text-error border border-error/20">
-                {metrics.lowStockProducts} total
-              </span>
-            )}
+        {/* KPI Card 5: Total Products */}
+        <Link
+          href="/admin/products"
+          className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+        >
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-semibold text-on-surface-variant">Total Products</span>
+            <div className="p-1.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0">
+              <Package className="w-4 h-4" />
+            </div>
           </div>
-          <Link
-            href="/admin/inventory"
-            className="min-h-[44px] px-2 py-2 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
-          >
-            View all →
-          </Link>
-        </div>
-
-        {/* List of at most 5 low stock products */}
-        {(!metrics.lowStockList || metrics.lowStockList.length === 0) ? (
-          <div className="py-6 text-center text-xs font-mono text-emerald-800 font-medium flex items-center justify-center gap-2">
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>All inventory stocked above reorder thresholds</span>
-          </div>
-        ) : (
-          <div className="divide-y divide-outline-variant/20">
-            {limitLowStockItems(metrics.lowStockList).map((item) => (
-              <div key={item.id + (item.variant || "")} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex flex-col min-w-0">
-                  <span className="text-xs sm:text-sm font-semibold text-on-surface truncate">{item.name}</span>
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-on-surface-variant">
-                    {item.variant && <span>Variant: {item.variant}</span>}
-                    {item.sku && <span>SKU: {item.sku}</span>}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                  <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-error-container/40 text-error border border-error/30">
-                    {item.stock} unit{item.stock === 1 ? "" : "s"} left
-                  </span>
-                  <Link
-                    href={`/admin/products/${encodeURIComponent(item.id)}/inventory`}
-                    className="min-h-[44px] px-3 py-2 bg-surface border border-outline-variant hover:border-primary text-primary font-mono text-xs font-bold uppercase rounded-lg transition-colors inline-flex items-center gap-1"
-                  >
-                    <span>Restock</span>
-                    <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Secondary KPIs Bento Grid */}
-      <section className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-        <div className="bg-surface border border-outline-variant rounded-lg p-4 flex items-center justify-between">
-          <span className="font-label-caps text-label-caps text-on-surface-variant">Confirmed</span>
-          <span className="font-headline-sm text-headline-sm text-on-surface">{metrics.confirmedOrders}</span>
-        </div>
-        <div className="bg-surface border border-outline-variant rounded-lg p-4 flex items-center justify-between">
-          <span className="font-label-caps text-label-caps text-on-surface-variant">Processing</span>
-          <span className="font-headline-sm text-headline-sm text-on-surface">{metrics.processingOrders}</span>
-        </div>
-        <div className="bg-surface border border-outline-variant rounded-lg p-4 flex items-center justify-between border-l-4 border-l-primary">
-          <span className="font-label-caps text-label-caps text-on-surface-variant">Shipped</span>
-          <span className="font-headline-sm text-headline-sm text-primary">{metrics.shippedOrders}</span>
-        </div>
-        <div className="bg-surface border border-outline-variant rounded-lg p-4 flex items-center justify-between border-l-4 border-l-secondary">
-          <span className="font-label-caps text-label-caps text-on-surface-variant">Failed Payments</span>
-          <span className="font-headline-sm text-headline-sm text-secondary">{metrics.failedPayments}</span>
-        </div>
-      </section>
-
-      {/* 3. Revenue-over-time trend chart section */}
-      <section className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-[20px]">show_chart</span>
-              <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">Revenue Over Time</h3>
+            <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
+              {(metrics.totalProducts ?? 0).toLocaleString()}
             </div>
-            <p className="font-body-sm text-xs text-on-surface-variant mt-1">
-              Real order revenue &amp; volume trend • Period total: ₹{periodTotalRevenue.toLocaleString("en-IN")} ({periodTotalOrders} orders)
+            <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs">
+              <span>Active products</span>
+            </div>
+          </div>
+        </Link>
+
+        {/* KPI Card 6: Total Customers */}
+        <Link
+          href="/admin/customers"
+          className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+        >
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-semibold text-on-surface-variant">Total Customers</span>
+            <div className="p-1.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
+              {(metrics.totalCustomers ?? 0).toLocaleString()}
+            </div>
+            <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs">
+              <span>Registered buyers</span>
+            </div>
+          </div>
+        </Link>
+      </section>
+
+      {/* Active Returns & Exchanges Queue (elevated right below KPIs when any open request exists) */}
+      {canViewReturns && activeReturnsCount > 0 && (
+        <section
+          aria-label="Active returns and exchanges"
+          className="bg-surface border border-amber-300/80 rounded-xl overflow-hidden shadow-xs"
+        >
+          <div className="p-4 sm:p-5 border-b border-amber-200/70 bg-amber-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="p-1.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-on-surface tracking-[-0.02em]">
+                    Returns &amp; Exchanges Attention Queue
+                  </h2>
+                  {pendingReturnsCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-600 text-white tabular-nums">
+                      {pendingReturnsCount} awaiting review
+                    </span>
+                  )}
+                  {inProgressReturnsCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200 tabular-nums">
+                      {inProgressReturnsCount} in progress
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-on-surface-variant mt-0.5">
+                  Click any request below to review photos, approve pickup, or complete inspection
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/admin/returns"
+              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+            >
+              <span>Manage all returns</span>
+              <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+            </Link>
+          </div>
+
+          <div className="divide-y divide-outline-variant/20">
+            {pendingReturnsList.map((ret) => {
+              const statusUi = getReturnStatusUi(ret.status);
+              const orderRef = ret.orderNumber
+                ? `#${ret.orderNumber}`
+                : ret.orderId
+                  ? `#${ret.orderId.slice(-8).toUpperCase()}`
+                  : `#${ret._id.slice(-8).toUpperCase()}`;
+              return (
+                <Link
+                  key={ret._id}
+                  href={`/admin/returns/${ret._id}`}
+                  className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-container-lowest transition-colors active:scale-[0.99]"
+                >
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                          ret.requestType === "EXCHANGE"
+                            ? "bg-blue-50 text-blue-800 border border-blue-200"
+                            : "bg-neutral-100 text-neutral-800 border border-neutral-300"
+                        }`}
+                      >
+                        {ret.requestType === "EXCHANGE" ? "Direct Exchange" : "Return & Refund"}
+                      </span>
+                      <span className="font-semibold text-sm text-primary shrink-0">
+                        Order {orderRef}
+                      </span>
+                      <span className="text-sm font-medium text-on-surface truncate">
+                        {ret.customerName}
+                      </span>
+                      {ret.exchangeSummary && (
+                        <span className="text-xs font-medium text-blue-800 bg-blue-50/70 px-2 py-0.5 rounded border border-blue-200/70 truncate">
+                          Swap → {ret.exchangeSummary}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-on-surface-variant flex-wrap">
+                      <span>{getPlainReturnReason(ret.reason)}</span>
+                      <span>·</span>
+                      <span className="tabular-nums">
+                        {ret.itemCount} item{ret.itemCount === 1 ? "" : "s"}
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Requested{" "}
+                        {new Date(ret.requestedAt).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs ${statusUi.cls}`}>
+                      {statusUi.label}
+                    </span>
+                    <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
+                      <span>Review</span>
+                      <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Time Comparison, Interactive Sales Filter & Filter-Synced Charts */}
+      <section aria-label="Sales across time periods" className="bg-surface border border-outline-variant rounded-xl p-4 sm:p-6 flex flex-col gap-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-on-surface tracking-[-0.02em]">
+              Sales &amp; Charts
+            </h2>
+            <p className="text-xs text-on-surface-variant">
+              Click any period card below or pick a custom date range — summary and charts update together
             </p>
           </div>
 
-          {/* 7 / 30 days toggle pills (min 44px tap target) */}
-          <div className="inline-flex rounded-lg border border-outline-variant/60 p-0.5 bg-surface-container-low shrink-0 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setTrendDays(7)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-mono font-bold uppercase transition-colors cursor-pointer ${
-                trendDays === 7
-                  ? "bg-neutral-900 text-white shadow-xs"
-                  : "text-on-surface-variant hover:text-on-surface"
-              }`}
-            >
-              7 Days
-            </button>
-            <button
-              type="button"
-              onClick={() => setTrendDays(30)}
-              className={`min-h-[44px] px-3.5 py-2 rounded-md text-xs font-mono font-bold uppercase transition-colors cursor-pointer ${
-                trendDays === 30
-                  ? "bg-neutral-900 text-white shadow-xs"
-                  : "text-on-surface-variant hover:text-on-surface"
-              }`}
-            >
-              30 Days
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSalesPreset("custom")}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors active:scale-[0.97] cursor-pointer self-start sm:self-auto shrink-0 ${
+              salesPreset === "custom"
+                ? "bg-neutral-900 text-white border-neutral-900"
+                : "bg-surface-container-low text-on-surface border-outline-variant/60 hover:border-primary"
+            }`}
+          >
+            Custom Range
+          </button>
         </div>
 
-        {/* Responsive CSS Bar Chart */}
-        <div className="w-full flex flex-col gap-2">
-          <div className="h-44 sm:h-52 w-full relative flex items-end justify-between gap-1 pt-6 border-b border-outline-variant pb-2">
-            {trendLoading ? (
-              <div className="absolute inset-0 flex items-center justify-center bg-surface/50">
-                <span className="font-mono text-xs text-on-surface-variant animate-pulse">Loading trend data...</span>
-              </div>
-            ) : trendData.length === 0 ? (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="font-mono text-xs text-on-surface-variant">No order data for selected period</span>
-              </div>
-            ) : (
-              <div className="w-full flex justify-between items-end h-full gap-1 group">
-                {trendData.map((item) => {
-                  const barHeightPct = Math.max(item.revenue > 0 ? 8 : 2, Math.round((item.revenue / maxTrendRevenue) * 100));
-                  return (
-                    <div
-                      key={item.date}
-                      className="flex-1 flex flex-col items-center justify-end h-full relative group/bar min-w-0"
-                    >
-                      {/* Tooltip on hover */}
-                      <div className="absolute bottom-full mb-1 hidden group-hover/bar:flex flex-col items-center z-20 pointer-events-none">
-                        <div className="bg-neutral-900 text-white text-[10px] font-mono rounded px-2 py-1 shadow-lg whitespace-nowrap">
-                          <p className="font-bold">{item.label}</p>
-                          <p>₹{item.revenue.toLocaleString("en-IN")}</p>
-                          <p>{item.orders} order{item.orders === 1 ? "" : "s"}</p>
-                        </div>
-                      </div>
-
-                      {/* Bar visual */}
-                      <div
-                        className={`w-full rounded-t-sm transition-all duration-300 ${
-                          item.revenue > 0
-                            ? "bg-primary/80 hover:bg-primary group-hover/bar:bg-primary"
-                            : "bg-surface-container-high hover:bg-outline-variant/60"
-                        }`}
-                        style={{ height: `${barHeightPct}%` }}
-                        title={`${item.label}: ₹${item.revenue.toLocaleString("en-IN")} (${item.orders} orders)`}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Bar X-axis labels (readable at 360px) */}
-          <div className="flex justify-between text-[10px] font-label-caps text-outline px-1">
-            {trendDays === 7 ? (
-              trendData.map((item) => (
-                <span key={item.date} className="truncate max-w-[42px] text-center">
-                  {item.weekday || item.label}
-                </span>
-              ))
-            ) : (
-              // On 30 days show sample labels across width so they don't overlap at 360px
-              trendData.filter((_, idx) => idx % 5 === 0 || idx === trendData.length - 1).map((item) => (
-                <span key={item.date} className="text-center">
-                  {item.label}
-                </span>
-              ))
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Existing Charts & Summaries Section (Status Bar Chart & Orders Donut) */}
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Existing Order Status Bar Chart (CSS-based) */}
-        <div className="lg:col-span-2 bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-6">
-          <div className="flex justify-between items-center">
-            <h3 className="font-headline-sm text-headline-sm text-on-surface">Order Status Overview</h3>
-          </div>
-          {/* CSS Bar Chart */}
-          <div className="h-48 w-full relative flex items-end justify-between gap-2 pt-10 border-b border-outline-variant pb-2">
-            {/* Y-axis labels */}
-            <div className="absolute left-0 top-0 bottom-0 flex flex-col justify-between text-[10px] font-label-caps text-outline pb-2 w-8">
-              <span>{Math.max(metrics.totalOrders, 1)}</span>
-              <span>{Math.round(metrics.totalOrders * 0.75)}</span>
-              <span>{Math.round(metrics.totalOrders * 0.5)}</span>
-              <span>{Math.round(metrics.totalOrders * 0.25)}</span>
-              <span>0</span>
+        {/* Custom Date Range Picker */}
+        {salesPreset === "custom" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              fetchSalesRange("custom", customStartDate, customEndDate);
+            }}
+            className="flex flex-wrap items-end gap-3 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/50"
+          >
+            <div className="flex flex-col gap-1">
+              <label htmlFor="sales-start-date" className="text-xs font-medium text-on-surface-variant">
+                From date
+              </label>
+              <input
+                id="sales-start-date"
+                type="date"
+                value={customStartDate}
+                max={customEndDate || undefined}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-sm text-on-surface focus:outline-none focus:border-primary"
+              />
             </div>
-            {/* Grid lines */}
-            <div className="absolute left-8 right-0 top-2 h-px bg-outline-variant/30"></div>
-            <div className="absolute left-8 right-0 top-1/4 h-px bg-outline-variant/30"></div>
-            <div className="absolute left-8 right-0 top-1/2 h-px bg-outline-variant/30"></div>
-            <div className="absolute left-8 right-0 top-3/4 h-px bg-outline-variant/30"></div>
-            {/* Bars */}
-            <div className="ml-10 w-full flex justify-between items-end h-full px-2 gap-1 group">
-              {[
-                { label: "Pending", value: metrics.pendingOrders, color: "bg-secondary/40 hover:bg-secondary" },
-                { label: "Confirmed", value: metrics.confirmedOrders, color: "bg-primary/30 hover:bg-primary/60" },
-                { label: "Processing", value: metrics.processingOrders, color: "bg-primary/50 hover:bg-primary/80" },
-                { label: "Shipped", value: metrics.shippedOrders, color: "bg-primary/70 hover:bg-primary" },
-                { label: "Delivered", value: metrics.deliveredOrders, color: "bg-primary hover:bg-primary/80" },
-                { label: "Cancelled", value: metrics.cancelledOrders, color: "bg-error/40 hover:bg-error" },
-                { label: "Failed Pay", value: metrics.failedPayments, color: "bg-error-container hover:bg-error/30" },
-              ].map((bar, i) => (
-                <div
-                  key={i}
-                  className={`flex-1 ${bar.color} transition-colors rounded-t-sm relative`}
-                  style={{ height: `${Math.max(4, (bar.value / Math.max(metrics.totalOrders, 1)) * 100)}%` }}
-                  title={`${bar.label}: ${bar.value}`}
-                />
+            <div className="flex flex-col gap-1">
+              <label htmlFor="sales-end-date" className="text-xs font-medium text-on-surface-variant">
+                To date
+              </label>
+              <input
+                id="sales-end-date"
+                type="date"
+                value={customEndDate}
+                min={customStartDate || undefined}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-sm text-on-surface focus:outline-none focus:border-primary"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={salesRangeLoading}
+              className="min-h-[40px] px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold hover:bg-neutral-800 transition-colors active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+            >
+              {salesRangeLoading ? "Checking..." : "Show Sales"}
+            </button>
+            {salesRangeError && (
+              <p className="text-xs font-medium text-red-600 w-full">{salesRangeError}</p>
+            )}
+          </form>
+        )}
+
+        {/* 6 Quick Comparison Cards (clickable) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {periodColumns.map((col) => {
+            const colPresetMap: Record<string, SalesPreset> = {
+              today: "today",
+              yesterday: "yesterday",
+              dayBefore: "day_before",
+              last7Days: "last_7_days",
+              last30Days: "last_30_days",
+              last365Days: "last_365_days",
+            };
+            const targetPreset = colPresetMap[col.key] || "today";
+            const isSelected = salesPreset === targetPreset;
+            return (
+              <button
+                key={col.key}
+                type="button"
+                onClick={() => setSalesPreset(targetPreset)}
+                className={`text-left rounded-xl p-3.5 border flex flex-col gap-1 transition-colors active:scale-[0.98] cursor-pointer ${
+                  isSelected
+                    ? "bg-surface border-neutral-900 ring-1 ring-neutral-900 text-on-surface"
+                    : "bg-surface-container-low border-outline-variant/50 text-on-surface hover:border-primary"
+                }`}
+              >
+                <span className="text-xs font-medium text-on-surface-variant">
+                  {col.label}
+                </span>
+                <span className="text-lg sm:text-xl font-bold tracking-tight tabular-nums">
+                  ₹{col.revenue.toLocaleString("en-IN")}
+                </span>
+                <span className="text-xs tabular-nums text-on-surface-variant">
+                  {col.orders.toLocaleString()} {col.orders === 1 ? "order" : "orders"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Selected Period Summary */}
+        {(() => {
+          const presetKeyMap: Record<string, { revenue: number; orders: number }> = {
+            today: {
+              revenue: metrics.periods?.today?.revenue ?? metrics.todayRevenue ?? 0,
+              orders: metrics.periods?.today?.orders ?? 0,
+            },
+            yesterday: {
+              revenue: metrics.periods?.yesterday?.revenue ?? 0,
+              orders: metrics.periods?.yesterday?.orders ?? 0,
+            },
+            day_before: {
+              revenue: metrics.periods?.dayBefore?.revenue ?? 0,
+              orders: metrics.periods?.dayBefore?.orders ?? 0,
+            },
+            last_7_days: {
+              revenue: metrics.periods?.last7Days?.revenue ?? 0,
+              orders: metrics.periods?.last7Days?.orders ?? 0,
+            },
+            last_30_days: {
+              revenue: metrics.periods?.last30Days?.revenue ?? 0,
+              orders: metrics.periods?.last30Days?.orders ?? 0,
+            },
+            last_365_days: {
+              revenue: metrics.periods?.last365Days?.revenue ?? 0,
+              orders: metrics.periods?.last365Days?.orders ?? 0,
+            },
+          };
+          const fallback = presetKeyMap[salesPreset] || { revenue: 0, orders: 0 };
+          const matchesCurrentPreset = salesRangeData && salesRangeData.preset === salesPreset;
+          const activeRevenue = matchesCurrentPreset ? salesRangeData.paidRevenue : fallback.revenue;
+          const activePaidOrders = matchesCurrentPreset ? salesRangeData.paidOrders : fallback.orders;
+          const activeTotalOrders = matchesCurrentPreset ? salesRangeData.totalOrders : fallback.orders;
+          const activeAvg = matchesCurrentPreset
+            ? salesRangeData.averageOrderValue
+            : activePaidOrders > 0
+              ? Math.round(activeRevenue / activePaidOrders)
+              : 0;
+          const activeRangeText = matchesCurrentPreset
+            ? salesRangeData.startDate === salesRangeData.endDate
+              ? salesRangeData.startDate
+              : `${salesRangeData.startDate} to ${salesRangeData.endDate}`
+            : null;
+
+          return (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-neutral-900 text-white">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] text-neutral-300">
+                  Paid Sales {activeRangeText ? `(${activeRangeText})` : ""}
+                </span>
+                <span className="text-xl sm:text-2xl font-bold tabular-nums">
+                  {salesRangeLoading ? "..." : `₹${activeRevenue.toLocaleString("en-IN")}`}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] text-neutral-300">Paid Orders</span>
+                <span className="text-xl sm:text-2xl font-bold tabular-nums">
+                  {salesRangeLoading ? "..." : activePaidOrders.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] text-neutral-300">Avg. Order Value</span>
+                <span className="text-xl sm:text-2xl font-bold tabular-nums">
+                  {salesRangeLoading ? "..." : `₹${activeAvg.toLocaleString("en-IN")}`}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[11px] text-neutral-300">Total Orders Placed</span>
+                <span className="text-xl sm:text-2xl font-bold tabular-nums">
+                  {salesRangeLoading ? "..." : activeTotalOrders.toLocaleString()}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Revenue Over Time (Synced to Selected Filter) */}
+        <div className="pt-2 border-t border-outline-variant/30 flex flex-col gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-[20px]">show_chart</span>
+                <h3 className="font-headline-sm text-base font-bold text-on-surface">
+                  Revenue Over Time ({activeFilterLabel})
+                </h3>
+              </div>
+              <p className="font-body-sm text-xs text-on-surface-variant mt-0.5">
+                Paid order revenue breakdown for the selected period
+              </p>
+            </div>
+            <span className="text-xs font-medium text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/40 self-start sm:self-auto">
+              {activeTrendGranularity === "hourly"
+                ? "Hourly breakdown"
+                : activeTrendGranularity === "monthly"
+                  ? "Monthly breakdown"
+                  : "Daily breakdown"}
+            </span>
+          </div>
+
+          <div className="w-full flex flex-col gap-2">
+            <div className="h-44 sm:h-52 w-full relative flex items-end justify-between gap-1 pt-6 border-b border-outline-variant pb-2">
+              {salesRangeLoading ? (
+                <div className="absolute inset-0 flex items-center justify-center bg-surface/50">
+                  <span className="font-mono text-xs text-on-surface-variant animate-pulse">Updating chart...</span>
+                </div>
+              ) : activeTrendData.length === 0 ? (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="font-mono text-xs text-on-surface-variant">No order data for selected period</span>
+                </div>
+              ) : (
+                <div className="w-full flex justify-between items-end h-full gap-1 group">
+                  {activeTrendData.map((item) => {
+                    const barHeightPct = Math.max(item.revenue > 0 ? 8 : 2, Math.round((item.revenue / maxTrendRevenue) * 100));
+                    return (
+                      <div
+                        key={item.date}
+                        className="flex-1 flex flex-col items-center justify-end h-full relative group/bar min-w-0"
+                      >
+                        <div className="absolute bottom-full mb-1 hidden group-hover/bar:flex flex-col items-center z-20 pointer-events-none">
+                          <div className="bg-neutral-900 text-white text-[10px] font-mono rounded px-2 py-1 shadow-lg whitespace-nowrap">
+                            <p className="font-bold">{item.label}</p>
+                            <p>₹{item.revenue.toLocaleString("en-IN")}</p>
+                            <p>{item.orders} order{item.orders === 1 ? "" : "s"}</p>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`w-full rounded-t-sm transition-colors duration-200 ${
+                            item.revenue > 0
+                              ? "bg-primary/80 hover:bg-primary group-hover/bar:bg-primary"
+                              : "bg-surface-container-high hover:bg-outline-variant/60"
+                          }`}
+                          style={{ height: `${barHeightPct}%` }}
+                          title={`${item.label}: ₹${item.revenue.toLocaleString("en-IN")} (${item.orders} order${item.orders === 1 ? "" : "s"})`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-between text-[10px] font-label-caps text-outline px-1">
+              {activeTrendData.length <= 12 ? (
+                activeTrendData.map((item) => (
+                  <span key={item.date} className="truncate max-w-[54px] text-center">
+                    {activeTrendGranularity === "daily" ? (item.weekday || item.label) : item.label}
+                  </span>
+                ))
+              ) : (
+                activeTrendData
+                  .filter((_, idx) => idx % Math.ceil(activeTrendData.length / 6) === 0 || idx === activeTrendData.length - 1)
+                  .map((item) => (
+                    <span key={item.date} className="text-center">
+                      {item.label}
+                    </span>
+                  ))
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Order Status Overview & Orders Donut (Synced to Selected Filter) */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2 border-t border-outline-variant/30">
+          <div className="lg:col-span-2 flex flex-col gap-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-headline-sm text-base font-bold text-on-surface">
+                Order Status Overview ({activeFilterLabel})
+              </h3>
+            </div>
+            <div className="h-44 w-full relative flex items-end justify-between gap-2 pt-8 border-b border-outline-variant pb-2">
+              <div className="absolute left-0 top-0 bottom-0 flex flex-col justify-between text-[10px] font-label-caps text-outline pb-2 w-8 tabular-nums">
+                <span>{Math.max(chartSource.totalOrders, 1)}</span>
+                <span>{Math.round(chartSource.totalOrders * 0.75)}</span>
+                <span>{Math.round(chartSource.totalOrders * 0.5)}</span>
+                <span>{Math.round(chartSource.totalOrders * 0.25)}</span>
+                <span>0</span>
+              </div>
+              <div className="absolute left-8 right-0 top-2 h-px bg-outline-variant/30"></div>
+              <div className="absolute left-8 right-0 top-1/4 h-px bg-outline-variant/30"></div>
+              <div className="absolute left-8 right-0 top-1/2 h-px bg-outline-variant/30"></div>
+              <div className="absolute left-8 right-0 top-3/4 h-px bg-outline-variant/30"></div>
+              <div className="ml-10 w-full flex justify-between items-end h-full px-2 gap-1 group">
+                {[
+                  { label: "Pending", value: chartSource.pendingOrders, color: "bg-secondary/40 hover:bg-secondary" },
+                  { label: "Confirmed", value: chartSource.confirmedOrders, color: "bg-primary/30 hover:bg-primary/60" },
+                  { label: "Processing", value: chartSource.processingOrders, color: "bg-primary/50 hover:bg-primary/80" },
+                  { label: "Shipped", value: chartSource.shippedOrders, color: "bg-primary/70 hover:bg-primary" },
+                  { label: "Delivered", value: chartSource.deliveredOrders, color: "bg-primary hover:bg-primary/80" },
+                  { label: "Cancelled", value: chartSource.cancelledOrders, color: "bg-error/40 hover:bg-error" },
+                  { label: "Failed Pay", value: chartSource.failedPayments, color: "bg-error-container hover:bg-error/30" },
+                ].map((bar, i) => (
+                  <div
+                    key={i}
+                    className={`flex-1 ${bar.color} transition-colors rounded-t-sm relative`}
+                    style={{ height: `${Math.max(4, (bar.value / Math.max(chartSource.totalOrders, 1)) * 100)}%` }}
+                    title={`${bar.label}: ${bar.value}`}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-7 pl-10 pr-2 gap-1 text-[10px] sm:text-xs font-medium text-outline text-center">
+              {["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled", "Failed"].map(l => (
+                <span key={l} className="truncate">{l}</span>
               ))}
             </div>
           </div>
-          <div className="flex justify-between px-10 text-[10px] font-label-caps text-outline">
-            {["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled", "Failed"].map(l => (
-              <span key={l}>{l.substring(0, 4)}</span>
-            ))}
-          </div>
-        </div>
 
-        {/* Existing Orders Donut Overview */}
-        <div className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-6">
-          <h3 className="font-headline-sm text-headline-sm text-on-surface">Orders Overview</h3>
-          <div className="flex-1 flex flex-col justify-center gap-6">
-            {/* CSS Donut Chart */}
-            <div
-              className="relative w-32 h-32 mx-auto rounded-full"
-              style={{
-                background: donutBackground,
-              }}
-            >
-              <div className="absolute inset-2 bg-surface rounded-full flex items-center justify-center flex-col text-center px-1">
-                <span className="font-price-lg text-[20px] text-on-surface">{totalOrders}</span>
-                <span className="font-label-caps text-[10px] text-on-surface-variant">
-                  {totalOrders === 0 ? "No orders yet" : "Total"}
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-col gap-3">
-              <div className="flex justify-between items-center font-body-sm text-body-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full bg-emerald-600" />
-                  <span className="text-on-surface">Delivered</span>
+          <div className="flex flex-col gap-4 lg:border-l lg:border-outline-variant/30 lg:pl-6">
+            <h3 className="font-headline-sm text-base font-bold text-on-surface">
+              Orders Overview ({activeFilterLabel})
+            </h3>
+            <div className="flex-1 flex flex-col justify-center gap-5">
+              <div
+                className="relative w-32 h-32 mx-auto rounded-full"
+                style={{
+                  background: donutBackground,
+                }}
+              >
+                <div className="absolute inset-2 bg-surface rounded-full flex items-center justify-center flex-col text-center px-1">
+                  <span className="font-price-lg text-[20px] text-on-surface tabular-nums">{totalOrders}</span>
+                  <span className="font-label-caps text-[10px] text-on-surface-variant">
+                    {totalOrders === 0 ? "No orders" : "Total"}
+                  </span>
                 </div>
-                <span className="font-medium text-on-surface">{donutDeliveredPct}%</span>
               </div>
-              <div className="flex justify-between items-center font-body-sm text-body-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full bg-blue-600" />
-                  <span className="text-on-surface">In progress</span>
+              <div className="flex flex-col gap-2">
+                <div className="flex justify-between items-center font-body-sm text-body-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-emerald-600 shrink-0" />
+                    <span className="text-on-surface">Delivered</span>
+                  </div>
+                  <span className="font-medium text-on-surface tabular-nums">{donutDeliveredPct}% ({deliveredCount})</span>
                 </div>
-                <span className="font-medium text-on-surface">{donutInProgressPct}%</span>
-              </div>
-              <div className="flex justify-between items-center font-body-sm text-body-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full bg-amber-500" />
-                  <span className="text-on-surface">Pending</span>
+                <div className="flex justify-between items-center font-body-sm text-body-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-blue-600 shrink-0" />
+                    <span className="text-on-surface">In progress</span>
+                  </div>
+                  <span className="font-medium text-on-surface tabular-nums">{donutInProgressPct}% ({inProgressCount})</span>
                 </div>
-                <span className="font-medium text-on-surface">{donutPendingPct}%</span>
-              </div>
-              <div className="flex justify-between items-center font-body-sm text-body-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full bg-error" />
-                  <span className="text-on-surface">Cancelled</span>
+                <div className="flex justify-between items-center font-body-sm text-body-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-amber-500 shrink-0" />
+                    <span className="text-on-surface">Pending</span>
+                  </div>
+                  <span className="font-medium text-on-surface tabular-nums">{donutPendingPct}% ({pendingCount})</span>
                 </div>
-                <span className="font-medium text-on-surface">{donutCancelledPct}%</span>
+                <div className="flex justify-between items-center font-body-sm text-body-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-slate-500 shrink-0" />
+                    <span className="text-on-surface">Cancelled</span>
+                  </div>
+                  <span className="font-medium text-on-surface tabular-nums">{donutCancelledPct}% ({cancelledCount})</span>
+                </div>
+                <div className="flex justify-between items-center font-body-sm text-body-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-red-600 shrink-0" />
+                    <span className="text-on-surface">Failed Payments</span>
+                  </div>
+                  <span className="font-medium text-on-surface tabular-nums">{donutFailedPct}% ({failedCount})</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Data Tables Grid (Bento) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Orders Grid: Today's Orders + Recent Orders */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Today's Orders List */}
+        <div aria-label="Today's orders" className="bg-surface border border-outline-variant rounded-xl flex flex-col overflow-hidden">
+          <div className="p-5 border-b border-outline-variant flex justify-between items-center bg-surface-container-lowest">
+            <div>
+              <h3 className="font-headline-sm text-headline-sm text-on-surface">Today&apos;s Orders</h3>
+              <p className="text-xs text-on-surface-variant mt-0.5 tabular-nums">
+                {todayOrdersList.length} order{todayOrdersList.length === 1 ? "" : "s"} placed today
+              </p>
+            </div>
+            <Link href="/admin/orders" className="min-h-[44px] px-2 py-2 text-xs font-semibold text-primary hover:underline flex items-center gap-1">
+              View all <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+            </Link>
+          </div>
+
+          {todayOrdersList.length === 0 ? (
+            <div className="p-5 text-xs sm:text-sm text-on-surface-variant flex items-center justify-between">
+              <span>No orders placed today yet.</span>
+              <Link href="/admin/orders" className="text-primary font-semibold hover:underline">
+                Browse all orders →
+              </Link>
+            </div>
+          ) : (
+            <div className="divide-y divide-outline-variant/20">
+              {todayOrdersList.slice(0, 10).map((order) => (
+                <Link
+                  key={order._id}
+                  href={`/admin/orders/${order._id}`}
+                  className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-surface-container-lowest transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-semibold text-sm text-primary shrink-0">#{order.orderNumber}</span>
+                    <span className="text-sm text-on-surface truncate">{order.userId?.name || "Customer"}</span>
+                  </div>
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs ${getPaymentBadge(order.paymentStatus)}`}>
+                      {getPlainPaymentStatus(order.paymentStatus)}
+                    </span>
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs ${getOrderBadge(order.status)}`}>
+                      {getPlainOrderStatus(order.status, order.paymentStatus)}
+                    </span>
+                    <span className="font-bold text-sm text-on-surface tabular-nums">
+                      ₹{order.total?.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Recent Orders Table */}
         <div className="bg-surface border border-outline-variant rounded-xl flex flex-col overflow-hidden">
           <div className="p-5 border-b border-outline-variant flex justify-between items-center bg-surface-container-lowest">
@@ -1214,16 +1911,16 @@ export default function AdminDashboard() {
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="font-bold text-primary">#{order.orderNumber}</span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${getOrderBadge(order.status)}`}>
-                      {order.status}
+                      {getPlainOrderStatus(order.status, order.paymentStatus)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-on-surface font-medium truncate max-w-[160px]">{order.userId?.name || "Customer"}</span>
                     <div className="flex items-center gap-1.5">
                       <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${getPaymentBadge(order.paymentStatus)}`}>
-                        {order.paymentStatus}
+                        {getPlainPaymentStatus(order.paymentStatus)}
                       </span>
-                      <span className="font-mono font-bold text-neutral-900">₹{order.total?.toLocaleString("en-IN")}</span>
+                      <span className="font-mono font-bold text-neutral-900 tabular-nums">₹{order.total?.toLocaleString("en-IN")}</span>
                     </div>
                   </div>
                 </Link>
@@ -1261,15 +1958,15 @@ export default function AdminDashboard() {
                       </Link>
                       <div className="mt-0.5">
                         <span className={`inline-flex items-center px-1.5 py-0.2 rounded font-label-caps text-[9px] ${getPaymentBadge(order.paymentStatus)}`}>
-                          {order.paymentStatus}
+                          {getPlainPaymentStatus(order.paymentStatus)}
                         </span>
                       </div>
                     </td>
                     <td className="py-3 text-on-surface-variant truncate max-w-[120px]">{order.userId?.name || "—"}</td>
-                    <td className="py-3 text-on-surface text-right font-medium font-label-caps">₹{order.total?.toLocaleString("en-IN")}</td>
+                    <td className="py-3 text-on-surface text-right font-medium font-label-caps tabular-nums">₹{order.total?.toLocaleString("en-IN")}</td>
                     <td className="py-3 text-center">
                       <span className={`inline-flex items-center px-2 py-0.5 rounded font-label-caps text-[10px] ${getOrderBadge(order.status)}`}>
-                        {order.status}
+                        {getPlainOrderStatus(order.status, order.paymentStatus)}
                       </span>
                     </td>
                   </tr>
@@ -1278,68 +1975,187 @@ export default function AdminDashboard() {
             </table>
           </div>
         </div>
+      </section>
 
-        {/* Existing Order Status Breakdown Table */}
-        <div className="bg-surface border border-outline-variant rounded-xl flex flex-col overflow-hidden">
-          <div className="p-5 border-b border-outline-variant flex justify-between items-center bg-surface-container-lowest">
-            <h3 className="font-headline-sm text-headline-sm text-on-surface">Status Breakdown</h3>
-            <Link href="/admin/orders" className="min-h-[44px] px-2 py-2 font-label-caps text-label-caps text-primary hover:underline flex items-center gap-1">
-              Manage <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-            </Link>
+      {/* Low Stock Inventory */}
+      <section className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant/30 pb-3">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-error text-[20px]">inventory_2</span>
+            <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">Low Stock Inventory</h3>
+            {metrics.lowStockProducts > 0 && (
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-error-container/40 text-error border border-error/20">
+                {metrics.lowStockProducts} total
+              </span>
+            )}
           </div>
-          <div className="p-5 flex flex-col gap-3">
-            {[
-              { label: "Delivered", value: metrics.deliveredOrders, color: "bg-primary", pct: completedPct },
-              { label: "Shipped", value: metrics.shippedOrders, color: "bg-primary/50", pct: Math.round((metrics.shippedOrders / orderTotal) * 100) },
-              { label: "Processing", value: metrics.processingOrders, color: "bg-outline-variant", pct: Math.round((metrics.processingOrders / orderTotal) * 100) },
-              { label: "Pending", value: metrics.pendingOrders, color: "bg-secondary/50", pct: pendingPct },
-              { label: "Cancelled", value: metrics.cancelledOrders, color: "bg-secondary", pct: cancelledPct },
-            ].map(item => (
-              <div key={item.label} className="flex flex-col gap-1">
-                <div className="flex justify-between items-center font-body-sm text-body-sm">
-                  <span className="text-on-surface">{item.label}</span>
-                  <span className="font-medium text-on-surface">{item.value} <span className="text-outline text-[10px] font-label-caps">({item.pct}%)</span></span>
+          <Link
+            href="/admin/inventory"
+            className="min-h-[44px] px-2 py-2 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+          >
+            View all →
+          </Link>
+        </div>
+
+        {/* List of at most 5 low stock products */}
+        {(!metrics.lowStockList || metrics.lowStockList.length === 0) ? (
+          <div className="py-2 text-xs text-emerald-800 font-medium flex items-center gap-2">
+            <span className="material-symbols-outlined text-[18px] shrink-0">check_circle</span>
+            <span>All products are well stocked</span>
+          </div>
+        ) : (
+          <div className="divide-y divide-outline-variant/20">
+            {limitLowStockItems(metrics.lowStockList).map((item) => (
+              <div key={item.id + (item.variant || "")} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-col min-w-0">
+                  <span className="text-xs sm:text-sm font-semibold text-on-surface truncate">{item.name}</span>
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-on-surface-variant">
+                    {item.variant && <span>Variant: {item.variant}</span>}
+                    {item.sku && <span>SKU: {item.sku}</span>}
+                  </div>
                 </div>
-                <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
-                  <div className={`${item.color} h-full rounded-full transition-all duration-500`} style={{ width: `${Math.max(item.pct, 2)}%` }} />
+
+                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-error-container/40 text-error border border-error/30">
+                    {item.stock} unit{item.stock === 1 ? "" : "s"} left
+                  </span>
+                  <Link
+                    href={`/admin/products/${encodeURIComponent(item.id)}/inventory`}
+                    className="min-h-[44px] px-3 py-2 bg-surface border border-outline-variant hover:border-primary text-primary font-mono text-xs font-bold uppercase rounded-lg transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>Restock</span>
+                    <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                  </Link>
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      </div>
+        )}
+      </section>
 
-      {/* Live Order Alert Floating Toast */}
-      {liveOrderToast && (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="fixed bottom-6 right-6 z-50 bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-neutral-700"
-        >
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <Package className="w-5 h-5" />
-          </div>
-          <div className="space-y-0.5">
-            <p className="font-bold text-sm">New Order Received!</p>
-            <p className="text-xs text-neutral-300">
-              #{liveOrderToast.orderNumber} — ₹{liveOrderToast.total?.toLocaleString("en-IN")}
-            </p>
+      {/* Quiet Returns Status Footer (shown when 0 active returns so section still stays discoverable) */}
+      {canViewReturns && activeReturnsCount === 0 && (
+        <section className="bg-surface border border-outline-variant rounded-xl p-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-800 font-medium">
+            <RotateCcw className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>Returns &amp; Exchanges: All caught up — no pending requests</span>
           </div>
           <Link
-            href="/admin/orders"
-            onClick={() => setLiveOrderToast(null)}
-            className="ml-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            href="/admin/returns"
+            className="min-h-[40px] px-2 py-1.5 text-xs font-mono font-bold text-primary hover:underline inline-flex items-center gap-1 shrink-0"
           >
-            View
+            View history →
           </Link>
-          <button
-            type="button"
-            onClick={() => setLiveOrderToast(null)}
-            className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
-            aria-label="Dismiss alert"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        </section>
+      )}
+
+      {/* Live Order, Return & Cancellation Floating Toasts */}
+      {(liveCancelToast || liveReturnToast || liveOrderToast) && (
+        <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 items-end">
+          {liveCancelToast && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-rose-500/50"
+            >
+              <div className="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                <Ban className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-sm">Order Cancelled by Customer!</p>
+                <p className="text-xs text-neutral-300">
+                  {liveCancelToast.orderNumber ? `#${liveCancelToast.orderNumber}` : "Order"}
+                  {liveCancelToast.customerName ? ` — ${liveCancelToast.customerName}` : ""}
+                </p>
+              </div>
+              <Link
+                href={`/admin/orders/${liveCancelToast.id}`}
+                onClick={() => setLiveCancelToast(null)}
+                className="ml-2 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg transition-colors active:scale-[0.97] cursor-pointer"
+              >
+                View
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLiveCancelToast(null)}
+                className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                aria-label="Dismiss cancellation alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {liveReturnToast && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-amber-500/50"
+            >
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-sm">
+                  {liveReturnToast.requestType === "EXCHANGE"
+                    ? "New Exchange Request!"
+                    : "New Return Request!"}
+                </p>
+                <p className="text-xs text-neutral-300">
+                  {liveReturnToast.orderNumber ? `#${liveReturnToast.orderNumber}` : "Order"}
+                  {liveReturnToast.customerName ? ` — ${liveReturnToast.customerName}` : ""}
+                </p>
+              </div>
+              <Link
+                href={`/admin/returns/${liveReturnToast.id}`}
+                onClick={() => setLiveReturnToast(null)}
+                className="ml-2 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold rounded-lg transition-colors active:scale-[0.97] cursor-pointer"
+              >
+                Review
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLiveReturnToast(null)}
+                className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                aria-label="Dismiss return alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {liveOrderToast && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-neutral-900 text-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-300 border border-neutral-700"
+            >
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                <Package className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-bold text-sm">New Order Received!</p>
+                <p className="text-xs text-neutral-300 tabular-nums">
+                  #{liveOrderToast.orderNumber} — ₹{liveOrderToast.total?.toLocaleString("en-IN")}
+                </p>
+              </div>
+              <Link
+                href="/admin/orders"
+                onClick={() => setLiveOrderToast(null)}
+                className="ml-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition-colors active:scale-[0.97] cursor-pointer"
+              >
+                View
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLiveOrderToast(null)}
+                className="p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                aria-label="Dismiss alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

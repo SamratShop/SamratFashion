@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
-import { User } from '../models/User';
+import { User, UserRole } from '../models/User';
 import { Order } from '../models/Order';
-import { Product } from '../models/Product';
+import { Product, ProductStatus } from '../models/Product';
 import { Payment } from '../models/Payment';
 import { PaymentAttempt } from '../models/PaymentAttempt';
 import { Refund } from '../models/Refund';
@@ -10,8 +10,155 @@ import { AuditLog } from '../models/AuditLog';
 import { WebhookEvent } from '../models/WebhookEvent';
 import { NotificationLog } from '../models/NotificationLog';
 import { RecoveryStatus } from '../models/RecoveryStatus';
+import { ReturnRequest } from '../models/ReturnRequest';
+import { resolveEffectivePermissions } from '../middleware/rbac';
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
 import { AppError } from '../utils/AppError';
+
+const OPEN_RETURN_STATUSES = ['REQUESTED', 'APPROVED', 'RECEIVED', 'INSPECTING'] as const;
+const IN_PROGRESS_RETURN_STATUSES = ['APPROVED', 'RECEIVED', 'INSPECTING'] as const;
+
+interface AdminSeenTimestamps {
+  orders?: Date;
+  returns?: Date;
+  cancellations?: Date;
+}
+
+interface AdminFeedAccess {
+  canOrders: boolean;
+  canReturns: boolean;
+  seenAt: AdminSeenTimestamps;
+}
+
+async function getAdminFeedAccess(user?: { id?: string; role?: string }): Promise<AdminFeedAccess> {
+  if (!user) {
+    return { canOrders: true, canReturns: true, seenAt: {} };
+  }
+  if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.ADMIN) {
+    return { canOrders: false, canReturns: false, seenAt: {} };
+  }
+
+  const userDoc =
+    user.id && mongoose.isValidObjectId(user.id)
+      ? await User.findById(user.id).select('role customRoleId adminSeenAt').lean()
+      : null;
+
+  const seenAt: AdminSeenTimestamps = (userDoc?.adminSeenAt as AdminSeenTimestamps) || {};
+
+  if (user.role === UserRole.SUPER_ADMIN || !userDoc || !userDoc.customRoleId) {
+    return { canOrders: true, canReturns: true, seenAt };
+  }
+
+  const effective = await resolveEffectivePermissions(user.id!, user.role);
+  const hasAccess = (level?: string) => level === 'view' || level === 'manage';
+  return {
+    canOrders: hasAccess(effective.permissions?.orders),
+    canReturns: hasAccess(effective.permissions?.returns),
+    seenAt,
+  };
+}
+
+async function computeAdminUnreadState(access: AdminFeedAccess) {
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+  const ordersQuery: Record<string, any> = access.seenAt.orders
+    ? {
+        createdAt: { $gt: access.seenAt.orders },
+        status: { $nin: ['EXPIRED', 'CANCELLED'] },
+        paymentStatus: { $ne: 'FAILED' },
+      }
+    : {
+        createdAt: { $gte: sevenDaysAgo },
+        status: { $in: ['PENDING', 'CONFIRMED', 'PROCESSING'] },
+        paymentStatus: { $ne: 'FAILED' },
+      };
+
+  const returnsQuery: Record<string, any> = access.seenAt.returns
+    ? {
+        status: { $ne: 'CANCELLED' },
+        $or: [
+          { requestedAt: { $gt: access.seenAt.returns } },
+          { createdAt: { $gt: access.seenAt.returns } },
+        ],
+      }
+    : {
+        status: 'REQUESTED',
+      };
+
+  const cancelSince = access.seenAt.cancellations || sevenDaysAgo;
+  const cancellationsQuery: Record<string, any> = {
+    $or: [
+      { cancelledAt: { $gt: cancelSince }, cancellationSource: 'CUSTOMER' },
+      { items: { $elemMatch: { cancelledAt: { $gt: cancelSince }, cancellationSource: 'CUSTOMER' } } },
+    ],
+  };
+
+  const [unreadOrders, unreadReturns, unreadCancellations] = await Promise.all([
+    access.canOrders ? Order.countDocuments(ordersQuery) : Promise.resolve(0),
+    access.canReturns ? ReturnRequest.countDocuments(returnsQuery) : Promise.resolve(0),
+    access.canOrders ? Order.countDocuments(cancellationsQuery) : Promise.resolve(0),
+  ]);
+
+  return {
+    unreadOrders,
+    unreadReturns,
+    unreadCancellations,
+    seenAt: {
+      orders: access.seenAt.orders ? new Date(access.seenAt.orders).toISOString() : null,
+      returns: access.seenAt.returns ? new Date(access.seenAt.returns).toISOString() : null,
+      cancellations: access.seenAt.cancellations
+        ? new Date(access.seenAt.cancellations).toISOString()
+        : null,
+    },
+  };
+}
+
+function getCustomerCancelTimestamp(order: any): string | null {
+  const timestamps: number[] = [];
+  if (order?.cancellationSource === 'CUSTOMER' && order?.cancelledAt) {
+    timestamps.push(new Date(order.cancelledAt).getTime());
+  }
+  if (Array.isArray(order?.items)) {
+    for (const item of order.items) {
+      if (item?.cancellationSource === 'CUSTOMER' && item?.cancelledAt) {
+        timestamps.push(new Date(item.cancelledAt).getTime());
+      }
+    }
+  }
+  const valid = timestamps.filter((t) => Number.isFinite(t));
+  if (valid.length === 0) return null;
+  return new Date(Math.max(...valid)).toISOString();
+}
+
+function serializeDashboardReturnItem(doc: any) {
+  const firstItem = Array.isArray(doc.items) && doc.items.length > 0 ? doc.items[0] : null;
+  const exchangeParts = [firstItem?.exchangeColor, firstItem?.exchangeSize].filter(Boolean);
+  const totalQuantity = Array.isArray(doc.items)
+    ? doc.items.reduce((sum: number, item: any) => sum + (Number(item?.quantity) || 1), 0)
+    : 0;
+  const orderObj = doc.orderId && typeof doc.orderId === 'object' ? doc.orderId : null;
+  const userObj = doc.userId && typeof doc.userId === 'object' ? doc.userId : null;
+
+  return {
+    _id: doc._id?.toString() || '',
+    orderId:
+      orderObj?._id?.toString() ||
+      (typeof doc.orderId === 'string' ? doc.orderId : doc.orderId?.toString?.()) ||
+      null,
+    orderNumber: orderObj?.orderNumber || null,
+    customerName: userObj?.name || doc.pickupAddress?.fullName || 'Customer',
+    customerEmail: userObj?.email || '',
+    requestType: doc.requestType === 'EXCHANGE' ? 'EXCHANGE' : 'RETURN',
+    status: doc.status || 'REQUESTED',
+    reason: firstItem?.reason || null,
+    exchangeSummary:
+      doc.requestType === 'EXCHANGE' && exchangeParts.length > 0
+        ? exchangeParts.join(' · ')
+        : null,
+    itemCount: totalQuantity,
+    requestedAt: doc.requestedAt || doc.createdAt,
+  };
+}
 
 interface AuthRequest extends Request {
   user?: {
@@ -40,10 +187,59 @@ function handleControllerError(res: Response, error: unknown): void {
  */
 export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
   try {
-    const [count, latest] = await Promise.all([
+    const access = await getAdminFeedAccess(req.user);
+
+    const [
+      count,
+      latest,
+      pendingReturnCount,
+      activeReturnCount,
+      latestReturn,
+      latestCancellation,
+      unreadState,
+    ] = await Promise.all([
       Order.estimatedDocumentCount(),
       Order.findOne().sort({ createdAt: -1 }).select('_id orderNumber total createdAt').lean(),
+      access.canReturns ? ReturnRequest.countDocuments({ status: 'REQUESTED' }) : Promise.resolve(0),
+      access.canReturns
+        ? ReturnRequest.countDocuments({ status: { $in: [...OPEN_RETURN_STATUSES] } })
+        : Promise.resolve(0),
+      access.canReturns
+        ? ReturnRequest.findOne()
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .select('_id requestType status orderId userId requestedAt createdAt')
+            .populate('orderId', 'orderNumber')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve(null),
+      access.canOrders
+        ? Order.findOne({
+            $or: [
+              { cancellationSource: 'CUSTOMER', cancelledAt: { $exists: true } },
+              { items: { $elemMatch: { cancellationSource: 'CUSTOMER', cancelledAt: { $exists: true } } } },
+            ],
+          })
+            .sort({ updatedAt: -1 })
+            .select('_id orderNumber cancelledAt cancellationSource partiallyCancelled items userId updatedAt')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve(null),
+      computeAdminUnreadState(access),
     ]);
+
+    const latestReturnOrder =
+      latestReturn?.orderId && typeof latestReturn.orderId === 'object'
+        ? (latestReturn.orderId as { orderNumber?: string })
+        : null;
+    const latestReturnUser =
+      latestReturn?.userId && typeof latestReturn.userId === 'object'
+        ? (latestReturn.userId as { name?: string })
+        : null;
+    const latestCancelUser =
+      latestCancellation?.userId && typeof latestCancellation.userId === 'object'
+        ? (latestCancellation.userId as { name?: string })
+        : null;
+    const latestCancelAt = latestCancellation ? getCustomerCancelTimestamp(latestCancellation) : null;
 
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.status(200).json({
@@ -54,6 +250,22 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
         latestOrderNumber: latest?.orderNumber || null,
         latestOrderTotal: latest?.total || 0,
         createdAt: latest?.createdAt || null,
+        pendingReturnCount,
+        activeReturnCount,
+        latestReturnId: latestReturn?._id?.toString() || null,
+        latestReturnType: latestReturn?.requestType || null,
+        latestReturnStatus: latestReturn?.status || null,
+        latestReturnOrderNumber: latestReturnOrder?.orderNumber || null,
+        latestReturnCustomerName: latestReturnUser?.name || null,
+        latestReturnCreatedAt: latestReturn?.requestedAt || latestReturn?.createdAt || null,
+        latestCancelledOrderId: latestCancellation?._id?.toString() || null,
+        latestCancelledOrderNumber: latestCancellation?.orderNumber || null,
+        latestCancelledCustomerName: latestCancelUser?.name || null,
+        latestCancelledAt: latestCancelAt,
+        unreadOrders: unreadState.unreadOrders,
+        unreadReturns: unreadState.unreadReturns,
+        unreadCancellations: unreadState.unreadCancellations,
+        seenAt: unreadState.seenAt,
       },
     });
   } catch (err: unknown) {
@@ -61,6 +273,92 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
       success: false,
       message: 'Failed to poll live orders',
     });
+  }
+};
+
+/**
+ * POST /api/admin/seen
+ * Persists per-admin seen timestamps for orders, returns, or cancellations.
+ */
+export const markAdminSectionSeen = async (req: AuthRequest, res: Response) => {
+  try {
+    const rawSection = typeof req.body?.section === 'string' ? req.body.section.trim().toLowerCase() : '';
+    const allowed = ['orders', 'returns', 'cancellations', 'all'] as const;
+    if (!allowed.includes(rawSection as any)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid section. Expected orders, returns, cancellations, or all.',
+      });
+    }
+
+    const section = rawSection as (typeof allowed)[number];
+    const access = await getAdminFeedAccess(req.user);
+
+    if ((section === 'orders' || section === 'cancellations') && !access.canOrders) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view orders',
+      });
+    }
+    if (section === 'returns' && !access.canReturns) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view returns',
+      });
+    }
+
+    const now = new Date();
+    const updateSet: Record<string, Date> = {};
+    const nextSeenAt: AdminSeenTimestamps = { ...access.seenAt };
+
+    const previousSeenAtMap = {
+      orders: access.seenAt.orders ? new Date(access.seenAt.orders).toISOString() : null,
+      returns: access.seenAt.returns ? new Date(access.seenAt.returns).toISOString() : null,
+      cancellations: access.seenAt.cancellations
+        ? new Date(access.seenAt.cancellations).toISOString()
+        : null,
+    };
+
+    if ((section === 'orders' || section === 'all') && access.canOrders) {
+      updateSet['adminSeenAt.orders'] = now;
+      nextSeenAt.orders = now;
+    }
+    if ((section === 'returns' || section === 'all') && access.canReturns) {
+      updateSet['adminSeenAt.returns'] = now;
+      nextSeenAt.returns = now;
+    }
+    if ((section === 'cancellations' || section === 'all') && access.canOrders) {
+      updateSet['adminSeenAt.cancellations'] = now;
+      nextSeenAt.cancellations = now;
+    }
+
+    if (req.user?.id && mongoose.isValidObjectId(req.user.id) && Object.keys(updateSet).length > 0) {
+      await User.updateOne({ _id: req.user.id }, { $set: updateSet });
+    }
+
+    const unreadState = await computeAdminUnreadState({
+      ...access,
+      seenAt: nextSeenAt,
+    });
+
+    const previousSeenAt =
+      section === 'all' ? previousSeenAtMap : previousSeenAtMap[section];
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        section,
+        seenAt: now.toISOString(),
+        previousSeenAt,
+        previousSeenAtMap,
+        unreadOrders: unreadState.unreadOrders,
+        unreadReturns: unreadState.unreadReturns,
+        unreadCancellations: unreadState.unreadCancellations,
+        seenAtMap: unreadState.seenAt,
+      },
+    });
+  } catch (err: unknown) {
+    return handleControllerError(res, err);
   }
 };
 
@@ -72,14 +370,26 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
 
     // Calculate start of current day in Asia/Kolkata (IST = UTC+5:30)
     const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
     const istNow = new Date(Date.now() + IST_OFFSET_MS);
     const istMidnightUtc = new Date(
       Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS
     );
+    const yesterdayStartUtc = new Date(istMidnightUtc.getTime() - ONE_DAY_MS);
+    const dayBeforeStartUtc = new Date(istMidnightUtc.getTime() - 2 * ONE_DAY_MS);
+    const last7DaysStartUtc = new Date(istMidnightUtc.getTime() - 6 * ONE_DAY_MS);
+    const last30DaysStartUtc = new Date(istMidnightUtc.getTime() - 29 * ONE_DAY_MS);
+    const last365DaysStartUtc = new Date(istMidnightUtc.getTime() - 364 * ONE_DAY_MS);
+
+    const access = await getAdminFeedAccess(req.user);
+    const includeReturns = access.canReturns;
 
     const [
       orderMetrics,
       todayMetrics,
+      periodMetricsRaw,
+      totalProductsCount,
+      totalCustomersCount,
       lowStockCountData,
       lowStockList,
       lastWebhook,
@@ -87,7 +397,11 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       recentEmails,
       recoveryDoc,
       webhookCountsRaw,
-      attemptCountsRaw
+      attemptCountsRaw,
+      returnStatsRaw,
+      requestedReturnsRaw,
+      inProgressReturnsRaw,
+      unreadState
     ] = await Promise.all([
       Order.aggregate([
         {
@@ -122,6 +436,65 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
           },
         },
       ]),
+      Order.aggregate([
+        {
+          $match: {
+            paymentStatus: "PAID",
+            createdAt: { $gte: last365DaysStartUtc },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            todayOrders: { $sum: { $cond: [{ $gte: ["$createdAt", istMidnightUtc] }, 1, 0] } },
+            todayRevenue: { $sum: { $cond: [{ $gte: ["$createdAt", istMidnightUtc] }, "$total", 0] } },
+            yesterdayOrders: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", yesterdayStartUtc] }, { $lt: ["$createdAt", istMidnightUtc] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            yesterdayRevenue: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", yesterdayStartUtc] }, { $lt: ["$createdAt", istMidnightUtc] }] },
+                  "$total",
+                  0,
+                ],
+              },
+            },
+            dayBeforeOrders: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", dayBeforeStartUtc] }, { $lt: ["$createdAt", yesterdayStartUtc] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            dayBeforeRevenue: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gte: ["$createdAt", dayBeforeStartUtc] }, { $lt: ["$createdAt", yesterdayStartUtc] }] },
+                  "$total",
+                  0,
+                ],
+              },
+            },
+            last7DaysOrders: { $sum: { $cond: [{ $gte: ["$createdAt", last7DaysStartUtc] }, 1, 0] } },
+            last7DaysRevenue: { $sum: { $cond: [{ $gte: ["$createdAt", last7DaysStartUtc] }, "$total", 0] } },
+            last30DaysOrders: { $sum: { $cond: [{ $gte: ["$createdAt", last30DaysStartUtc] }, 1, 0] } },
+            last30DaysRevenue: { $sum: { $cond: [{ $gte: ["$createdAt", last30DaysStartUtc] }, "$total", 0] } },
+            last365DaysOrders: { $sum: 1 },
+            last365DaysRevenue: { $sum: "$total" },
+          },
+        },
+      ]),
+      Product.countDocuments({ status: ProductStatus.ACTIVE }),
+      User.countDocuments({ role: UserRole.CUSTOMER }),
       Product.aggregate([
         { $unwind: "$variants" },
         {
@@ -203,7 +576,63 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       ]),
       PaymentAttempt.aggregate([
         { $group: { _id: "$status", count: { $sum: 1 } } }
-      ])
+      ]),
+      includeReturns
+        ? ReturnRequest.aggregate([
+            {
+              $group: {
+                _id: null,
+                pendingReturns: { $sum: { $cond: [{ $eq: ["$status", "REQUESTED"] }, 1, 0] } },
+                inProgressReturns: {
+                  $sum: {
+                    $cond: [{ $in: ["$status", [...IN_PROGRESS_RETURN_STATUSES]] }, 1, 0],
+                  },
+                },
+                pendingExchanges: {
+                  $sum: {
+                    $cond: [
+                      { $and: [{ $eq: ["$status", "REQUESTED"] }, { $eq: ["$requestType", "EXCHANGE"] }] },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                activeExchanges: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $and: [
+                          { $in: ["$status", [...OPEN_RETURN_STATUSES]] },
+                          { $eq: ["$requestType", "EXCHANGE"] },
+                        ],
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+                totalReturns: { $sum: 1 },
+              },
+            },
+          ])
+        : Promise.resolve([]),
+      includeReturns
+        ? ReturnRequest.find({ status: "REQUESTED" })
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .limit(5)
+            .populate("orderId", "orderNumber")
+            .populate("userId", "name email")
+            .lean()
+        : Promise.resolve([]),
+      includeReturns
+        ? ReturnRequest.find({ status: { $in: [...IN_PROGRESS_RETURN_STATUSES] } })
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .limit(5)
+            .populate("orderId", "orderNumber")
+            .populate("userId", "name email")
+            .lean()
+        : Promise.resolve([]),
+      computeAdminUnreadState(access)
     ]);
 
     const m = orderMetrics[0] || {
@@ -278,11 +707,67 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
 
     const isTestData = Boolean(isTestGateway);
 
+    const periodAgg = periodMetricsRaw[0] || {
+      todayOrders: 0,
+      todayRevenue: 0,
+      yesterdayOrders: 0,
+      yesterdayRevenue: 0,
+      dayBeforeOrders: 0,
+      dayBeforeRevenue: 0,
+      last7DaysOrders: 0,
+      last7DaysRevenue: 0,
+      last30DaysOrders: 0,
+      last30DaysRevenue: 0,
+      last365DaysOrders: 0,
+      last365DaysRevenue: 0,
+    };
+
+    const returnAgg = returnStatsRaw[0] || {
+      pendingReturns: 0,
+      inProgressReturns: 0,
+      pendingExchanges: 0,
+      activeExchanges: 0,
+      totalReturns: 0,
+    };
+    const pendingReturnsList = includeReturns
+      ? [...requestedReturnsRaw, ...inProgressReturnsRaw]
+          .slice(0, 5)
+          .map(serializeDashboardReturnItem)
+      : [];
+
     res.status(200).json({
       success: true,
       data: {
         todayOrders: todayMetrics[0]?.todayOrders || 0,
         todayRevenue: todayMetrics[0]?.todayRevenue || 0,
+        periods: {
+          today: {
+            orders: periodAgg.todayOrders,
+            revenue: periodAgg.todayRevenue,
+          },
+          yesterday: {
+            orders: periodAgg.yesterdayOrders,
+            revenue: periodAgg.yesterdayRevenue,
+          },
+          dayBefore: {
+            orders: periodAgg.dayBeforeOrders,
+            revenue: periodAgg.dayBeforeRevenue,
+          },
+          last7Days: {
+            orders: periodAgg.last7DaysOrders,
+            revenue: periodAgg.last7DaysRevenue,
+          },
+          last30Days: {
+            orders: periodAgg.last30DaysOrders,
+            revenue: periodAgg.last30DaysRevenue,
+          },
+          last365Days: {
+            orders: periodAgg.last365DaysOrders,
+            revenue: periodAgg.last365DaysRevenue,
+          },
+        },
+        totalProducts: totalProductsCount || 0,
+        totalCustomers: totalCustomersCount || 0,
         totalOrders: m.totalOrders,
         pendingOrders: m.pendingOrders,
         confirmedOrders: m.confirmedOrders,
@@ -295,6 +780,17 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         revenue: m.revenue,
         lowStockProducts: lowStockProductsCount,
         lowStockList: lowStockList || [],
+        pendingReturns: returnAgg.pendingReturns,
+        inProgressReturns: returnAgg.inProgressReturns,
+        activeReturns: returnAgg.pendingReturns + returnAgg.inProgressReturns,
+        pendingExchanges: returnAgg.pendingExchanges,
+        activeExchanges: returnAgg.activeExchanges,
+        totalReturns: returnAgg.totalReturns,
+        pendingReturnsList,
+        unreadOrders: unreadState.unreadOrders,
+        unreadReturns: unreadState.unreadReturns,
+        unreadCancellations: unreadState.unreadCancellations,
+        seenAt: unreadState.seenAt,
         isTestData,
         services: {
           database: {
@@ -343,32 +839,35 @@ export const getDashboardTrend = async (req: AuthRequest, res: Response) => {
     const rawDays = parseInt(req.query.days as string, 10);
     const days = rawDays === 30 ? 30 : 7;
 
-    const now = new Date();
-    const dateList: string[] = [];
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const istNow = new Date(Date.now() + IST_OFFSET_MS);
+    const istTodayMidnightUtc = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS
+    );
 
-    // Local/calendar dates YYYY-MM-DD
+    const dateList: string[] = [];
     for (let i = days - 1; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
+      const d = new Date(istNow.getTime() - i * ONE_DAY_MS);
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
       dateList.push(`${yyyy}-${mm}-${dd}`);
     }
 
-    const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    startDate.setHours(0, 0, 0, 0);
+    const startDate = new Date(istTodayMidnightUtc.getTime() - (days - 1) * ONE_DAY_MS);
 
     const aggregates = await Order.aggregate([
       {
         $match: {
           createdAt: { $gte: startDate },
-          status: { $ne: 'CANCELLED' },
+          paymentStatus: 'PAID',
         },
       },
       {
         $group: {
           _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$createdAt' },
+            $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' },
           },
           revenue: { $sum: '$total' },
           orders: { $sum: 1 },
@@ -406,6 +905,232 @@ export const getDashboardTrend = async (req: AuthRequest, res: Response) => {
       data: {
         days,
         items,
+      },
+    });
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+function parseIstDateStartUtc(dateStr: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
+  if (
+    Number.isNaN(dt.getTime()) ||
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  return new Date(dt.getTime() - IST_OFFSET_MS);
+}
+
+function formatIstDateStr(utcDate: Date): string {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  return new Date(utcDate.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export const getDashboardSalesByRange = async (req: AuthRequest, res: Response) => {
+  try {
+    const preset = String(req.query.preset || 'today').toLowerCase();
+    const rawStart = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+    const rawEnd = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const istNow = new Date(Date.now() + IST_OFFSET_MS);
+    const istTodayMidnightUtc = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS
+    );
+
+    let startUtc: Date;
+    let endUtc: Date;
+
+    if (preset === 'custom' || (rawStart && rawEnd)) {
+      const parsedStart = parseIstDateStartUtc(rawStart);
+      const parsedEndStart = parseIstDateStartUtc(rawEnd);
+      if (!parsedStart || !parsedEndStart) {
+        res.status(400).json({
+          success: false,
+          message: 'Please provide valid startDate and endDate in YYYY-MM-DD format.',
+        });
+        return;
+      }
+      if (parsedStart.getTime() > parsedEndStart.getTime()) {
+        res.status(400).json({
+          success: false,
+          message: 'Start date cannot be after end date.',
+        });
+        return;
+      }
+      startUtc = parsedStart;
+      endUtc = new Date(parsedEndStart.getTime() + ONE_DAY_MS - 1);
+    } else if (preset === 'yesterday') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() - 1);
+    } else if (preset === 'day_before') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 2 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() - ONE_DAY_MS - 1);
+    } else if (preset === 'last_7_days') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 6 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    } else if (preset === 'last_30_days') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 29 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    } else if (preset === 'last_365_days') {
+      startUtc = new Date(istTodayMidnightUtc.getTime() - 364 * ONE_DAY_MS);
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    } else {
+      // default: today
+      startUtc = istTodayMidnightUtc;
+      endUtc = new Date(istTodayMidnightUtc.getTime() + ONE_DAY_MS - 1);
+    }
+
+    const startDateStr = formatIstDateStr(startUtc);
+    const endDateStr = formatIstDateStr(endUtc);
+    const spanDays = Math.max(1, Math.round((endUtc.getTime() - startUtc.getTime() + 1) / ONE_DAY_MS));
+    const granularity: 'hourly' | 'daily' | 'monthly' =
+      spanDays <= 1 ? 'hourly' : spanDays <= 45 ? 'daily' : 'monthly';
+
+    const dateFormat =
+      granularity === 'hourly' ? '%H' : granularity === 'daily' ? '%Y-%m-%d' : '%Y-%m';
+
+    const [statusAggRaw, trendAggRaw] = await Promise.all([
+      Order.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startUtc, $lte: endUtc },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            pendingOrders: { $sum: { $cond: [{ $eq: ['$status', 'PENDING'] }, 1, 0] } },
+            confirmedOrders: { $sum: { $cond: [{ $eq: ['$status', 'CONFIRMED'] }, 1, 0] } },
+            processingOrders: { $sum: { $cond: [{ $eq: ['$status', 'PROCESSING'] }, 1, 0] } },
+            shippedOrders: { $sum: { $cond: [{ $eq: ['$status', 'SHIPPED'] }, 1, 0] } },
+            deliveredOrders: { $sum: { $cond: [{ $eq: ['$status', 'DELIVERED'] }, 1, 0] } },
+            cancelledOrders: { $sum: { $cond: [{ $eq: ['$status', 'CANCELLED'] }, 1, 0] } },
+            paidOrders: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, 1, 0] } },
+            paidRevenue: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, '$total', 0] } },
+            failedPayments: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'FAILED'] }, 1, 0] } },
+          },
+        },
+      ]),
+      Order.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startUtc, $lte: endUtc },
+            paymentStatus: 'PAID',
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: dateFormat, date: '$createdAt', timezone: '+05:30' },
+            },
+            revenue: { $sum: '$total' },
+            orders: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const agg = statusAggRaw[0];
+    const paidRevenue = agg?.paidRevenue || 0;
+    const paidOrders = agg?.paidOrders || 0;
+    const totalOrders = agg?.totalOrders || 0;
+    const failedPayments = agg?.failedPayments || 0;
+    const averageOrderValue = paidOrders > 0 ? Math.round(paidRevenue / paidOrders) : 0;
+
+    const trendMap = new Map<string, { revenue: number; orders: number }>();
+    for (const row of trendAggRaw) {
+      if (row._id) {
+        trendMap.set(String(row._id), {
+          revenue: row.revenue || 0,
+          orders: row.orders || 0,
+        });
+      }
+    }
+
+    const trend: Array<{ date: string; label: string; weekday: string; revenue: number; orders: number }> = [];
+    if (granularity === 'hourly') {
+      for (let h = 0; h < 24; h++) {
+        const key = String(h).padStart(2, '0');
+        const entry = trendMap.get(key) || { revenue: 0, orders: 0 };
+        const hour12 = h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`;
+        trend.push({
+          date: `${startDateStr} ${key}:00`,
+          label: hour12,
+          weekday: h % 4 === 0 ? hour12 : '',
+          revenue: entry.revenue,
+          orders: entry.orders,
+        });
+      }
+    } else if (granularity === 'daily') {
+      const startDayUtc = parseIstDateStartUtc(startDateStr)!;
+      for (let i = 0; i < spanDays; i++) {
+        const dUtc = new Date(startDayUtc.getTime() + i * ONE_DAY_MS);
+        const dateKey = formatIstDateStr(dUtc);
+        const [y, m, d] = dateKey.split('-').map(Number);
+        const cal = new Date(y, m - 1, d);
+        const entry = trendMap.get(dateKey) || { revenue: 0, orders: 0 };
+        trend.push({
+          date: dateKey,
+          label: cal.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          weekday: cal.toLocaleDateString('en-US', { weekday: 'short' }),
+          revenue: entry.revenue,
+          orders: entry.orders,
+        });
+      }
+    } else {
+      const [sy, sm] = startDateStr.split('-').map(Number);
+      const [ey, em] = endDateStr.split('-').map(Number);
+      let curY = sy;
+      let curM = sm;
+      while (curY < ey || (curY === ey && curM <= em)) {
+        const monthKey = `${curY}-${String(curM).padStart(2, '0')}`;
+        const cal = new Date(curY, curM - 1, 1);
+        const label = cal.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const entry = trendMap.get(monthKey) || { revenue: 0, orders: 0 };
+        trend.push({
+          date: monthKey,
+          label,
+          weekday: cal.toLocaleDateString('en-US', { month: 'short' }),
+          revenue: entry.revenue,
+          orders: entry.orders,
+        });
+        curM += 1;
+        if (curM > 12) {
+          curM = 1;
+          curY += 1;
+        }
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        preset,
+        granularity,
+        startDate: startDateStr,
+        endDate: endDateStr,
+        paidRevenue,
+        paidOrders,
+        totalOrders,
+        pendingOrders: agg?.pendingOrders || 0,
+        confirmedOrders: agg?.confirmedOrders || 0,
+        processingOrders: agg?.processingOrders || 0,
+        shippedOrders: agg?.shippedOrders || 0,
+        deliveredOrders: agg?.deliveredOrders || 0,
+        cancelledOrders: agg?.cancelledOrders || 0,
+        failedPayments,
+        averageOrderValue,
+        trend,
       },
     });
   } catch (error: any) {
@@ -485,7 +1210,17 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
       query.$or = orderOrClauses;
     }
 
-    if (status) query.status = status;
+    if (status === 'CANCELLED') {
+      const cancelCondition = { $or: [{ status: 'CANCELLED' }, { partiallyCancelled: true }] };
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, cancelCondition];
+        delete query.$or;
+      } else {
+        query.$or = cancelCondition.$or;
+      }
+    } else if (status) {
+      query.status = status;
+    }
     if (paymentStatus) query.paymentStatus = paymentStatus;
 
     const sortField = (req.query.sortField as string) || 'createdAt';

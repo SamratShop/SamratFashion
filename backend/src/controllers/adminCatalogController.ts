@@ -37,6 +37,26 @@ function isStandaloneTransactionUnsupported(error: unknown): boolean {
   return message.includes("Transaction numbers are only allowed on a replica set member or mongos");
 }
 
+/**
+ * Restores `isAvailable = true` for in-stock variants when an ARCHIVED product is
+ * re-activated via either `updateProduct` or `updateProductStatus`.
+ * Counteracts `deleteProduct`'s auto-archive which sets `isAvailable = false` on all variants.
+ */
+function restoreArchivedVariantsIfAllDisabled<T extends { stock?: number; isAvailable?: boolean }>(
+  variants?: T[]
+): boolean {
+  if (!Array.isArray(variants) || variants.length === 0) return false;
+  if (variants.some((v) => v.isAvailable)) return false;
+  let changed = false;
+  for (const v of variants) {
+    if ((v.stock ?? 0) > 0) {
+      v.isAvailable = true;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 const REVALIDATE_TIMEOUT_MS = 5000;
 const DEFAULT_FRONTEND_URL = "https://samratfashion.netlify.app";
 
@@ -593,6 +613,24 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
       ...(existingProduct.variants?.flatMap((v) => v.images || []) || []),
     ]);
 
+    // If re-activating an ARCHIVED product via full edit, restore variant availability
+    // when all variants were disabled by auto-archive.
+    if (
+      existingProduct.status === ProductStatus.ARCHIVED &&
+      data.status === ProductStatus.ACTIVE
+    ) {
+      if (Array.isArray(data.variants)) {
+        restoreArchivedVariantsIfAllDisabled(data.variants);
+      } else if (Array.isArray(existingProduct.variants)) {
+        const clonedVariants = existingProduct.variants.map((v: any) =>
+          typeof v.toObject === "function" ? v.toObject() : { ...v }
+        );
+        if (restoreArchivedVariantsIfAllDisabled(clonedVariants)) {
+          (data as any).variants = clonedVariants;
+        }
+      }
+    }
+
     const product = await Product.findByIdAndUpdate(req.params.id, data, { returnDocument: 'after' })
       .catch((error) => {
         if (isDuplicateSkuError(error)) {
@@ -789,6 +827,13 @@ export const updateProductStatus = async (req: AuthRequest, res: Response, next:
 
     const prevStatus = product.status;
     product.status = status;
+
+    // When restoring an archived product to ACTIVE, re-enable variants that were
+    // bulk-disabled by deleteProduct's auto-archive if none are currently available.
+    if (status === ProductStatus.ACTIVE && prevStatus === ProductStatus.ARCHIVED) {
+      restoreArchivedVariantsIfAllDisabled(product.variants);
+    }
+
     await product.save();
 
     await AuditLog.create({
@@ -801,6 +846,7 @@ export const updateProductStatus = async (req: AuthRequest, res: Response, next:
     });
 
     invalidateCatalogCache();
+    void triggerFrontendRevalidation(product.slug);
     res.status(200).json({ success: true, data: product });
   } catch (error) { next(error); }
 };

@@ -399,6 +399,48 @@ async function runTests() {
     }
     check(auth401Caught, "3.4 Auth error handled safely");
 
+    // 3.2b 403 Upstream Permission / IP Whitelist Simulation
+    axiosInst.defaults.adapter = async () => {
+      const err403: any = new Error("Request failed with status code 403");
+      err403.response = {
+        status: 403,
+        data: {
+          success: false,
+          error: {
+            code: "FORBIDDEN",
+            title: "ProxiedDomainError",
+            detail: "Source IP not allowed for this API key."
+          }
+        }
+      };
+      throw err403;
+    };
+
+    let forbidden403Caught = false;
+    try {
+      await provider.getMultiCourierRates({
+        originPostalCode: "229402",
+        destinationPostalCode: "560001",
+        weightGrams: 500,
+        lengthCm: 10,
+        widthCm: 10,
+        heightCm: 10,
+        paymentMode: "prepaid",
+        orderValuePaise: 100000
+      });
+    } catch (e: any) {
+      forbidden403Caught = true;
+      check(
+        e instanceof AppError &&
+          e.statusCode === 403 &&
+          e.code === "FORBIDDEN" &&
+          e.message.includes("Source IP not allowed for this API key.") &&
+          !e.message.includes("Admin role required"),
+        "3.4b Upstream 403 surfaces provider error detail instead of misleading admin role message"
+      );
+    }
+    check(forbidden403Caught, "3.4c Upstream 403 error handled safely");
+
     // 3.3 Empty Available Couriers Simulation
     axiosInst.defaults.adapter = async (config: any) => ({
       status: 200,

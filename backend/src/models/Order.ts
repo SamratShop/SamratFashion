@@ -186,6 +186,8 @@ export interface IOrder extends Document {
   trackingTokenExpiresAt?: Date;
   trackingTokenRevokedAt?: Date;
   expiryCleanup?: IOrderExpiryCleanup;
+  exchangeForReturnId?: mongoose.Types.ObjectId;
+  exchangeSourceOrderNumber?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -351,6 +353,8 @@ const OrderSchema = new Schema<IOrder>(
     // Snapshot of when the order was marked delivered (return-window anchor that is
     // unaffected by later status/update churn).
     deliveredAt: { type: Date },
+    exchangeForReturnId: { type: Schema.Types.ObjectId, ref: 'ReturnRequest' },
+    exchangeSourceOrderNumber: { type: String, trim: true },
     // Cancellation snapshot: keeps the admin panel and customer timeline accurate even
     // when the automatic refund is still pending or needs manual intervention.
     cancelledAt: { type: Date },
