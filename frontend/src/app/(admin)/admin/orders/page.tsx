@@ -81,8 +81,26 @@ const STATUS_TABS = [
   { id: "RETURNS", label: "Returns", status: "RETURN_REQUESTED" },
 ];
 
-const STATUS_OPTIONS = ["", "PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED", "RETURN_REQUESTED", "RETURNED"];
+interface OrdersSummary {
+  totalOrders: number;
+  todayOrders: number;
+  processingOrders: number;
+  awaitingPaymentOrders: number;
+  shippedOrders: number;
+  paidOrders: number;
+  cancelledOrders: number;
+  expiredOrders: number;
+}
+
+const STATUS_OPTIONS = ["", "PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED", "EXPIRED", "RETURN_REQUESTED", "RETURNED"];
 const PAYMENT_OPTIONS = ["", "PAID", "PENDING", "FAILED", "REFUNDED"];
+const PAYMENT_LABELS: Record<string, string> = {
+  "": "All Payments",
+  PAID: "Paid Only",
+  PENDING: "Pending",
+  FAILED: "Failed",
+  REFUNDED: "Refunded",
+};
 const EXPORT_RANGES = [
   { value: "today", label: "Today" },
   { value: "3d", label: "Last 3 days" },
@@ -365,16 +383,21 @@ function AdminOrdersContent() {
   }, [urlSynced, statusFilter]);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportStatus, setExportStatus] = useState("");
+  const [exportPayment, setExportPayment] = useState("");
   const [exportingRange, setExportingRange] = useState<string | null>(null);
   const [customStart, setCustomStart] = useState(() => toDateInputValue(new Date()));
   const [customEnd, setCustomEnd] = useState(() => toDateInputValue(new Date()));
 
-  const [summary, setSummary] = useState({
+  const [summary, setSummary] = useState<OrdersSummary>({
     totalOrders: 0,
     todayOrders: 0,
     processingOrders: 0,
     awaitingPaymentOrders: 0,
     shippedOrders: 0,
+    paidOrders: 0,
+    cancelledOrders: 0,
+    expiredOrders: 0,
   });
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [bulkUpdating, setBulkUpdating] = useState(false);
@@ -453,7 +476,17 @@ function AdminOrdersContent() {
       setTotalPages(response.data.data.totalPages);
       setTotal(response.data.data.total || 0);
       if (response.data.data.summary) {
-        setSummary(response.data.data.summary);
+        const s = response.data.data.summary;
+        setSummary({
+          totalOrders: s.totalOrders ?? 0,
+          todayOrders: s.todayOrders ?? 0,
+          processingOrders: s.processingOrders ?? 0,
+          awaitingPaymentOrders: s.awaitingPaymentOrders ?? 0,
+          shippedOrders: s.shippedOrders ?? 0,
+          paidOrders: s.paidOrders ?? 0,
+          cancelledOrders: s.cancelledOrders ?? 0,
+          expiredOrders: s.expiredOrders ?? 0,
+        });
       }
     } catch (err: unknown) {
       if (err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "CanceledError") {
@@ -486,8 +519,8 @@ function AdminOrdersContent() {
     try {
       const params: Record<string, string> = { range };
       if (debouncedSearch) params.search = debouncedSearch;
-      if (statusFilter) params.status = statusFilter;
-      if (paymentFilter) params.paymentStatus = paymentFilter;
+      if (exportStatus) params.status = exportStatus;
+      if (exportPayment) params.paymentStatus = exportPayment;
       if (range === "custom") {
         params.startDate = customStart;
         params.endDate = customEnd;
@@ -529,7 +562,7 @@ function AdminOrdersContent() {
     } finally {
       setExportingRange(null);
     }
-  }, [debouncedSearch, statusFilter, paymentFilter, customStart, customEnd]);
+  }, [debouncedSearch, exportStatus, exportPayment, customStart, customEnd]);
 
   const handleBulkStatusUpdate = async (newStatus: string) => {
     if (selectedOrderIds.length === 0) return;
@@ -810,7 +843,16 @@ function AdminOrdersContent() {
           {/* Export Dropdown */}
           <div className="relative" ref={exportMenuRef}>
             <button
-              onClick={() => { setExportOpen(!exportOpen); setStatusOpen(false); setPaymentOpen(false); }}
+              onClick={() => {
+                const nextOpen = !exportOpen;
+                if (nextOpen) {
+                  setExportStatus(statusFilter);
+                  setExportPayment(paymentFilter);
+                }
+                setExportOpen(nextOpen);
+                setStatusOpen(false);
+                setPaymentOpen(false);
+              }}
               disabled={!!exportingRange}
               className="flex items-center gap-1.5 px-3.5 py-2 border border-outline-variant/60 text-on-surface text-xs font-bold rounded-lg hover:bg-surface-container transition-colors disabled:opacity-60 disabled:cursor-not-allowed shadow-xs"
               aria-haspopup="menu"
@@ -823,9 +865,44 @@ function AdminOrdersContent() {
 
             {exportOpen && (
               <div
-                className="absolute right-0 top-full mt-1.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-[0_12px_40px_rgba(15,23,42,0.12)] z-30 w-[260px] overflow-hidden p-1"
+                style={{ transformOrigin: "top right" }}
+                className="absolute right-0 top-full mt-1.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-[0_12px_40px_rgba(15,23,42,0.12)] z-30 w-[280px] overflow-hidden p-1 transition-[opacity,transform] duration-150 ease-out"
                 role="menu"
               >
+                <div className="p-2.5 border-b border-outline-variant/20 space-y-2">
+                  <p className="font-mono text-[10px] uppercase font-bold tracking-wider text-outline">
+                    Export filters (starting from page filters)
+                  </p>
+                  <label className="block text-[11px] text-on-surface-variant">
+                    Status
+                    <select
+                      value={exportStatus}
+                      onChange={(e) => setExportStatus(e.target.value)}
+                      className="mt-1 w-full px-2 py-1.5 bg-surface-container-low border border-outline-variant/30 rounded-md text-on-surface text-xs focus:outline-none focus:border-primary"
+                    >
+                      {STATUS_OPTIONS.map((s) => (
+                        <option key={s || "ALL"} value={s}>
+                          {s || "All Statuses"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-[11px] text-on-surface-variant">
+                    Payment
+                    <select
+                      value={exportPayment}
+                      onChange={(e) => setExportPayment(e.target.value)}
+                      className="mt-1 w-full px-2 py-1.5 bg-surface-container-low border border-outline-variant/30 rounded-md text-on-surface text-xs focus:outline-none focus:border-primary"
+                    >
+                      {PAYMENT_OPTIONS.map((p) => (
+                        <option key={p || "ALL"} value={p}>
+                          {PAYMENT_LABELS[p] ?? p}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
                 <div className="px-3 pt-2.5 pb-1 font-mono text-[10px] uppercase font-bold tracking-wider text-outline">
                   Export by date range
                 </div>
@@ -887,7 +964,7 @@ function AdminOrdersContent() {
       </div>
 
       {/* Interactive KPI Summary Cards Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <button
           type="button"
           onClick={() => { setStatusFilter(""); setPaymentFilter(""); setPage(1); }}
@@ -901,7 +978,28 @@ function AdminOrdersContent() {
             <span className="font-mono text-[10px] font-bold tracking-wider uppercase">Total Orders</span>
             <span className="material-symbols-outlined text-[18px] text-primary">shopping_bag</span>
           </div>
-          <span className="text-2xl font-bold font-mono text-on-surface">{summary.totalOrders}</span>
+          <div>
+            <span className="text-2xl font-bold font-mono text-on-surface tabular-nums block">{summary.totalOrders}</span>
+            <span className="text-[10px] font-mono text-on-surface-variant tabular-nums block mt-0.5">
+              {summary.paidOrders} Paid · {summary.cancelledOrders + summary.expiredOrders} Cancelled/Expired
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setPaymentFilter(prev => prev === "PAID" ? "" : "PAID"); setPage(1); }}
+          className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
+            paymentFilter === "PAID"
+              ? "border-emerald-600 ring-2 ring-emerald-500/20 bg-emerald-500/[0.04]"
+              : "border-outline-variant/30 hover:border-emerald-300 hover:shadow-sm"
+          }`}
+        >
+          <div className="flex items-center justify-between text-on-surface-variant mb-1.5">
+            <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-emerald-700">Paid Orders</span>
+            <span className="material-symbols-outlined text-[18px] text-emerald-600">payments</span>
+          </div>
+          <span className="text-2xl font-bold font-mono text-emerald-900 tabular-nums">{summary.paidOrders}</span>
         </button>
 
         <button
@@ -955,7 +1053,7 @@ function AdminOrdersContent() {
         <button
           type="button"
           onClick={() => { setStatusFilter(prev => prev === "CONFIRMED" ? "" : "CONFIRMED"); setPage(1); }}
-          className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all col-span-2 sm:col-span-1 ${
+          className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
             statusFilter === "CONFIRMED"
               ? "border-sky-600 ring-2 ring-sky-500/20 bg-sky-500/[0.04]"
               : "border-outline-variant/30 hover:border-sky-300 hover:shadow-sm"
