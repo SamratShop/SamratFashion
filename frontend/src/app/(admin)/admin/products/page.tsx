@@ -35,6 +35,7 @@ interface ProductVariantSummary {
   hasOutOfStock: boolean;
   hasLowStock: boolean;
   lowStockVariantCount: number;
+  disabledVariantCount: number;
 }
 
 function summarizeProductVariants(variants: RawVariant[] = []): ProductVariantSummary {
@@ -44,12 +45,16 @@ function summarizeProductVariants(variants: RawVariant[] = []): ProductVariantSu
   let hasOutOfStock = false;
   let hasLowStock = false;
   let lowStockVariantCount = 0;
+  let disabledVariantCount = 0;
 
   variants.forEach((v) => {
     const color = (v.color || "Standard").trim();
     const size = (v.size || "Standard").trim();
     const stock = typeof v.stock === "number" ? v.stock : 0;
     const threshold = typeof v.reorderThreshold === "number" ? v.reorderThreshold : 5;
+    if ((v as { isAvailable?: boolean }).isAvailable === false) {
+      disabledVariantCount++;
+    }
 
     totalStock += stock;
     if (stock === 0) hasOutOfStock = true;
@@ -93,6 +98,7 @@ function summarizeProductVariants(variants: RawVariant[] = []): ProductVariantSu
     hasOutOfStock,
     hasLowStock,
     lowStockVariantCount,
+    disabledVariantCount,
   };
 }
 
@@ -824,7 +830,14 @@ export default function AdminProductsPage() {
                             <span className="font-bold text-xs text-on-surface">
                               {summary.totalStock.toLocaleString("en-IN")} units
                             </span>
-                            {summary.hasOutOfStock ? (
+                            {summary.disabledVariantCount > 0 ? (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-red-700 font-label-caps">
+                                <span className="material-symbols-outlined text-[12px]">visibility_off</span>
+                                {summary.disabledVariantCount === summary.totalVariants
+                                  ? "All variants disabled"
+                                  : `${summary.disabledVariantCount} disabled`}
+                              </span>
+                            ) : summary.hasOutOfStock ? (
                               <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-error font-label-caps">
                                 <span className="material-symbols-outlined text-[12px]">cancel</span>
                                 OOS in size
