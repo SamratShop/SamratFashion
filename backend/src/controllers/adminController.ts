@@ -1313,6 +1313,18 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
             shippedOrders: [
               { $match: { status: "SHIPPED" } },
               { $count: "count" }
+            ],
+            paidOrders: [
+              { $match: { paymentStatus: "PAID" } },
+              { $count: "count" }
+            ],
+            cancelledOrders: [
+              { $match: { status: "CANCELLED" } },
+              { $count: "count" }
+            ],
+            expiredOrders: [
+              { $match: { status: "EXPIRED" } },
+              { $count: "count" }
             ]
           }
         }
@@ -1326,6 +1338,9 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
       processingOrders: firstFacet?.processingOrders?.[0]?.count || 0,
       awaitingPaymentOrders: firstFacet?.awaitingPaymentOrders?.[0]?.count || 0,
       shippedOrders: firstFacet?.shippedOrders?.[0]?.count || 0,
+      paidOrders: firstFacet?.paidOrders?.[0]?.count || 0,
+      cancelledOrders: firstFacet?.cancelledOrders?.[0]?.count || 0,
+      expiredOrders: firstFacet?.expiredOrders?.[0]?.count || 0,
     };
 
     // Enrich the 10 fetched orders with authoritative financial payment and refund records
