@@ -58,7 +58,7 @@ async function getAdminFeedAccess(user?: { id?: string; role?: string }): Promis
   };
 }
 
-async function computeAdminUnreadState(access: AdminFeedAccess) {
+async function computeAdminUnreadState(access: AdminFeedAccess, includeItems = false) {
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
   const ordersQuery: Record<string, any> = access.seenAt.orders
@@ -93,16 +93,69 @@ async function computeAdminUnreadState(access: AdminFeedAccess) {
     ],
   };
 
-  const [unreadOrders, unreadReturns, unreadCancellations] = await Promise.all([
-    access.canOrders ? Order.countDocuments(ordersQuery) : Promise.resolve(0),
-    access.canReturns ? ReturnRequest.countDocuments(returnsQuery) : Promise.resolve(0),
-    access.canOrders ? Order.countDocuments(cancellationsQuery) : Promise.resolve(0),
-  ]);
+  const [unreadOrders, unreadReturns, unreadCancellations, recentOrders, recentReturns, recentCancellations] =
+    await Promise.all([
+      access.canOrders ? Order.countDocuments(ordersQuery) : Promise.resolve(0),
+      access.canReturns ? ReturnRequest.countDocuments(returnsQuery) : Promise.resolve(0),
+      access.canOrders ? Order.countDocuments(cancellationsQuery) : Promise.resolve(0),
+      includeItems && access.canOrders
+        ? Order.find(ordersQuery)
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .select('_id orderNumber total shippingAddress.fullName userId createdAt')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve([]),
+      includeItems && access.canReturns
+        ? ReturnRequest.find(returnsQuery)
+            .sort({ requestedAt: -1, createdAt: -1 })
+            .limit(5)
+            .select('_id requestType status orderId userId requestedAt createdAt')
+            .populate('orderId', 'orderNumber')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve([]),
+      includeItems && access.canOrders
+        ? Order.find(cancellationsQuery)
+            .sort({ updatedAt: -1 })
+            .limit(5)
+            .select('_id orderNumber cancelledAt cancellationSource items userId updatedAt')
+            .populate('userId', 'name')
+            .lean()
+        : Promise.resolve([]),
+    ]);
 
   return {
     unreadOrders,
     unreadReturns,
     unreadCancellations,
+    unreadItems: includeItems
+      ? {
+          orders: (recentOrders as any[]).map((o) => ({
+            _id: o._id?.toString() || '',
+            orderNumber: o.orderNumber || '',
+            total: Number(o.total) || 0,
+            customerName: o.userId?.name || o.shippingAddress?.fullName || 'Customer',
+            createdAt: o.createdAt,
+          })),
+          returns: (recentReturns as any[]).map((r) => ({
+            _id: r._id?.toString() || '',
+            orderId:
+              (typeof r.orderId === 'object' ? r.orderId?._id?.toString() : r.orderId?.toString()) || '',
+            orderNumber: (typeof r.orderId === 'object' ? r.orderId?.orderNumber : null) || null,
+            requestType: r.requestType === 'EXCHANGE' ? 'EXCHANGE' : 'RETURN',
+            status: r.status || 'REQUESTED',
+            customerName: r.userId?.name || 'Customer',
+            createdAt: r.requestedAt || r.createdAt,
+          })),
+          cancellations: (recentCancellations as any[]).map((c) => ({
+            _id: c._id?.toString() || '',
+            orderNumber: c.orderNumber || '',
+            customerName: c.userId?.name || 'Customer',
+            cancelledAt: getCustomerCancelTimestamp(c) || c.updatedAt,
+          })),
+        }
+      : undefined,
     seenAt: {
       orders: access.seenAt.orders ? new Date(access.seenAt.orders).toISOString() : null,
       returns: access.seenAt.returns ? new Date(access.seenAt.returns).toISOString() : null,
@@ -224,7 +277,7 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
             .populate('userId', 'name')
             .lean()
         : Promise.resolve(null),
-      computeAdminUnreadState(access),
+      computeAdminUnreadState(access, true),
     ]);
 
     const latestReturnOrder =
@@ -265,6 +318,7 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
         unreadOrders: unreadState.unreadOrders,
         unreadReturns: unreadState.unreadReturns,
         unreadCancellations: unreadState.unreadCancellations,
+        unreadItems: unreadState.unreadItems,
         seenAt: unreadState.seenAt,
       },
     });
@@ -790,6 +844,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         unreadOrders: unreadState.unreadOrders,
         unreadReturns: unreadState.unreadReturns,
         unreadCancellations: unreadState.unreadCancellations,
+        unreadItems: unreadState.unreadItems,
         seenAt: unreadState.seenAt,
         isTestData,
         services: {
@@ -1575,11 +1630,17 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
         ? payment.refundedAmount
         : settledPaise / 100;
 
+    const orderObj = order.toObject();
+    const sortedStaffNotes = [...(orderObj.staffNotes || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
     res.status(200).json({
       success: true,
       data: {
         order: {
-          ...order.toObject(),
+          ...orderObj,
+          staffNotes: sortedStaffNotes,
           refundedAmount: Math.round(settledRefundAmount * 100) / 100,
           financialSummary: {
             originalPaid: Math.round(originalPaid * 100) / 100,
@@ -1600,6 +1661,80 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
     });
   } catch (error: any) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+export const addOrderStaffNote = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) throw new AppError('Unauthorized', 401);
+
+    const id = req.params.id as string;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new AppError('Invalid order ID format', 400);
+    }
+
+    const rawText = req.body?.text;
+    const text = typeof rawText === 'string' ? rawText.trim() : '';
+    if (!text) {
+      throw new AppError('Staff note text is required', 400);
+    }
+    if (text.length > 2000) {
+      throw new AppError('Staff note cannot exceed 2000 characters', 400);
+    }
+
+    const actorDoc = mongoose.isValidObjectId(req.user.id)
+      ? await User.findById(req.user.id).select('name email').lean()
+      : null;
+    const actorName = actorDoc?.name?.trim() || actorDoc?.email || req.user.role || 'Admin';
+
+    const noteEntry = {
+      text,
+      createdBy: {
+        id: mongoose.isValidObjectId(req.user.id)
+          ? new mongoose.Types.ObjectId(req.user.id)
+          : undefined,
+        name: actorName,
+      },
+      createdAt: new Date(),
+    };
+
+    const updatedOrder = await Order.findByIdAndUpdate(
+      id,
+      { $push: { staffNotes: noteEntry } },
+      { returnDocument: 'after' }
+    );
+
+    if (!updatedOrder) {
+      throw new AppError('Order not found', 404);
+    }
+
+    try {
+      await AuditLog.create({
+        actorId: req.user.id,
+        actorRole: req.user.role || 'ADMIN',
+        action: 'ADMIN_ORDER_STAFF_NOTE_ADDED',
+        entityType: 'ORDER',
+        entityId: updatedOrder._id,
+        metadata: { actorName, noteLength: text.length },
+      });
+    } catch (auditErr) {
+      console.error(`[STAFF-NOTES] Failed to write audit log for order ${id}:`, auditErr);
+    }
+
+    const sortedNotes = [...(updatedOrder.staffNotes || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    res.status(201).json({
+      success: true,
+      data: {
+        note: sortedNotes[0] || noteEntry,
+        staffNotes: sortedNotes,
+      },
+      message: 'Staff note added.',
+    });
+  } catch (error: unknown) {
+    handleControllerError(res, error);
   }
 };
 

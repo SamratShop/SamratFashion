@@ -146,6 +146,16 @@ export interface IOrderExpiryCleanup {
   completedAt?: Date;
 }
 
+export interface IStaffNote {
+  _id?: mongoose.Types.ObjectId;
+  text: string;
+  createdBy: {
+    id?: mongoose.Types.ObjectId;
+    name: string;
+  };
+  createdAt: Date;
+}
+
 export interface IOrder extends Document {
   orderNumber: string;
   userId: mongoose.Types.ObjectId;
@@ -188,6 +198,7 @@ export interface IOrder extends Document {
   expiryCleanup?: IOrderExpiryCleanup;
   exchangeForReturnId?: mongoose.Types.ObjectId;
   exchangeSourceOrderNumber?: string;
+  staffNotes?: IStaffNote[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -309,6 +320,15 @@ const CancellationOperationSchema = new Schema<ICancellationOperation>({
   updatedAt: { type: Date }
 }, { _id: false });
 
+const StaffNoteSchema = new Schema<IStaffNote>({
+  text: { type: String, required: true, trim: true, maxlength: 2000 },
+  createdBy: {
+    id: { type: Schema.Types.ObjectId, ref: 'User' },
+    name: { type: String, required: true, trim: true },
+  },
+  createdAt: { type: Date, default: Date.now },
+}, { _id: true });
+
 const OrderSchema = new Schema<IOrder>(
   {
     orderNumber: { type: String, required: true, unique: true },
@@ -355,6 +375,7 @@ const OrderSchema = new Schema<IOrder>(
     deliveredAt: { type: Date },
     exchangeForReturnId: { type: Schema.Types.ObjectId, ref: 'ReturnRequest' },
     exchangeSourceOrderNumber: { type: String, trim: true },
+    staffNotes: { type: [StaffNoteSchema], default: [] },
     // Cancellation snapshot: keeps the admin panel and customer timeline accurate even
     // when the automatic refund is still pending or needs manual intervention.
     cancelledAt: { type: Date },
