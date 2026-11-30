@@ -82,7 +82,7 @@ function getPhoneLinks(phone?: string): { telDigits: string; waDigits: string } 
 function PhoneActionLinks({ phone, orderNumber }: { phone?: string; orderNumber: string }) {
   const links = getPhoneLinks(phone);
   if (!links) return null;
-  const waMessage = `Hello, this is regarding your order #${orderNumber} from Samrat Fashion.`;
+  const waMessage = `Hello, this is regarding your order #${orderNumber} from Virasat Club.`;
   return (
     <span className="inline-flex items-center gap-1.5">
       <a
