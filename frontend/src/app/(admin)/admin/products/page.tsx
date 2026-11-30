@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { Suspense, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import axios from "axios";
 import { api } from "@/lib/api";
 import {
@@ -136,12 +137,16 @@ function ProductThumbnail({ src, name }: { src?: string; name?: string }) {
 }
 
 
-export default function AdminProductsPage() {
+function AdminProductsContent() {
+  const searchParams = useSearchParams();
+  const urlSearch = searchParams.get("search") ?? "";
+  const prevUrlSearchRef = useRef(urlSearch);
+
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearch] = useState(urlSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [statusFilter, setStatusFilter] = useState("");
   const [colorFilter, setColorFilter] = useState("");
   const [statusOpen, setStatusOpen] = useState(false);
@@ -195,6 +200,14 @@ export default function AdminProductsPage() {
       setDeletingId(null);
     }
   };
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+      setDebouncedSearch(urlSearch);
+    }
+  }, [urlSearch]);
 
   useEffect(() => {
     const handler = setTimeout(() => setDebouncedSearch(search), 400);
@@ -1036,5 +1049,13 @@ export default function AdminProductsPage() {
 
       <div className="h-8" />
     </div>
+  );
+}
+
+export default function AdminProductsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-on-surface-variant">Loading products...</div>}>
+      <AdminProductsContent />
+    </Suspense>
   );
 }

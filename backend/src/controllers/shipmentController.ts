@@ -9,7 +9,10 @@ import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
 import { catchAsync } from '../utils/catchAsync';
 import { logisticsService } from '../services/logistics/logisticsService';
-import { generateShippingLabelPDFBuffer } from '../utils/pdfLabelGenerator';
+import {
+  generateShippingLabelPDFBuffer,
+  normalizeShippingLabelSize,
+} from '../utils/pdfLabelGenerator';
 import { notificationService } from '../services/notifications/notificationService';
 
 interface AuthRequest extends Request {
@@ -314,9 +317,13 @@ export const getShippingLabel = catchAsync(async (req: Request, res: Response) =
   }
 
   try {
-    const pdfBuffer = await generateShippingLabelPDFBuffer(shipment, order);
+    const labelSize = normalizeShippingLabelSize(req.query.size);
+    const pdfBuffer = await generateShippingLabelPDFBuffer(shipment, order, labelSize);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="Label-${shipment.awbNumber}.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="Label-${shipment.awbNumber}${labelSize === 'A4' ? '-A4' : ''}.pdf"`
+    );
     res.setHeader('Content-Length', pdfBuffer.length);
     return res.end(pdfBuffer);
   } catch (err: unknown) {

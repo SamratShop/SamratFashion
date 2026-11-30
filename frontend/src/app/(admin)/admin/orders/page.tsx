@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import {
   ADMIN_UNREAD_EVENT,
   markAdminSectionSeen,
   type AdminUnreadCounts,
 } from "@/lib/adminUnread";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 
 interface OrderItem {
@@ -234,8 +234,14 @@ function isOrderRowUnread(
   return createdMs > new Date(ordersCutoff).getTime();
 }
 
-export default function AdminOrdersList() {
+function AdminOrdersContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlSearch = searchParams.get("search") ?? "";
+  const urlPaymentStatus = searchParams.get("paymentStatus") ?? "";
+  const urlStatus = searchParams.get("status") ?? "";
+  const prevUrlSearchRef = useRef<string | null>(null);
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -258,19 +264,20 @@ export default function AdminOrdersList() {
   });
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const pStatus = params.get("paymentStatus");
-      if (pStatus && PAYMENT_OPTIONS.includes(pStatus.toUpperCase())) {
-        setPaymentFilter(pStatus.toUpperCase());
-      }
-      const sStatus = params.get("status");
-      if (sStatus && STATUS_OPTIONS.includes(sStatus.toUpperCase())) {
-        setStatusFilter(sStatus.toUpperCase());
-      }
+    if (urlPaymentStatus && PAYMENT_OPTIONS.includes(urlPaymentStatus.toUpperCase())) {
+      setPaymentFilter(urlPaymentStatus.toUpperCase());
+    }
+    if (urlStatus && STATUS_OPTIONS.includes(urlStatus.toUpperCase())) {
+      setStatusFilter(urlStatus.toUpperCase());
+    }
+    if (prevUrlSearchRef.current !== urlSearch) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+      setDebouncedSearch(urlSearch);
+      setPage(1);
     }
     setUrlSynced(true);
-  }, []);
+  }, [urlPaymentStatus, urlStatus, urlSearch]);
 
   useEffect(() => {
     const handleUnreadUpdate = (event: Event) => {
@@ -1307,5 +1314,13 @@ export default function AdminOrdersList() {
 
       <div className="h-4" />
     </div>
+  );
+}
+
+export default function AdminOrdersList() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-on-surface-variant">Loading orders...</div>}>
+      <AdminOrdersContent />
+    </Suspense>
   );
 }

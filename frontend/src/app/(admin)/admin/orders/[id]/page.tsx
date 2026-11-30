@@ -57,6 +57,56 @@ function formatPhoneNumber(phone?: string): string {
   return phone;
 }
 
+function getPhoneLinks(phone?: string): { telDigits: string; waDigits: string } | null {
+  if (!phone) return null;
+  const rawDigits = phone.replace(/\D/g, "");
+  if (!rawDigits) return null;
+
+  let national = rawDigits;
+  if (rawDigits.length === 12 && rawDigits.startsWith("91")) {
+    national = rawDigits.slice(2);
+  } else if (rawDigits.length === 11 && rawDigits.startsWith("0")) {
+    national = rawDigits.slice(1);
+  }
+
+  const waDigits =
+    national.length === 10
+      ? `91${national}`
+      : rawDigits.startsWith("91")
+      ? rawDigits
+      : `91${national}`;
+
+  return { telDigits: national, waDigits };
+}
+
+function PhoneActionLinks({ phone, orderNumber }: { phone?: string; orderNumber: string }) {
+  const links = getPhoneLinks(phone);
+  if (!links) return null;
+  const waMessage = `Hello, this is regarding your order #${orderNumber} from Samrat Fashion.`;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <a
+        href={`tel:${links.telDigits}`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-high hover:bg-primary/10 text-primary border border-outline-variant/30 text-[11px] font-mono font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
+        title={`Call ${formatPhoneNumber(phone)}`}
+      >
+        <span className="material-symbols-outlined text-[13px]">call</span>
+        <span>Call</span>
+      </a>
+      <a
+        href={`https://wa.me/${links.waDigits}?text=${encodeURIComponent(waMessage)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 text-[11px] font-mono font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
+        title={`WhatsApp ${formatPhoneNumber(phone)}`}
+      >
+        <span className="material-symbols-outlined text-[13px]">chat</span>
+        <span>WhatsApp</span>
+      </a>
+    </span>
+  );
+}
+
 function formatStatusLabel(status?: string): string {
   if (!status) return "";
   const customLabels: Record<string, string> = {
@@ -169,6 +219,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const [downloadingPackingSlip, setDownloadingPackingSlip] = useState(false);
   const [downloadingLabel, setDownloadingLabel] = useState(false);
+  const [labelSize, setLabelSize] = useState<"4x6" | "A4">("4x6");
+  const [quickReadyProgress, setQuickReadyProgress] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
 
   const [refunds, setRefunds] = useState<any[]>([]);
@@ -476,6 +528,137 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     }
   };
 
+  const handleQuickReadyToShip = async () => {
+    if (!order || !fulfillment) return;
+    if (order.paymentStatus !== "PAID") {
+      setActionError("Payment must be PAID first");
+      return;
+    }
+
+    const currentStatus = fulfillment.status;
+    const steps: Array<{ label: string; progress: string; run: () => Promise<unknown> }> = [];
+
+    if (["UNALLOCATED", "ALLOCATED", "PICKING", "QC_FAILED"].includes(currentStatus)) {
+      steps.push(
+        {
+          label: "Pick",
+          progress: "Picking…",
+          run: () => api.post(`/admin/orders/${orderId}/fulfillment/pick`),
+        },
+        {
+          label: "Pack",
+          progress: "Packing…",
+          run: () =>
+            api.post(`/admin/orders/${orderId}/fulfillment/pack`, {
+              packageDetails: { weightGrams: 600, lengthCm: 30, widthCm: 25, heightCm: 5 },
+            }),
+        },
+        {
+          label: "QC",
+          progress: "QC…",
+          run: () =>
+            api.post(`/admin/orders/${orderId}/fulfillment/qc`, {
+              status: "PASSED",
+              notes: "Quality check passed cleanly.",
+            }),
+        },
+        {
+          label: "Ready to Ship",
+          progress: "Ready…",
+          run: () => api.post(`/admin/orders/${orderId}/fulfillment/ready-to-ship`),
+        }
+      );
+    } else if (currentStatus === "PICKED") {
+      steps.push(
+        {
+          label: "Pack",
+          progress: "Packing…",
+          run: () =>
+            api.post(`/admin/orders/${orderId}/fulfillment/pack`, {
+              packageDetails: { weightGrams: 600, lengthCm: 30, widthCm: 25, heightCm: 5 },
+            }),
+        },
+        {
+          label: "QC",
+          progress: "QC…",
+          run: () =>
+            api.post(`/admin/orders/${orderId}/fulfillment/qc`, {
+              status: "PASSED",
+              notes: "Quality check passed cleanly.",
+            }),
+        },
+        {
+          label: "Ready to Ship",
+          progress: "Ready…",
+          run: () => api.post(`/admin/orders/${orderId}/fulfillment/ready-to-ship`),
+        }
+      );
+    } else if (currentStatus === "PACKED") {
+      steps.push(
+        {
+          label: "QC",
+          progress: "QC…",
+          run: () =>
+            api.post(`/admin/orders/${orderId}/fulfillment/qc`, {
+              status: "PASSED",
+              notes: "Quality check passed cleanly.",
+            }),
+        },
+        {
+          label: "Ready to Ship",
+          progress: "Ready…",
+          run: () => api.post(`/admin/orders/${orderId}/fulfillment/ready-to-ship`),
+        }
+      );
+    } else if (currentStatus === "QC_PASSED") {
+      steps.push({
+        label: "Ready to Ship",
+        progress: "Ready…",
+        run: () => api.post(`/admin/orders/${orderId}/fulfillment/ready-to-ship`),
+      });
+    }
+
+    if (steps.length === 0) return;
+
+    setOperationAction("quick_ready_to_ship");
+    setStatusLoading(true);
+    setActionError("");
+    setQuickReadyProgress(null);
+
+    const completedSteps: string[] = [];
+    const progressTrail: string[] = [];
+
+    try {
+      for (const step of steps) {
+        progressTrail.push(step.progress);
+        setQuickReadyProgress(progressTrail.join(" "));
+        try {
+          await step.run();
+          completedSteps.push(step.label);
+        } catch (err: any) {
+          const backendMsg =
+            err?.response?.data?.message || err?.message || `Failed at ${step.label}`;
+          const completedNote =
+            completedSteps.length > 0
+              ? ` (already completed: ${completedSteps.join(" → ")})`
+              : "";
+          setActionError(
+            `Quick Ready to Ship failed at ${step.label}${completedNote}: ${backendMsg}`
+          );
+          if (completedSteps.length > 0) {
+            await fetchOrder();
+          }
+          return;
+        }
+      }
+      await fetchOrder();
+    } finally {
+      setStatusLoading(false);
+      setOperationAction(null);
+      setQuickReadyProgress(null);
+    }
+  };
+
   const handleDownloadPackingSlip = async () => {
     setDownloadingPackingSlip(true);
     try {
@@ -494,10 +677,11 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     }
   };
 
-  const handleDownloadShippingLabel = async () => {
+  const handleDownloadShippingLabel = async (requestedSize: "4x6" | "A4" = labelSize) => {
     setDownloadingLabel(true);
     try {
       const res = await api.get(`/admin/orders/${orderId}/shipment/label`, {
+        params: shipment?.provider === "nimbuspost" ? undefined : { size: requestedSize },
         responseType: "blob",
       });
       const blob = res.data instanceof Blob ? res.data : new Blob([res.data], { type: "application/pdf" });
@@ -1092,6 +1276,40 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                     <span>Fulfillment Complete ({formatStatusLabel(fulfillment.status)})</span>
                   </span>
                 )}
+
+                {!['READY_TO_SHIP', 'HANDED_OVER'].includes(fulfillment.status) && !shipment && (() => {
+                  const isPaid = order.paymentStatus === "PAID";
+                  const isRunningQuick = operationAction === "quick_ready_to_ship";
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                      <button
+                        type="button"
+                        onClick={handleQuickReadyToShip}
+                        disabled={statusLoading || !isPaid}
+                        title={
+                          !isPaid
+                            ? "Payment must be PAID first"
+                            : "Run Pick, Pack, QC Pass, and Ready to Ship in one click"
+                        }
+                        className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-label-caps text-xs hover:bg-emerald-700 transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <span className={`material-symbols-outlined text-[16px] ${isRunningQuick ? "animate-spin" : ""}`}>
+                          {isRunningQuick ? "sync" : "bolt"}
+                        </span>
+                        <span>
+                          {isRunningQuick
+                            ? quickReadyProgress || "Picking…"
+                            : "Quick Ready to Ship"}
+                        </span>
+                      </button>
+                      {!isPaid && (
+                        <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
+                          Payment must be PAID first
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1342,19 +1560,64 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
                 {/* Routine Logistics Buttons: Clearly Separated */}
                 <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleDownloadShippingLabel}
-                    disabled={downloadingLabel}
-                    className="flex-1 min-h-[40px] px-3.5 py-2 bg-surface-bright border border-outline-variant/30 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-2xs"
-                  >
-                    <span className={`material-symbols-outlined text-[18px] ${downloadingLabel ? "animate-spin text-primary" : ""}`}>
-                      {downloadingLabel ? "sync" : "label"}
-                    </span>
-                    <span className="whitespace-nowrap">
-                      {downloadingLabel ? "Downloading Label..." : "Print Shipping Label (4x6)"}
-                    </span>
-                  </button>
+                  {shipment.provider === "nimbuspost" ? (
+                    <div className="flex-1 flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadShippingLabel("4x6")}
+                        disabled={downloadingLabel}
+                        className="w-full min-h-[40px] px-3.5 py-2 bg-surface-bright border border-outline-variant/30 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-2xs"
+                      >
+                        <span className={`material-symbols-outlined text-[18px] ${downloadingLabel ? "animate-spin text-primary" : ""}`}>
+                          {downloadingLabel ? "sync" : "label"}
+                        </span>
+                        <span className="whitespace-nowrap">
+                          {downloadingLabel ? "Downloading Label..." : "Print Shipping Label (NimbusPost PDF)"}
+                        </span>
+                      </button>
+                      <span className="text-[10px] font-mono text-on-surface-variant">
+                        Carrier PDF size is controlled by NimbusPost.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex-1 flex items-center gap-2">
+                      <div
+                        className="inline-flex rounded-lg border border-outline-variant/30 bg-surface-container-low p-0.5 shrink-0"
+                        role="group"
+                        aria-label="Shipping label size"
+                      >
+                        {(["4x6", "A4"] as const).map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setLabelSize(sz)}
+                            disabled={downloadingLabel}
+                            aria-pressed={labelSize === sz}
+                            className={`px-2.5 py-1.5 rounded-md font-mono text-[11px] font-bold uppercase transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                              labelSize === sz
+                                ? "bg-primary text-on-primary shadow-2xs"
+                                : "text-on-surface-variant hover:text-on-surface"
+                            }`}
+                          >
+                            {sz === "4x6" ? "4×6" : "A4"}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadShippingLabel(labelSize)}
+                        disabled={downloadingLabel}
+                        className="flex-1 min-h-[40px] px-3.5 py-2 bg-surface-bright border border-outline-variant/30 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-2xs"
+                      >
+                        <span className={`material-symbols-outlined text-[18px] ${downloadingLabel ? "animate-spin text-primary" : ""}`}>
+                          {downloadingLabel ? "sync" : "label"}
+                        </span>
+                        <span className="whitespace-nowrap">
+                          {downloadingLabel ? "Downloading Label..." : `Print Shipping Label (${labelSize})`}
+                        </span>
+                      </button>
+                    </div>
+                  )}
 
                   {shipmentProviderIsIntegrated && shipment.status !== "CANCELLED" && (
                     <button
@@ -1475,10 +1738,14 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
             </div>
             <div className="space-y-2 font-body-sm text-[13px] text-on-surface pt-2 border-t border-outline-variant/20">
               {(order.shippingAddress?.phone || order.userId?.phone) && (
-                <p className="flex items-center gap-2 font-mono text-on-surface">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-on-surface">
                   <span className="material-symbols-outlined text-[16px] text-on-surface-variant">phone</span>
                   <span>{formatPhoneNumber(order.shippingAddress?.phone || order.userId?.phone)}</span>
-                </p>
+                  <PhoneActionLinks
+                    phone={order.shippingAddress?.phone || order.userId?.phone}
+                    orderNumber={order.orderNumber}
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -1493,16 +1760,24 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               <p className="text-on-surface">{formatCityStatePin(order.shippingAddress)}</p>
               <p className="text-on-surface">{order.shippingAddress.country}</p>
               {order.shippingAddress.phone && (
-                <p className="text-on-surface font-mono pt-1 flex items-center gap-1.5">
+                <div className="text-on-surface font-mono pt-1 flex flex-wrap items-center gap-1.5">
                   <span className="material-symbols-outlined text-[15px] text-on-surface-variant">call</span>
                   <span>{formatPhoneNumber(order.shippingAddress.phone)}</span>
-                </p>
+                  <PhoneActionLinks
+                    phone={order.shippingAddress.phone}
+                    orderNumber={order.orderNumber}
+                  />
+                </div>
               )}
               {order.shippingAddress.alternatePhone && (
-                <p className="text-on-surface font-mono text-xs flex items-center gap-1.5">
+                <div className="text-on-surface font-mono text-xs flex flex-wrap items-center gap-1.5">
                   <span className="material-symbols-outlined text-[15px] text-on-surface-variant">call</span>
                   <span>Alt Phone: {formatPhoneNumber(order.shippingAddress.alternatePhone)}</span>
-                </p>
+                  <PhoneActionLinks
+                    phone={order.shippingAddress.alternatePhone}
+                    orderNumber={order.orderNumber}
+                  />
+                </div>
               )}
             </div>
           </div>
