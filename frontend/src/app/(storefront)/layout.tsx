@@ -22,7 +22,7 @@ export default async function StorefrontLayout({
     <MotionProvider>
       <StoreSettingsProvider initialSettings={storeSettings}>
         <Navbar categories={categories} />
-        <div className="flex-grow w-full flex flex-col items-center overflow-x-hidden min-w-0">
+        <div className="flex-grow w-full flex flex-col items-center overflow-x-clip min-w-0">
           {children}
         </div>
         <Footer categories={categories} />

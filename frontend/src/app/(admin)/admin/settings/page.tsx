@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { invalidateStoreSettingsCache } from "@/lib/useStoreSettings";
 import { IndianRupee, Truck, RotateCcw, Info, Bell, BellOff } from "lucide-react";
+import { toast } from "sonner";
 import {
   subscribeToPush,
   unsubscribeFromPush,
@@ -55,11 +56,11 @@ export default function AdminStoreSettingsPage() {
         if (res.success) {
           setIsPushSubscribed(true);
         } else {
-          alert(res.error || "Failed to enable browser notifications");
+          toast.error(res.error || "Failed to enable browser notifications");
         }
       }
     } catch (err: any) {
-      alert(err.message || "Notification error");
+      toast.error(err.message || "Notification error");
     } finally {
       setPushLoading(false);
     }

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
+import { toast } from "sonner";
 import {
   isPushSupported,
   isSubscribedToPush,
@@ -88,11 +89,11 @@ export default function CustomerNotificationsPage() {
           setPushPermission("granted");
         } else {
           setPushPermission(getPushPermission());
-          alert(res.error || "Failed to enable browser notifications");
+          toast.error(res.error || "Failed to enable browser notifications");
         }
       }
     } catch (err: any) {
-      alert(err.message || "Notification error");
+      toast.error(err.message || "Notification error");
     } finally {
       setPushLoading(false);
     }

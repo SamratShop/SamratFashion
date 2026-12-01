@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { Download, Search, FileText, ChevronLeft, ChevronRight } from "lucide-react";
 import { downloadOrViewInvoicePdf } from "@/lib/invoiceHelper";
+import { toast } from "sonner";
 
 interface InvoiceItem {
   _id: string;
@@ -95,7 +96,7 @@ export default function AdminInvoicesPage() {
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch {
-      alert("Failed to export invoices CSV");
+      toast.error("Failed to export invoices CSV");
     } finally {
       setDownloadingCsv(false);
     }

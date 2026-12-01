@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
+import { serverFetch } from "@/lib/serverApi";
 import { getActiveCategories, filterStorefrontCategories, CategoryItem } from "@/lib/catalog";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import dynamic from "next/dynamic";
@@ -48,12 +49,6 @@ export const metadata: Metadata = {
     url: "/",
   },
 };
-interface MemStore<T> {
-  data: T;
-  expires: number;
-}
-const homepageMemCache = new Map<string, MemStore<unknown>>();
-const HP_TTL_MS = 60_000;
 interface PromoBannerItem {
   _id?: string;
   title: string;
@@ -98,74 +93,85 @@ interface HomepageData {
   categories?: CategoryItem[];
 }
 
-function getHpCached<T>(key: string): T | null {
-  const c = homepageMemCache.get(key);
-  if (c && c.expires > Date.now()) return c.data as T;
-  return null;
-}
-
-function setHpCached<T>(key: string, data: T): T {
-  homepageMemCache.set(key, { data, expires: Date.now() + HP_TTL_MS });
-  return data;
-}
-
 // Server component data fetching
 const getHomepageData = cache(async function getHomepageData(): Promise<HomepageData | null> {
-  const cached = getHpCached<HomepageData>("homepageData");
-  if (cached) return cached;
+  const cachedRes = await serverFetch<{ success?: boolean; data?: HomepageData }>("/catalog/homepage", {
+    revalidate: 60,
+    tags: ["catalog"],
+  });
+  if (cachedRes?.data) return cachedRes.data;
+
   try {
     const res = await api.get("/catalog/homepage");
-    const data = (res.data?.data as HomepageData) || null;
-    if (data) setHpCached("homepageData", data);
-    return data;
+    return (res.data?.data as HomepageData) || null;
   } catch (error) {
     console.error("Failed to fetch homepage data", error);
-    return cached || null;
+    return null;
   }
 });
 
 const getHeroBanners = cache(async function getHeroBanners(): Promise<HeroBannerItem[]> {
-  const cached = getHpCached<HeroBannerItem[]>("heroBanners");
-  if (cached) return cached;
+  const cachedRes = await serverFetch<{ success?: boolean; data?: HeroBannerItem[] }>("/catalog/banners", {
+    params: { position: "HERO" },
+    revalidate: 60,
+    tags: ["catalog"],
+  });
+  if (cachedRes?.success && Array.isArray(cachedRes.data)) {
+    return cachedRes.data;
+  }
+
   try {
     const res = await api.get("/catalog/banners?position=HERO");
     if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
-      return setHpCached("heroBanners", res.data.data);
+      return res.data.data;
     }
-    return setHpCached("heroBanners", []);
+    return [];
   } catch (error) {
     console.error("Failed to fetch CMS hero banners", error);
-    return cached || [];
+    return [];
   }
 });
 
 const getPromotionalBanners = cache(async function getPromotionalBanners(): Promise<PromoBannerItem[]> {
-  const cached = getHpCached<PromoBannerItem[]>("promotionalBanners");
-  if (cached) return cached;
+  const cachedRes = await serverFetch<{ success?: boolean; data?: PromoBannerItem[] }>("/catalog/banners", {
+    params: { position: "PROMOTIONAL_TILE" },
+    revalidate: 60,
+    tags: ["catalog"],
+  });
+  if (cachedRes?.success && Array.isArray(cachedRes.data)) {
+    return cachedRes.data;
+  }
+
   try {
     const res = await api.get("/catalog/banners?position=PROMOTIONAL_TILE");
     if (res.data?.success && Array.isArray(res.data.data)) {
-      return setHpCached("promotionalBanners", res.data.data as PromoBannerItem[]);
+      return res.data.data as PromoBannerItem[];
     }
     return [];
   } catch (error) {
     console.error("Failed to fetch promotional banners", error);
-    return cached || [];
+    return [];
   }
 });
 
 const getFeaturedCampaigns = cache(async function getFeaturedCampaigns(): Promise<ActiveCampaignItem[]> {
-  const cached = getHpCached<ActiveCampaignItem[]>("featuredCampaigns");
-  if (cached) return cached;
+  const cachedRes = await serverFetch<{ success?: boolean; data?: ActiveCampaignItem[] }>("/catalog/campaigns/active", {
+    revalidate: 60,
+    tags: ["catalog"],
+  });
+  if (cachedRes?.success && Array.isArray(cachedRes.data)) {
+    return cachedRes.data;
+  }
+
   try {
     const res = await api.get("/catalog/campaigns/active");
     if (res.data?.success && Array.isArray(res.data.data)) {
-      return setHpCached("featuredCampaigns", res.data.data as ActiveCampaignItem[]);
+      return res.data.data as ActiveCampaignItem[];
     }
     return [];
   } catch (error) {
     console.error("Failed to fetch active campaigns", error);
-    return cached || [];
+    return [];
   }
 });
 

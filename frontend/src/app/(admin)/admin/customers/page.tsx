@@ -445,8 +445,9 @@ function AdminCustomersContent() {
                       <span className="text-[10px] text-neutral-400 block uppercase">Phone</span>
                       <span className="text-on-surface">{c.phone || "—"}</span>
                       {isDuplicatePhone && (
-                        <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300">
-                          ⚠️ {dupCount} accounts share this phone
+                        <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300">
+                          <span className="material-symbols-outlined text-[12px]">warning</span>
+                          <span>{dupCount} accounts share this phone</span>
                         </span>
                       )}
                     </div>
@@ -551,7 +552,8 @@ function AdminCustomersContent() {
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300"
                                   title={`${dupCount} accounts share this phone number`}
                                 >
-                                  ⚠️ {dupCount} accounts share this phone
+                                  <span className="material-symbols-outlined text-[12px]">warning</span>
+                                  <span>{dupCount} accounts share this phone</span>
                                 </span>
                               </div>
                             )}

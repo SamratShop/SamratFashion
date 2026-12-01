@@ -17,7 +17,7 @@ import {
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { CategoryItem, getActiveCategories, filterStorefrontCategories } from "@/lib/catalog";
 import { api } from "@/lib/api";
 import { useStoreSettings } from "@/lib/useStoreSettings";
@@ -47,6 +47,8 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [openMobileCategories, setOpenMobileCategories] = useState<string[]>([]);
   const [announcementBanner, setAnnouncementBanner] = useState<{ title: string; subtitle?: string; ctaUrl?: string } | null>(null);
+  const [isHeaderHidden, setIsHeaderHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
 
   const toggleMobileCategory = (catId: string) => {
     setOpenMobileCategories((prev) =>
@@ -84,7 +86,38 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   useEffect(() => {
     setIsMobileDrawerOpen(false);
     setIsSearchOpen(false);
+    setIsHeaderHidden(false);
+    lastScrollYRef.current = 0;
   }, [pathname]);
+
+  // Smart scroll-up reveal: hide navbar on downward scroll, reveal immediately on upward scroll
+  useEffect(() => {
+    if (isSearchOpen || isMobileDrawerOpen || openDropdownId !== null) {
+      setIsHeaderHidden(false);
+      return;
+    }
+
+    lastScrollYRef.current = Math.max(0, window.scrollY);
+
+    const handleScroll = () => {
+      const currentY = Math.max(0, window.scrollY);
+      const delta = currentY - lastScrollYRef.current;
+
+      if (currentY <= 72) {
+        setIsHeaderHidden((prev) => (prev ? false : prev));
+        lastScrollYRef.current = currentY;
+      } else if (delta > 8) {
+        setIsHeaderHidden((prev) => (prev ? prev : true));
+        lastScrollYRef.current = currentY;
+      } else if (delta < -4) {
+        setIsHeaderHidden((prev) => (prev ? false : prev));
+        lastScrollYRef.current = currentY;
+      }
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [isSearchOpen, isMobileDrawerOpen, openDropdownId]);
   useEffect(() => {
     if (categories && categories.length > 0) {
       setCategoryList(categories);
@@ -180,7 +213,11 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
       </div>
 
       {/* TopNavBar */}
-      <header className="bg-surface/95 backdrop-blur-md text-on-surface sticky top-0 z-50 border-b border-outline-variant/30 w-full transition-colors">
+      <header
+        className={`bg-surface/95 backdrop-blur-md text-on-surface sticky top-0 z-50 border-b border-outline-variant/30 w-full transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
+          isHeaderHidden ? "-translate-y-full pointer-events-none" : "translate-y-0"
+        }`}
+      >
         <div className="flex justify-between items-center w-full px-margin-mobile md:px-margin-desktop py-3.5 max-w-container-max mx-auto">
           <div className="flex items-center gap-2">
             {/* Mobile Hamburger Drawer Trigger */}

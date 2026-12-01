@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 
 function AdminCouponsContent() {
   const searchParams = useSearchParams();
@@ -54,7 +55,7 @@ function AdminCouponsContent() {
       await api.patch(`/admin/coupons/${id}/status`, { status: nextStatus });
       fetchCoupons();
     } catch (err: any) {
-      alert(err.response?.data?.message || "Failed to update coupon status");
+      toast.error(err.response?.data?.message || "Failed to update coupon status");
     }
   };
 

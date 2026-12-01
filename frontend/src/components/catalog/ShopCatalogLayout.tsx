@@ -9,7 +9,6 @@ import {
   X,
   ChevronDown,
   Minus,
-  Search,
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
@@ -98,9 +97,6 @@ export function ShopCatalogLayout({
   // Mobile / Tablet drawer state (<1024px)
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
 
-  // Search input state
-  const [searchTerm, setSearchTerm] = useState(activeQuery);
-
   // Price slider / number input local state
   const currentMaxPrice = searchParams.get("maxPrice") || "";
   const [priceInput, setPriceInput] = useState<string>(currentMaxPrice);
@@ -171,11 +167,6 @@ export function ShopCatalogLayout({
     setPriceInput(searchParams.get("maxPrice") || "");
   }, [searchParams]);
 
-  // Synchronize search input when activeQuery changes
-  useEffect(() => {
-    setSearchTerm(activeQuery);
-  }, [activeQuery]);
-
   // Read saved user preferences from localStorage on mount
   useEffect(() => {
     try {
@@ -242,7 +233,6 @@ export function ShopCatalogLayout({
     setOptimisticSize(null);
     setOptimisticMaxPrice(null);
     setPriceInput("");
-    setSearchTerm("");
     setPendingAction({ key: "all" });
 
     const nextParams = new URLSearchParams(latestParamsRef.current.toString());
@@ -274,29 +264,7 @@ export function ShopCatalogLayout({
     });
   }, []);
 
-  // Search submission handlers
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPendingAction({ key: "search", value: searchTerm.trim() });
-    const nextParams = new URLSearchParams(latestParamsRef.current.toString());
-    if (searchTerm.trim()) {
-      nextParams.set("search", searchTerm.trim());
-      nextParams.delete("q");
-    } else {
-      nextParams.delete("search");
-      nextParams.delete("q");
-    }
-    nextParams.delete("page");
-    latestParamsRef.current = nextParams;
-
-    startTransition(() => {
-      const queryStr = nextParams.toString();
-      router.push(queryStr ? `/shop?${queryStr}` : "/shop");
-    });
-  };
-
   const handleClearSearch = () => {
-    setSearchTerm("");
     setPendingAction({ key: "search", value: "" });
     const nextParams = new URLSearchParams(latestParamsRef.current.toString());
     nextParams.delete("search");
@@ -666,91 +634,59 @@ export function ShopCatalogLayout({
 
       {/* ─── INTEGRATED TOOLBAR ────────────────────────────────────────── */}
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between bg-surface-container-lowest p-3 sm:p-4 rounded-xl border border-outline-variant/20 shadow-xs gap-3">
-          {/* Left: Filters Toggle + Search */}
-          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 sm:min-w-[240px] w-full sm:w-auto">
-            {/* Filters Button (Opens drawer on <1024px; Toggles sidebar on ≥1024px) */}
-            <button
-              type="button"
-              onClick={() => {
-                if (window.innerWidth < 1024) {
-                  setIsMobileDrawerOpen(true);
-                } else {
-                  handleToggleSidebar();
-                }
-              }}
-              aria-label={isCollapsed ? "Expand filter sidebar" : "Collapse filter sidebar"}
-              aria-expanded={!isCollapsed}
-              aria-controls="shop-filter-sidebar"
-              className={`flex items-center gap-2 px-3.5 py-2.5 min-h-[48px] rounded-lg font-mono text-xs font-bold transition-all border shrink-0 active:scale-95 cursor-pointer ${
-                !isCollapsed || activeFiltersCount > 0
-                  ? "bg-neutral-900 text-white border-neutral-900 shadow-xs"
-                  : "bg-surface text-on-surface border-outline-variant/50 hover:border-neutral-900"
-              }`}
-            >
-              {isCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4 text-inherit" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4 text-inherit hidden lg:block" />
-              )}
-              <SlidersHorizontal className="w-4 h-4 lg:hidden" />
-              <span>Filters</span>
-              {isPending ? (
-                <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-mono font-bold leading-none animate-pulse">
-                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                </span>
-              ) : activeFiltersCount > 0 ? (
-                <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-mono font-bold leading-none">
-                  {activeFiltersCount}
-                </span>
-              ) : null}
-            </button>
+        <div className="flex items-center justify-between bg-surface-container-lowest px-3.5 py-2.5 sm:p-4 rounded-xl border border-outline-variant/20 shadow-xs gap-3">
+          {/* Desktop Left: Filters Sidebar Toggle (Mobile uses floating FAB) */}
+          <button
+            type="button"
+            onClick={handleToggleSidebar}
+            aria-label={isCollapsed ? "Expand filter sidebar" : "Collapse filter sidebar"}
+            aria-expanded={!isCollapsed}
+            aria-controls="shop-filter-sidebar"
+            className={`hidden lg:flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg font-mono text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] border shrink-0 active:scale-[0.97] cursor-pointer ${
+              !isCollapsed || activeFiltersCount > 0
+                ? "bg-neutral-900 text-white border-neutral-900 shadow-xs"
+                : "bg-surface text-on-surface border-outline-variant/50 hover:border-neutral-900"
+            }`}
+          >
+            {isCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4 text-inherit" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4 text-inherit" />
+            )}
+            <span>Filters</span>
+            {isPending ? (
+              <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-brand text-white text-[10px] font-mono font-bold leading-none">
+                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+              </span>
+            ) : activeFiltersCount > 0 ? (
+              <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-brand text-white text-[10px] font-mono font-bold tabular-nums leading-none">
+                {activeFiltersCount}
+              </span>
+            ) : null}
+          </button>
 
-            {/* Catalog Search Input */}
-            <form onSubmit={handleSearchSubmit} className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-on-surface-variant pointer-events-none" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search Nehru jackets..."
-                className="w-full bg-surface-container-low text-on-surface placeholder:text-on-surface-variant border border-outline-variant/40 rounded-lg pl-9 pr-8 py-2 text-xs font-body-sm focus:outline-none focus:border-primary"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-0.5 active:scale-90 cursor-pointer"
-                  aria-label="Clear search input"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </form>
-          </div>
-
-          {/* Right: Results Count + Sort Dropdown */}
-          <div className="flex items-center gap-4 border-t sm:border-t-0 sm:border-l border-outline-variant/20 pt-2 sm:pt-0 sm:pl-4 justify-between sm:justify-end w-full sm:w-auto">
-            <div className="flex items-center gap-2">
-              <span className="font-body-sm text-xs text-on-surface-variant whitespace-nowrap">
+          {/* Results Count + Sort Dropdown */}
+          <div className="flex items-center gap-3 sm:gap-4 justify-between lg:justify-end w-full lg:w-auto">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-body-sm text-xs text-on-surface-variant whitespace-nowrap tabular-nums">
                 {`Showing ${total} ${total === 1 ? "product" : "products"}${products.length > total ? ` (${products.length} colourways)` : ""}`}
               </span>
               {isPending && (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full font-bold">
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full font-bold shrink-0">
                   <Loader2 className="w-2.5 h-2.5 animate-spin" />
                   <span>Updating...</span>
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <span className="font-mono text-xs text-on-surface-variant uppercase hidden sm:inline">Sort:</span>
               <div className="relative">
                 <select
                   value={optimisticSort ?? currentSort}
                   onChange={handleSortChange}
                   aria-label="Sort products by"
-                  className="appearance-none bg-surface-container-low border border-outline-variant/40 rounded-lg pl-3 pr-8 py-2.5 min-h-[48px] text-xs font-mono text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+                  className="appearance-none bg-surface-container-low border border-outline-variant/40 rounded-lg pl-3 pr-8 py-2 min-h-[44px] text-xs font-mono text-on-surface focus:outline-none focus:border-primary cursor-pointer"
                 >
                   <option value="">Featured</option>
                   <option value="-createdAt">Newest First</option>
@@ -993,6 +929,30 @@ export function ShopCatalogLayout({
           </div>
         </div>
       </div>
+
+      {/* ─── MOBILE & TABLET FLOATING FILTER FAB (<1024px) ─────────────── */}
+      <button
+        type="button"
+        onClick={() => setIsMobileDrawerOpen(true)}
+        aria-label={activeFiltersCount > 0 ? `Open filters (${activeFiltersCount} active)` : "Open filters"}
+        aria-expanded={isMobileDrawerOpen}
+        aria-hidden={isMobileDrawerOpen}
+        tabIndex={isMobileDrawerOpen ? -1 : 0}
+        className={`fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-30 lg:hidden w-14 h-14 rounded-full bg-neutral-900 text-white border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.28)] flex items-center justify-center transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none active:scale-95 touch-manipulation select-none [-webkit-tap-highlight-color:transparent] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2 ${
+          isMobileDrawerOpen ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
+        }`}
+      >
+        <SlidersHorizontal className="w-5 h-5" />
+        {isPending ? (
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-brand text-white ring-2 ring-surface flex items-center justify-center">
+            <Loader2 className="w-3 h-3 animate-spin" />
+          </span>
+        ) : activeFiltersCount > 0 ? (
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-brand text-white ring-2 ring-surface font-mono text-[10px] font-bold tabular-nums leading-none flex items-center justify-center">
+            {activeFiltersCount}
+          </span>
+        ) : null}
+      </button>
 
       {/* ─── MOBILE & TABLET SLIDE-IN DRAWER (<1024px) ─────────────────── */}
       {isMobileDrawerOpen && (

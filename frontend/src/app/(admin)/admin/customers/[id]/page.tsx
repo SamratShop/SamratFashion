@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
+import { toast } from "sonner";
+import { appConfirm } from "@/lib/dialog";
 
 export default function AdminCustomerDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const unwrappedParams = use(params);
@@ -41,7 +43,12 @@ export default function AdminCustomerDetailsPage({ params }: { params: Promise<{
 
   const toggleStatus = async (newStatus: string) => {
     if (newStatus === "SUSPENDED") {
-      const confirmed = window.confirm("WARNING: Suspending this customer will immediately revoke all their active sessions and prevent future logins. Orders will NOT be cancelled. Are you sure you want to suspend this user?");
+      const confirmed = await appConfirm({
+        title: "Suspend Customer Account",
+        description: "Suspending this customer will immediately revoke all their active sessions and prevent future logins. Orders will NOT be cancelled. Are you sure you want to suspend this user?",
+        confirmLabel: "Suspend User",
+        variant: "danger",
+      });
       if (!confirmed) return;
     }
 
@@ -50,7 +57,7 @@ export default function AdminCustomerDetailsPage({ params }: { params: Promise<{
       await api.patch(`/admin/customers/${customerId}/status`, { status: newStatus });
       fetchCustomer();
     } catch (err: any) {
-      alert(err.response?.data?.message || "Failed to update status");
+      toast.error(err.response?.data?.message || "Failed to update status");
     } finally {
       setStatusUpdating(false);
     }

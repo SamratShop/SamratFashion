@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ADMIN_MODULES, AdminModule, PermissionLevel } from "@/lib/adminPermissions";
+import { appConfirm } from "@/lib/dialog";
 import {
   Shield,
   Users,
@@ -292,7 +293,13 @@ export default function AdminTeamPage() {
       setErrorMsg(`Cannot delete role "${role.name}": ${role.userCount} user(s) are assigned to it.`);
       return;
     }
-    if (!window.confirm(`Are you sure you want to delete role "${role.name}"?`)) {
+    const confirmed = await appConfirm({
+      title: "Delete Role",
+      description: `Are you sure you want to delete role "${role.name}"?`,
+      confirmLabel: "Delete Role",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -341,7 +348,13 @@ export default function AdminTeamPage() {
       setErrorMsg("Cannot remove access for a SUPER_ADMIN.");
       return;
     }
-    if (!window.confirm(`Are you sure you want to remove staff access for ${member.email}? They will become a CUSTOMER and all active sessions will be terminated immediately.`)) {
+    const confirmed = await appConfirm({
+      title: "Remove Staff Access",
+      description: `Are you sure you want to remove staff access for ${member.email}? They will become a CUSTOMER and all active sessions will be terminated immediately.`,
+      confirmLabel: "Remove Access",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -363,7 +376,13 @@ export default function AdminTeamPage() {
     }
     const nextStatus = member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
     if (nextStatus === "SUSPENDED") {
-      if (!window.confirm(`Suspend staff account ${member.email}? Their active sessions will be revoked.`)) {
+      const confirmed = await appConfirm({
+        title: "Suspend Staff Account",
+        description: `Suspend staff account ${member.email}? Their active sessions will be revoked.`,
+        confirmLabel: "Suspend Account",
+        variant: "danger",
+      });
+      if (!confirmed) {
         return;
       }
     }

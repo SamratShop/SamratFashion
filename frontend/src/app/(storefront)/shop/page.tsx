@@ -9,13 +9,6 @@ import { getBreadcrumbJsonLd, getCollectionPageJsonLd, getFaqPageJsonLd, getCate
 import { JsonLd } from "@/components/seo/JsonLd";
 
 export const revalidate = 60;
-interface ProductsCacheStore {
-  data: unknown;
-  expires: number;
-}
-const productsMemCache = new Map<string, ProductsCacheStore>();
-const PRODUCTS_CACHE_TTL = 120_000;
-
 
 interface ProductsApiResponse {
   success?: boolean;
@@ -33,19 +26,13 @@ async function getProducts(searchParams: { [key: string]: string | string[] | un
     else if (Array.isArray(value)) queryParams[key] = value;
   });
 
-  const cacheKey = JSON.stringify(queryParams);
-  const cached = productsMemCache.get(cacheKey);
-  if (cached && cached.expires > Date.now()) {
-    return cached.data as ProductsApiResponse;
-  }
-
   const serverData = await serverFetch<ProductsApiResponse>("/catalog/products", {
     params: queryParams,
     revalidate: 60,
+    tags: ["catalog"],
   });
 
   if (serverData?.data) {
-    productsMemCache.set(cacheKey, { data: serverData, expires: Date.now() + PRODUCTS_CACHE_TTL });
     return serverData;
   }
 
@@ -56,7 +43,6 @@ async function getProducts(searchParams: { [key: string]: string | string[] | un
       else params.append(k, v);
     });
     const res = await api.get("/catalog/products", { params });
-    productsMemCache.set(cacheKey, { data: res.data, expires: Date.now() + PRODUCTS_CACHE_TTL });
     return res.data;
   } catch (error) {
     console.error("Failed to fetch products", error);

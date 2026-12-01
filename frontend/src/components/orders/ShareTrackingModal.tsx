@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
-import { Share2, Copy, Check, MessageCircle, X, ShieldAlert, RefreshCw, ExternalLink } from "lucide-react";
+import { Share2, Copy, Check, MessageCircle, X, ShieldAlert, RefreshCw, ExternalLink, Lock, Clock } from "lucide-react";
 import { api } from "@/lib/api";
+import { appConfirm } from "@/lib/dialog";
 
 interface ShareTrackingModalProps {
   orderId: string;
@@ -126,7 +127,13 @@ export function ShareTrackingModal({
   };
 
   const handleRevoke = async () => {
-    if (!confirm("Are you sure you want to revoke this tracking link? Anyone with this link will no longer be able to track the package.")) {
+    const confirmed = await appConfirm({
+      title: "Revoke Tracking Link",
+      description: "Are you sure you want to revoke this tracking link? Anyone with this link will no longer be able to track the package.",
+      confirmLabel: "Revoke Link",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
     setIsRevoking(true);
@@ -177,7 +184,10 @@ export function ShareTrackingModal({
 
         {/* Privacy Note */}
         <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface-variant leading-relaxed">
-          <p className="font-bold text-on-surface mb-0.5">🔒 Privacy Protected</p>
+          <p className="font-bold text-on-surface mb-1 flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>Privacy Protected</span>
+          </p>
           Recipients can view the live courier timeline and items in this package, but your private contact details, full address, and billing information are strictly hidden.
         </div>
 
@@ -235,8 +245,9 @@ export function ShareTrackingModal({
                   )}
                 </button>
               </div>
-              <p className="font-mono text-[10px] text-neutral-500 mt-1">
-                ⏳ Link valid for 30 days from generation, or until revoked.
+              <p className="font-mono text-[10px] text-neutral-500 mt-1.5 flex items-center gap-1">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>Link valid for 30 days from generation, or until revoked.</span>
               </p>
             </div>
 

@@ -33,6 +33,7 @@ interface RecommendationsData {
 export async function getProductBySlug(slug: string) {
   const cached = await serverFetch<{ success: boolean; data: any }>(`/catalog/products/${slug}`, {
     revalidate: 60,
+    tags: ["catalog", `product:${slug}`],
   });
   if (cached?.data) return cached.data;
 
@@ -54,7 +55,7 @@ export async function getProductBySlug(slug: string) {
 async function getRecommendations(slug: string): Promise<RecommendationsData | null> {
   const cached = await serverFetch<{ success: boolean; data: RecommendationsData }>(
     `/catalog/products/${slug}/recommendations`,
-    { revalidate: 60 }
+    { revalidate: 60, tags: ["catalog", `product:${slug}`] }
   );
   if (cached?.data) return cached.data;
 

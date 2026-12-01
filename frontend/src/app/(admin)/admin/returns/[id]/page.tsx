@@ -6,6 +6,8 @@ import { markAdminSectionSeen } from "@/lib/adminUnread";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReverseShippingManager } from "@/components/admin/ReverseShippingManager";
+import { toast } from "sonner";
+import { appConfirm, appPrompt } from "@/lib/dialog";
 
 export default function AdminReturnDetail({ params }: { params: Promise<{ id: string }> }) {
   const unwrappedParams = use(params);
@@ -45,7 +47,12 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
   }, [fetchReturn]);
 
   const handleAction = async (action: string) => {
-    const note = window.prompt("Enter admin note (optional):");
+    const note = await appPrompt({
+      title: `Return Action: ${action.replace(/-/g, " ").toUpperCase()}`,
+      description: "Enter an optional admin note for this action:",
+      placeholder: "Optional note...",
+      confirmLabel: "Proceed",
+    });
     if (note === null) return;
 
     setStatusLoading(true);
@@ -53,7 +60,7 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
       await api.post(`/admin/returns/${returnId}/${action}`, { adminNote: note });
       await fetchReturn();
     } catch (err: any) {
-      alert(err.response?.data?.message || `Failed to ${action} return`);
+      toast.error(err.response?.data?.message || `Failed to ${action} return`);
     } finally {
       setStatusLoading(false);
     }
@@ -257,7 +264,12 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
                 <>
                   {ret.requestType === 'EXCHANGE' ? (
                     <button onClick={async () => {
-                      if (confirm('Accepting will restore returned stock, deduct replacement stock, and create a confirmed replacement order. Proceed?')) {
+                      const confirmed = await appConfirm({
+                        title: "Accept & Create Replacement",
+                        description: "Accepting will restore returned stock, deduct replacement stock, and create a confirmed replacement order. Proceed?",
+                        confirmLabel: "Accept & Replace",
+                      });
+                      if (confirmed) {
                         handleAction('accept');
                       }
                     }} disabled={statusLoading} className="w-full py-2.5 bg-primary text-on-primary rounded-lg font-label-caps text-[12px] hover:opacity-90 transition-opacity disabled:opacity-50 flex flex-col items-center leading-tight cursor-pointer">
@@ -266,7 +278,13 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
                     </button>
                   ) : (
                     <button onClick={async () => {
-                      if (confirm('Accepting will AUTOMATICALLY trigger a Razorpay refund and restore inventory. Proceed?')) {
+                      const confirmed = await appConfirm({
+                        title: "Accept & Trigger Auto-Refund",
+                        description: "Accepting will AUTOMATICALLY trigger a Razorpay refund and restore inventory. Proceed?",
+                        confirmLabel: "Accept & Refund",
+                        variant: "danger",
+                      });
+                      if (confirmed) {
                         handleAction('accept');
                       }
                     }} disabled={statusLoading} className="w-full py-2.5 bg-primary text-on-primary rounded-lg font-label-caps text-[12px] hover:opacity-90 transition-opacity disabled:opacity-50 flex flex-col items-center leading-tight cursor-pointer">

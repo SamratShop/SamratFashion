@@ -8,6 +8,8 @@ import Image from "next/image";
 import { downloadOrViewInvoicePdf } from "@/lib/invoiceHelper";
 import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
 import { NimbusPostCourierComparison } from "@/components/admin/NimbusPostCourierComparison";
+import { toast } from "sonner";
+import { appConfirm, appPrompt } from "@/lib/dialog";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -416,7 +418,14 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleCancelOrder = async () => {
-    const reasonPrompt = window.prompt("Are you sure you want to cancel this order? Enter optional cancellation reason:", "Cancelled by admin");
+    const reasonPrompt = await appPrompt({
+      title: "Cancel Order",
+      description: "Are you sure you want to cancel this order? Enter an optional cancellation reason:",
+      defaultValue: "Cancelled by admin",
+      placeholder: "Cancellation reason...",
+      confirmLabel: "Cancel Order",
+      variant: "danger",
+    });
     if (reasonPrompt === null) return;
     setOperationAction("cancel_order");
     setStatusLoading(true);
@@ -788,7 +797,13 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleCancelShipment = async () => {
-    if (!window.confirm("Cancel this shipment with the courier? This cannot be undone.")) return;
+    const confirmed = await appConfirm({
+      title: "Cancel Courier Shipment",
+      description: "Cancel this shipment with the courier? This cannot be undone.",
+      confirmLabel: "Cancel Shipment",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     setShipmentAction("cancel");
     setShipmentActionError("");
     setShipmentNotice("");
@@ -804,25 +819,49 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleIssueRefund = async () => {
-    const amountStr = window.prompt(`Enter Refund Amount in ₹ (Order Total: ₹${order.total}):`, String(order.total));
+    const amountStr = await appPrompt({
+      title: "Issue Refund",
+      description: `Enter refund amount in ₹ (Order Total: ₹${order.total}):`,
+      defaultValue: String(order.total),
+      inputType: "number",
+      min: 1,
+      max: order.total,
+      step: "0.01",
+      required: true,
+      confirmLabel: "Next",
+      validate: (val) => {
+        const n = parseFloat(val);
+        if (isNaN(n) || n <= 0 || n > order.total) {
+          return `Invalid amount. Must be between ₹1 and ₹${order.total}`;
+        }
+        return null;
+      },
+    });
     if (!amountStr) return;
     const amount = parseFloat(amountStr);
     if (isNaN(amount) || amount <= 0 || amount > order.total) {
-      alert(`Invalid amount. Must be between ₹1 and ₹${order.total}`);
+      toast.error(`Invalid amount. Must be between ₹1 and ₹${order.total}`);
       return;
     }
-    const reason = window.prompt("Enter Reason for Refund (e.g. Partial Return, Customer Compensation):", "Partial Refund");
-    if (!reason) return;
+    const reason = await appPrompt({
+      title: "Refund Reason",
+      description: "Enter reason for refund (e.g. Partial Return, Customer Compensation):",
+      defaultValue: "Partial Refund",
+      required: true,
+      confirmLabel: "Issue Refund",
+      variant: "danger",
+    });
+    if (!reason || !reason.trim()) return;
 
     setOperationAction("refund");
     setStatusLoading(true);
     try {
-      await api.post(`/admin/orders/${orderId}/refund`, { amount, reason });
-      alert(`Refund of ₹${amount} initiated successfully!`);
+      await api.post(`/admin/orders/${orderId}/refund`, { amount, reason: reason.trim() });
+      toast.success(`Refund of ₹${amount} initiated successfully!`);
       await fetchOrder();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      alert(e.response?.data?.message || "Failed to process refund");
+      toast.error(e.response?.data?.message || "Failed to process refund");
     } finally {
       setStatusLoading(false);
       setOperationAction(null);
@@ -976,14 +1015,20 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
           {order.status === 'SHIPPED' && (
             <button 
               onClick={async () => {
-                if (!confirm("Confirm delivery?")) return;
+                const confirmed = await appConfirm({
+                  title: "Confirm Delivery",
+                  description: "Mark this order shipment as delivered?",
+                  confirmLabel: "Mark Delivered",
+                });
+                if (!confirmed) return;
                 setOperationAction("mark_delivered");
                 setStatusLoading(true);
                 try {
                   await api.patch(`/admin/orders/${orderId}/shipment`, { status: 'DELIVERED' });
+                  toast.success("Order marked as delivered");
                   await fetchOrder();
                 } catch(err: any) {
-                  alert(err.response?.data?.message || 'Failed to update delivery');
+                  toast.error(err.response?.data?.message || 'Failed to update delivery');
                 } finally {
                   setStatusLoading(false);
                   setOperationAction(null);

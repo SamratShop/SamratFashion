@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { Ruler, X } from "lucide-react";
 
 interface ProductSizeGuideRow {
   size: string;
@@ -105,10 +106,10 @@ export default function SizeGuideModal({
           </div>
           <button
             onClick={onClose}
-            className="h-10 w-10 rounded-full bg-gray-100 text-gray-500 font-bold hover:bg-gray-200 flex items-center justify-center text-lg touch-target-base active:scale-95 transition-all"
+            className="h-10 w-10 rounded-full bg-gray-100 text-gray-500 font-bold hover:bg-gray-200 flex items-center justify-center touch-target-base active:scale-95 transition-transform"
             aria-label="Close size guide"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -163,7 +164,10 @@ export default function SizeGuideModal({
 
         {/* How to Measure Tip */}
         <div className="rounded-2xl bg-amber-50 p-4 border border-amber-200 text-amber-900 text-xs leading-relaxed space-y-1">
-          <p className="font-bold">📐 How to measure correctly:</p>
+          <p className="font-bold flex items-center gap-1.5">
+            <Ruler className="w-3.5 h-3.5 shrink-0" />
+            <span>How to measure correctly:</span>
+          </p>
           <p>
             <strong>Chest:</strong> Measure around the fullest part of your chest, keeping tape horizontal.<br />
             <strong>Length:</strong> Measure from the highest point of shoulder collar down to bottom hem.
