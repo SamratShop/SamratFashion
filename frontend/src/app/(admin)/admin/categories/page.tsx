@@ -1,8 +1,20 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
 import { api } from "@/lib/api";
+import { CategoryFocalPointPicker } from "@/components/admin/CategoryFocalPointPicker";
+import {
+  DEFAULT_CATEGORY_FOCUS,
+  DEFAULT_CATEGORY_ZOOM,
+  clampCategoryZoom,
+  clampFocusPercent,
+  getCategoryFocalPoint,
+  getCategoryImageStyle,
+  getCategoryInitials,
+  isConfiguredNextImageSrc,
+  isValidCategoryImageUrl,
+} from "@/lib/categoryCircle";
 import {
   Plus,
   Search,
@@ -17,6 +29,7 @@ import {
   EyeOff,
   CornerDownRight,
   Loader2,
+  Upload,
 } from "lucide-react";
 
 interface CategoryParentRef {
@@ -32,6 +45,9 @@ interface CategoryItem {
   slug: string;
   description?: string;
   image?: string;
+  imageFocusX?: number;
+  imageFocusY?: number;
+  imageZoom?: number;
   parentCategory?: string | CategoryParentRef | null;
   displayOrder: number;
   status: "ACTIVE" | "INACTIVE";
@@ -55,29 +71,41 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function CategoryThumbnail({ src, alt }: { src?: string; alt: string }) {
-  const [hasError, setHasError] = useState(false);
-  const isValidUrl = Boolean(
-    src && (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/"))
-  );
+function CategoryThumbnail({
+  src,
+  alt,
+  focusX,
+  focusY,
+  zoom,
+}: {
+  src?: string;
+  alt: string;
+  focusX?: number;
+  focusY?: number;
+  zoom?: number;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const isValidUrl = isValidCategoryImageUrl(src) && failedSrc !== src;
 
-  if (!isValidUrl || hasError) {
+  if (!isValidUrl) {
     return (
       <div className="w-10 h-10 rounded-lg bg-surface-container-high border border-outline-variant/40 flex items-center justify-center text-on-surface-variant font-mono font-bold text-xs uppercase select-none shrink-0 shadow-2xs">
-        {alt ? alt.slice(0, 2) : "CA"}
+        {getCategoryInitials(alt)}
       </div>
     );
   }
 
   return (
-    <div className="w-10 h-10 rounded-lg bg-surface-container overflow-hidden relative border border-outline-variant/30 shrink-0 shadow-2xs">
+    <div className="w-10 h-10 rounded-lg bg-white overflow-hidden relative border border-outline-variant/30 shrink-0 shadow-2xs">
       <Image
+        key={src}
         src={src!}
         alt={alt}
         fill
         sizes="40px"
-        className="object-cover"
-        onError={() => setHasError(true)}
+        unoptimized={!isConfiguredNextImageSrc(src)}
+        style={getCategoryImageStyle(focusX, focusY, zoom)}
+        onError={() => setFailedSrc(src || null)}
       />
     </div>
   );
@@ -105,10 +133,17 @@ export default function AdminCategoriesPage() {
     slug: "",
     description: "",
     image: "",
+    imageFocusX: DEFAULT_CATEGORY_FOCUS,
+    imageFocusY: DEFAULT_CATEGORY_FOCUS,
+    imageZoom: DEFAULT_CATEGORY_ZOOM,
     parentCategory: "",
     displayOrder: 0,
     status: "ACTIVE" as "ACTIVE" | "INACTIVE",
   });
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Delete Confirmation State
   const [categoryToDelete, setCategoryToDelete] = useState<CategoryItem | null>(null);
@@ -141,6 +176,9 @@ export default function AdminCategoriesPage() {
     setIsDrawerOpen(false);
     setEditingCategory(null);
     setFormError("");
+    setUploadError("");
+    setUploadProgress(null);
+    setUploadingImage(false);
   }, []);
 
   // Close modals on Escape key
@@ -177,11 +215,16 @@ export default function AdminCategoriesPage() {
       slug: "",
       description: "",
       image: "",
+      imageFocusX: DEFAULT_CATEGORY_FOCUS,
+      imageFocusY: DEFAULT_CATEGORY_FOCUS,
+      imageZoom: DEFAULT_CATEGORY_ZOOM,
       parentCategory: "",
       displayOrder: categories.length + 1,
       status: "ACTIVE",
     });
     setFormError("");
+    setUploadError("");
+    setUploadProgress(null);
     setIsDrawerOpen(true);
   };
 
@@ -192,18 +235,82 @@ export default function AdminCategoriesPage() {
         ? category.parentCategory._id
         : category.parentCategory
       : "";
+    const focalPoint = getCategoryFocalPoint(category.imageFocusX, category.imageFocusY);
 
     setFormData({
       name: category.name,
       slug: category.slug,
       description: category.description || "",
       image: category.image || "",
+      imageFocusX: focalPoint.x,
+      imageFocusY: focalPoint.y,
+      imageZoom: clampCategoryZoom(category.imageZoom, DEFAULT_CATEGORY_ZOOM),
       parentCategory: parentId || "",
       displayOrder: category.displayOrder || 0,
       status: category.status,
     });
     setFormError("");
+    setUploadError("");
+    setUploadProgress(null);
     setIsDrawerOpen(true);
+  };
+
+  const handleCategoryImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    if (!validTypes.includes(file.type)) {
+      setUploadError("Invalid format. Allowed: JPEG, PNG, WEBP.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError("File exceeds the 5MB upload limit.");
+      e.target.value = "";
+      return;
+    }
+
+    setUploadingImage(true);
+    setUploadError("");
+    setUploadProgress(0);
+
+    try {
+      const bodyFormData = new FormData();
+      bodyFormData.append("file", file);
+      bodyFormData.append("category", "product");
+
+      const res = await api.post("/upload/image", bodyFormData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 120000,
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total) {
+            setUploadProgress(Math.round((progressEvent.loaded * 100) / progressEvent.total));
+          }
+        },
+      });
+
+      if (res.data?.success && res.data?.data?.url) {
+        setFormData((prev) => ({
+          ...prev,
+          image: res.data.data.url,
+        }));
+      } else {
+        setUploadError(res.data?.message || "Image upload failed. Please try again.");
+      }
+    } catch (err: unknown) {
+      const errObj = err as { code?: string; response?: { data?: { message?: string } } };
+      const msg =
+        errObj.code === "ECONNABORTED"
+          ? "Upload timed out. Please check your connection and try again."
+          : errObj.response?.data?.message || extractErrorMessage(err, "Image upload failed. Please try again.");
+      setUploadError(msg);
+    } finally {
+      setUploadingImage(false);
+      setUploadProgress(null);
+      e.target.value = "";
+    }
   };
 
 
@@ -217,6 +324,9 @@ export default function AdminCategoriesPage() {
         slug: formData.slug.trim(),
         description: formData.description.trim() || undefined,
         image: formData.image.trim() || undefined,
+        imageFocusX: clampFocusPercent(formData.imageFocusX, DEFAULT_CATEGORY_FOCUS),
+        imageFocusY: clampFocusPercent(formData.imageFocusY, DEFAULT_CATEGORY_FOCUS),
+        imageZoom: clampCategoryZoom(formData.imageZoom, DEFAULT_CATEGORY_ZOOM),
         parentCategory: formData.parentCategory || null,
         displayOrder: Number(formData.displayOrder || 0),
         status: formData.status,
@@ -545,7 +655,13 @@ export default function AdminCategoriesPage() {
               return (
                 <div key={cat._id} className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-3 shadow-xs">
                   <div className="flex items-start gap-3">
-                    <CategoryThumbnail src={cat.image} alt={cat.name} />
+                    <CategoryThumbnail
+                      src={cat.image}
+                      alt={cat.name}
+                      focusX={cat.imageFocusX}
+                      focusY={cat.imageFocusY}
+                      zoom={cat.imageZoom}
+                    />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -672,7 +788,13 @@ export default function AdminCategoriesPage() {
                     >
                       {/* Image Thumbnail */}
                       <td className="py-3 px-4 w-16">
-                        <CategoryThumbnail src={cat.image} alt={cat.name} />
+                        <CategoryThumbnail
+                          src={cat.image}
+                          alt={cat.name}
+                          focusX={cat.imageFocusX}
+                          focusY={cat.imageFocusY}
+                          zoom={cat.imageZoom}
+                        />
                       </td>
 
                       {/* Category & Hierarchy */}
@@ -911,26 +1033,92 @@ export default function AdminCategoriesPage() {
                 )}
               </div>
 
-              {/* Category Image URL */}
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs uppercase font-bold text-on-surface">
-                  Category Image URL
-                </label>
+              {/* Category Image URL + Media Upload + Focal Point */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="category-image-url"
+                    className="font-mono text-xs uppercase font-bold text-on-surface"
+                  >
+                    Category Image URL
+                  </label>
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-outline-variant/60 bg-surface hover:border-neutral-900 text-on-surface font-mono text-[11px] font-bold uppercase tracking-wider transition-transform active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                  >
+                    {uploadingImage ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {uploadingImage
+                        ? `Uploading${uploadProgress !== null ? ` ${uploadProgress}%` : "..."}`
+                        : "Upload Image"}
+                    </span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp"
+                    onChange={handleCategoryImageUpload}
+                    className="hidden"
+                    aria-label="Upload category image file"
+                  />
+                </div>
+
                 <input
+                  id="category-image-url"
                   type="text"
                   placeholder="https://images.unsplash.com/... or /images/..."
                   value={formData.image}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, image: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setUploadError("");
+                    setFormData((prev) => ({ ...prev, image: e.target.value }));
+                  }}
                   className="w-full px-3.5 py-2.5 text-xs bg-surface-container-low border border-outline-variant/50 rounded-lg focus:outline-none focus:border-primary text-on-surface"
                 />
-                {formData.image && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <span className="font-mono text-[10px] text-neutral-400">Thumbnail Preview:</span>
-                    <CategoryThumbnail src={formData.image} alt={formData.name || "Preview"} />
+
+                {uploadError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 bg-red-50 text-red-700 border border-red-200 rounded-lg text-[11px] font-mono flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-600" />
+                    <span>{uploadError}</span>
                   </div>
                 )}
+
+                {formData.image && (
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-neutral-400">Thumbnail Preview:</span>
+                    <CategoryThumbnail
+                      src={formData.image}
+                      alt={formData.name || "Preview"}
+                      focusX={formData.imageFocusX}
+                      focusY={formData.imageFocusY}
+                      zoom={formData.imageZoom}
+                    />
+                  </div>
+                )}
+
+                <CategoryFocalPointPicker
+                  src={formData.image}
+                  name={formData.name}
+                  focusX={formData.imageFocusX}
+                  focusY={formData.imageFocusY}
+                  zoom={formData.imageZoom}
+                  onChange={(nextX, nextY, nextZoom) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      imageFocusX: nextX,
+                      imageFocusY: nextY,
+                      imageZoom: nextZoom,
+                    }))
+                  }
+                />
               </div>
 
               {/* Description */}
@@ -1001,7 +1189,7 @@ export default function AdminCategoriesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploadingImage}
                   className="px-5 py-2.5 bg-primary text-white font-mono text-xs uppercase font-bold tracking-wider rounded-lg hover:bg-primary/90 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer flex items-center gap-2"
                 >
                   {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

@@ -10,6 +10,9 @@ export interface ICategory extends Document {
   slug: string;
   description?: string;
   image?: string;
+  imageFocusX?: number;
+  imageFocusY?: number;
+  imageZoom?: number;
   parentCategory?: mongoose.Types.ObjectId;
   displayOrder: number;
   status: CategoryStatus;
@@ -27,6 +30,9 @@ const categorySchema = new Schema<ICategory>(
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     description: { type: String, trim: true },
     image: { type: String },
+    imageFocusX: { type: Number, min: 0, max: 100, default: 50 },
+    imageFocusY: { type: Number, min: 0, max: 100, default: 50 },
+    imageZoom: { type: Number, min: 0.5, max: 3, default: 1 },
     parentCategory: { type: Schema.Types.ObjectId, ref: "Category", default: null },
     displayOrder: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(CategoryStatus), default: CategoryStatus.ACTIVE },

@@ -28,6 +28,9 @@ export interface CategoryItem {
   slug: string;
   description?: string;
   image?: string;
+  imageFocusX?: number;
+  imageFocusY?: number;
+  imageZoom?: number;
   parentCategory?: string | CategoryParentRef | null;
   displayOrder: number;
   status: CategoryStatus;
@@ -69,7 +72,7 @@ export const getActiveCategories = cache(async function getActiveCategories(): P
   }
   if (typeof window === "undefined") {
     const cachedRes = await serverFetch<{ success: boolean; data: CategoryItem[] }>("/catalog/categories", {
-      revalidate: 300,
+      revalidate: 60,
     });
     if (cachedRes?.success && Array.isArray(cachedRes.data)) {
       categoriesMemCache = { data: cachedRes.data, expires: Date.now() + CACHE_TTL_MS };

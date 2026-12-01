@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import {
   SlidersHorizontal,
   X,
@@ -16,6 +17,13 @@ import {
 } from "lucide-react";
 import { ProductCard, ProductCardProps } from "@/components/catalog/ProductCard";
 import { CategoryItem, ThemeItem, getActiveCategories, getActiveThemes, filterStorefrontCategories } from "@/lib/catalog";
+import { optimizeImageUrl } from "@/lib/imageUtils";
+import {
+  getCategoryImageStyle,
+  getCategoryInitials,
+  isConfiguredNextImageSrc,
+  isValidCategoryImageUrl,
+} from "@/lib/categoryCircle";
 
 const ShopSidebarResizer = dynamic(
   () => import("@/components/catalog/ShopSidebarResizer").then((m) => m.ShopSidebarResizer),
@@ -97,9 +105,19 @@ export function ShopCatalogLayout({
   const currentMaxPrice = searchParams.get("maxPrice") || "";
   const [priceInput, setPriceInput] = useState<string>(currentMaxPrice);
 
-  const [categoryList, setCategoryList] = useState<CategoryItem[]>(filterStorefrontCategories(categories || []));
-  const [themeList, setThemeList] = useState<ThemeItem[]>(themes || []);
+  const [fetchedCategories, setFetchedCategories] = useState<CategoryItem[] | null>(null);
+  const [fetchedThemes, setFetchedThemes] = useState<ThemeItem[] | null>(null);
   const [loadingFilters, setLoadingFilters] = useState<boolean>(!categories || !themes);
+  const [failedCategoryImages, setFailedCategoryImages] = useState<Record<string, boolean>>({});
+
+  const categoryList = useMemo(
+    () => filterStorefrontCategories(categories ?? fetchedCategories ?? []),
+    [categories, fetchedCategories]
+  );
+  const themeList = useMemo(
+    () => themes ?? fetchedThemes ?? [],
+    [themes, fetchedThemes]
+  );
 
   useEffect(() => {
     if (categories && themes) {
@@ -111,8 +129,8 @@ export function ShopCatalogLayout({
     Promise.all([getActiveCategories(), getActiveThemes()])
       .then(([cats, thms]) => {
         if (!isMounted) return;
-        setCategoryList(filterStorefrontCategories(cats));
-        setThemeList(thms);
+        setFetchedCategories(cats);
+        setFetchedThemes(thms);
         setLoadingFilters(false);
       })
       .catch((err: unknown) => {
@@ -528,43 +546,112 @@ export function ShopCatalogLayout({
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* ─── MENSWEAR COLLECTION SHORTCUTS ──────────────────────────── */}
-      <div className="flex gap-2.5 overflow-x-auto hide-scrollbar py-2 sm:py-3 -mx-4 px-4 sm:mx-0 sm:px-0">
-        <button
-          type="button"
-          onClick={() => updateFilter("category", null)}
-          className={`shrink-0 px-4 py-2 rounded-md font-mono text-xs uppercase tracking-wider transition-all duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 ${
-            !optimisticCategory
-              ? "bg-neutral-900 text-white font-bold shadow-xs ring-1 ring-neutral-900"
-              : "border border-outline-variant/60 bg-surface-container-lowest text-on-surface hover:border-neutral-900 hover:text-neutral-900"
-          }`}
-        >
-          <span>ALL DROPS</span>
-          {isPending && pendingAction?.key === "category" && !pendingAction?.value && (
-            <Loader2 className="w-3 h-3 animate-spin text-primary shrink-0" />
-          )}
-        </button>
+      <nav
+        aria-label="Quick Category Filter"
+        className="flex items-start justify-start lg:justify-center gap-3 sm:gap-4 lg:gap-6 overflow-x-auto hide-scrollbar py-2 sm:py-3 -mx-4 px-4 sm:mx-0 sm:px-0"
+      >
+        {(() => {
+          const isAllSelected = !optimisticCategory;
+          const isAllPending = isPending && pendingAction?.key === "category" && !pendingAction?.value;
+          return (
+            <button
+              type="button"
+              aria-pressed={isAllSelected}
+              onClick={() => updateFilter("category", null)}
+              className="group shrink-0 w-16 sm:w-20 lg:w-24 flex flex-col items-center gap-1.5 sm:gap-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+            >
+              <span
+                className={`relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full overflow-hidden flex items-center justify-center bg-neutral-900 text-white transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
+                  isAllSelected
+                    ? "ring-2 ring-neutral-900 ring-offset-2 ring-offset-background border border-neutral-900"
+                    : "border border-outline-variant/60 group-hover:border-neutral-900"
+                }`}
+              >
+                <span className="font-mono text-xs sm:text-sm font-bold tracking-wider uppercase select-none">
+                  ALL
+                </span>
+                {isAllPending && (
+                  <span className="absolute inset-0 bg-neutral-900/50 flex items-center justify-center">
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                  </span>
+                )}
+              </span>
+              <span
+                className={`w-full text-center font-mono text-[10px] sm:text-[11px] lg:text-xs uppercase tracking-wider leading-tight line-clamp-2 break-words transition-colors duration-150 ${
+                  isAllSelected
+                    ? "font-bold text-on-surface"
+                    : "font-medium text-on-surface-variant group-hover:text-on-surface"
+                }`}
+              >
+                ALL DROPS
+              </span>
+            </button>
+          );
+        })()}
         {categoryList.map((cat) => {
           const isSelected = (optimisticCategory || "").toLowerCase() === cat.slug.toLowerCase();
           const isPendingThis = isPending && pendingAction?.key === "category" && pendingAction?.value === cat.slug;
+          const imageKey = `${cat._id}:${cat.image || ""}`;
+          const hasValidImage = isValidCategoryImageUrl(cat.image) && !failedCategoryImages[imageKey];
+          const optimizedSrc = hasValidImage ? optimizeImageUrl(cat.image, 200) : "";
+          const imageStyle = getCategoryImageStyle(cat.imageFocusX, cat.imageFocusY, cat.imageZoom);
+          const initials = getCategoryInitials(cat.name);
+
           return (
             <button
               key={cat._id}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => updateFilter("category", isSelected ? null : cat.slug)}
-              className={`shrink-0 px-4 py-2 rounded-md font-mono text-xs uppercase tracking-wider transition-all duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 ${
-                isSelected
-                  ? "bg-neutral-900 text-white font-bold shadow-xs ring-1 ring-neutral-900"
-                  : "border border-outline-variant/60 bg-surface-container-lowest text-on-surface hover:border-neutral-900 hover:text-neutral-900"
-              }`}
+              className="group shrink-0 w-16 sm:w-20 lg:w-24 flex flex-col items-center gap-1.5 sm:gap-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
             >
-              <span>{cat.name}</span>
-              {isPendingThis && (
-                <Loader2 className="w-3 h-3 animate-spin text-primary shrink-0" />
-              )}
+              <span
+                className={`relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full overflow-hidden flex items-center justify-center transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
+                  hasValidImage ? "bg-white" : "bg-surface-container-high"
+                } ${
+                  isSelected
+                    ? "ring-2 ring-neutral-900 ring-offset-2 ring-offset-background border border-neutral-900"
+                    : "border border-outline-variant/60 group-hover:border-neutral-900"
+                }`}
+              >
+                {hasValidImage ? (
+                  <Image
+                    src={optimizedSrc}
+                    alt={cat.name}
+                    fill
+                    sizes="(min-width: 1024px) 96px, (min-width: 640px) 80px, 64px"
+                    unoptimized={!isConfiguredNextImageSrc(optimizedSrc)}
+                    style={imageStyle}
+                    onError={() =>
+                      setFailedCategoryImages((prev) =>
+                        prev[imageKey] ? prev : { ...prev, [imageKey]: true }
+                      )
+                    }
+                  />
+                ) : (
+                  <span className="font-mono text-sm sm:text-base lg:text-lg font-bold uppercase text-on-surface-variant select-none">
+                    {initials}
+                  </span>
+                )}
+                {isPendingThis && (
+                  <span className="absolute inset-0 bg-neutral-900/45 flex items-center justify-center">
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                  </span>
+                )}
+              </span>
+              <span
+                className={`w-full text-center font-mono text-[10px] sm:text-[11px] lg:text-xs uppercase tracking-wider leading-tight line-clamp-2 break-words transition-colors duration-150 ${
+                  isSelected
+                    ? "font-bold text-on-surface"
+                    : "font-medium text-on-surface-variant group-hover:text-on-surface"
+                }`}
+              >
+                {cat.name}
+              </span>
             </button>
           );
         })}
-      </div>
+      </nav>
 
       {/* ─── TOP SHIMMER PROGRESS BAR (CSS transition/animation) ──────── */}
       {isPending && (
