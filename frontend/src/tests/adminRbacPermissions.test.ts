@@ -162,6 +162,107 @@ test("adminRbac: getFirstAllowedRoute finds the first permitted module when dash
   assert.strictEqual(getFirstAllowedRoute(noDashboardPerms), "/admin/reviews");
 });
 
+function buildAdminPerms(
+  overrides: Partial<AdminPermissionsData["permissions"]> = {},
+  options: { isSuperAdmin?: boolean; roleName?: string | null; bulkOrders?: boolean } = {}
+): AdminPermissionsData {
+  return {
+    isSuperAdmin: options.isSuperAdmin ?? false,
+    roleName: options.roleName ?? "Custom Staff",
+    permissions: {
+      dashboard: "none",
+      orders: "none",
+      products: "none",
+      categories: "none",
+      inventory: "none",
+      customers: "none",
+      returns: "none",
+      reviews: "none",
+      support: "none",
+      settings: "none",
+      printCatalog: "none",
+      printPricing: "none",
+      customOrders: "none",
+      bulkOrders: "none",
+      production: "none",
+      banners: "none",
+      campaigns: "none",
+      coupons: "none",
+      themes: "none",
+      invoices: "none",
+      inventoryLedger: "none",
+      notifications: "none",
+      paymentReconciliation: "none",
+      paymentDiagnostics: "none",
+      auditLogs: "none",
+      webhooks: "none",
+      systemHealth: "none",
+      ...overrides,
+    },
+    sensitiveActions: {
+      canRefund: false,
+      canChangePrices: false,
+      canManageCoupons: false,
+      canSuspendUsers: false,
+      canManageSettings: false,
+      canManageWebhooks: false,
+    },
+    features: {
+      customDesign: false,
+      bulkOrders: options.bulkOrders ?? false,
+    },
+  };
+}
+
+test("adminRbac: getFirstAllowedRoute skips retired modules without page files", () => {
+  const retiredWithBanners = buildAdminPerms({
+    printCatalog: "manage",
+    printPricing: "manage",
+    customOrders: "view",
+    production: "manage",
+    banners: "view",
+  });
+  assert.strictEqual(getFirstAllowedRoute(retiredWithBanners), "/admin/banners");
+
+  const retiredOnly = buildAdminPerms({
+    printCatalog: "manage",
+    printPricing: "view",
+    customOrders: "manage",
+    production: "view",
+  });
+  assert.strictEqual(getFirstAllowedRoute(retiredOnly), null);
+});
+
+test("adminRbac: getFirstAllowedRoute respects features.bulkOrders flag", () => {
+  const bulkDisabled = buildAdminPerms(
+    { bulkOrders: "manage", coupons: "view" },
+    { bulkOrders: false }
+  );
+  assert.strictEqual(getFirstAllowedRoute(bulkDisabled), "/admin/coupons");
+
+  const bulkEnabled = buildAdminPerms(
+    { bulkOrders: "manage", coupons: "view" },
+    { bulkOrders: true }
+  );
+  assert.strictEqual(getFirstAllowedRoute(bulkEnabled), "/admin/bulk-orders");
+});
+
+test("adminRbac: getFirstAllowedRoute returns /admin for SUPER_ADMIN and null when nothing is allowed", () => {
+  const superAdmin = buildAdminPerms({}, { isSuperAdmin: true, roleName: null });
+  assert.strictEqual(getFirstAllowedRoute(superAdmin), "/admin");
+
+  const emptyStaff = buildAdminPerms({});
+  assert.strictEqual(getFirstAllowedRoute(emptyStaff), null);
+});
+
+test("adminRbac: getFirstAllowedRoute resolves Listing Staff to /admin/products", () => {
+  const listingStaff = buildAdminPerms(
+    { products: "manage", categories: "manage", inventory: "manage" },
+    { roleName: "Listing Staff" }
+  );
+  assert.strictEqual(getFirstAllowedRoute(listingStaff), "/admin/products");
+});
+
 test("adminRbac: AdminSidebar source verifies Team Management and permission gating", () => {
   const sidebarPath = path.resolve(
     import.meta.dirname,

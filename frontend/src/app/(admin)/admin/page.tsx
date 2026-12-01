@@ -8,7 +8,21 @@ import {
   computeActionChips,
   limitLowStockItems,
 } from "@/lib/adminDashboardUtils";
-import { fetchAdminPermissions, getFirstAllowedRoute } from "@/lib/adminPermissions";
+import {
+  type AdminModule,
+  type AdminPermissionsData,
+  fetchAdminPermissions,
+  getFirstAllowedRoute,
+} from "@/lib/adminPermissions";
+
+const hasModuleViewAccess = (
+  perms: AdminPermissionsData | null,
+  mod: AdminModule
+): boolean =>
+  !perms ||
+  perms.isSuperAdmin ||
+  perms.permissions?.[mod] === "view" ||
+  perms.permissions?.[mod] === "manage";
 import {
   ADMIN_UNREAD_EVENT,
   markAdminSectionSeen,
@@ -217,6 +231,8 @@ export default function AdminDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [canViewOrders, setCanViewOrders] = useState(true);
   const [canViewReturns, setCanViewReturns] = useState(true);
+  const [canViewReconciliation, setCanViewReconciliation] = useState(true);
+  const [canViewNotifications, setCanViewNotifications] = useState(true);
   const [unreadCounts, setUnreadCounts] = useState<AdminUnreadCounts | null>(null);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [liveOrderToast, setLiveOrderToast] = useState<{ orderNumber: string; total: number } | null>(null);
@@ -428,16 +444,8 @@ export default function AdminDashboard() {
       try {
         const perms = await fetchAdminPermissions().catch(() => null);
         if (!active) return;
-        const returnsAllowed =
-          !perms ||
-          perms.isSuperAdmin ||
-          perms.permissions?.returns === "view" ||
-          perms.permissions?.returns === "manage";
-        const ordersAllowed =
-          !perms ||
-          perms.isSuperAdmin ||
-          perms.permissions?.orders === "view" ||
-          perms.permissions?.orders === "manage";
+        const returnsAllowed = hasModuleViewAccess(perms, "returns");
+        const ordersAllowed = hasModuleViewAccess(perms, "orders");
         setCanViewOrders(ordersAllowed);
         setCanViewReturns(returnsAllowed);
 
@@ -453,7 +461,7 @@ export default function AdminDashboard() {
 
         const [metricsRes, ordersRes] = await Promise.all([
           api.get("/admin/dashboard"),
-          api.get("/admin/orders?page=1&limit=20"),
+          ordersAllowed ? api.get("/admin/orders?page=1&limit=20") : Promise.resolve(null),
         ]);
         if (!active) return;
         const dashData = metricsRes.data.data;
@@ -464,20 +472,25 @@ export default function AdminDashboard() {
           unreadCancellations:
             typeof dashData?.unreadCancellations === "number" ? dashData.unreadCancellations : 0,
         });
-        const allFetchedOrders: RecentOrder[] = ordersRes.data.data.items || [];
-        setRecentOrders(allFetchedOrders.slice(0, 5));
+        if (ordersRes) {
+          const allFetchedOrders: RecentOrder[] = ordersRes.data.data.items || [];
+          setRecentOrders(allFetchedOrders.slice(0, 5));
 
-        // Filter orders created today (Asia/Kolkata IST)
-        const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-        const istNow = new Date(Date.now() + IST_OFFSET_MS);
-        const istMidnightUtcMs =
-          Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS;
-        setTodayOrdersList(
-          allFetchedOrders.filter((o) => {
-            const createdMs = new Date(o.createdAt).getTime();
-            return !Number.isNaN(createdMs) && createdMs >= istMidnightUtcMs;
-          })
-        );
+          // Filter orders created today (Asia/Kolkata IST)
+          const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+          const istNow = new Date(Date.now() + IST_OFFSET_MS);
+          const istMidnightUtcMs =
+            Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS;
+          setTodayOrdersList(
+            allFetchedOrders.filter((o) => {
+              const createdMs = new Date(o.createdAt).getTime();
+              return !Number.isNaN(createdMs) && createdMs >= istMidnightUtcMs;
+            })
+          );
+        } else {
+          setRecentOrders([]);
+          setTodayOrdersList([]);
+        }
       } catch (err: any) {
         if (active) {
           setError(err.response?.data?.message || "Failed to load dashboard");
@@ -497,36 +510,52 @@ export default function AdminDashboard() {
   // Action strip & reconciliation data fetch
   useEffect(() => {
     const fetchActionStripData = async () => {
+      const perms = await fetchAdminPermissions().catch(() => null);
+      const paymentReconciliationAllowed = hasModuleViewAccess(perms, "paymentReconciliation");
+      const notificationsAllowed = hasModuleViewAccess(perms, "notifications");
+      setCanViewReconciliation(paymentReconciliationAllowed);
+      setCanViewNotifications(notificationsAllowed);
+
       // 1. Webhook reconciliation
-      try {
-        const reconRes = await api.get("/admin/payment-reconciliation", { params: { limit: 1 } });
-        if (reconRes.data?.success) {
-          const summary = reconRes.data.data?.summary;
-          const failed = summary?.failedRazorpayWebhooks ?? summary?.unresolvedTotal ?? 0;
-          setFailedWebhooksCount(typeof failed === "number" ? failed : 0);
-          setReconciliationCheckFailed(false);
-        } else {
+      if (paymentReconciliationAllowed) {
+        try {
+          const reconRes = await api.get("/admin/payment-reconciliation", { params: { limit: 1 } });
+          if (reconRes.data?.success) {
+            const summary = reconRes.data.data?.summary;
+            const failed = summary?.failedRazorpayWebhooks ?? summary?.unresolvedTotal ?? 0;
+            setFailedWebhooksCount(typeof failed === "number" ? failed : 0);
+            setReconciliationCheckFailed(false);
+          } else {
+            setReconciliationCheckFailed(true);
+            setFailedWebhooksCount(null);
+          }
+        } catch {
           setReconciliationCheckFailed(true);
           setFailedWebhooksCount(null);
         }
-      } catch {
-        setReconciliationCheckFailed(true);
+      } else {
+        setReconciliationCheckFailed(false);
         setFailedWebhooksCount(null);
       }
 
       // 2. Notification delivery failures
-      try {
-        const notifRes = await api.get("/admin/notifications", { params: { status: "FAILED", limit: 1 } });
-        if (notifRes.data?.success) {
-          const total = notifRes.data.data?.pagination?.total ?? 0;
-          setFailedEmailsCount(typeof total === "number" ? total : 0);
-          setNotificationsCheckFailed(false);
-        } else {
+      if (notificationsAllowed) {
+        try {
+          const notifRes = await api.get("/admin/notifications", { params: { status: "FAILED", limit: 1 } });
+          if (notifRes.data?.success) {
+            const total = notifRes.data.data?.pagination?.total ?? 0;
+            setFailedEmailsCount(typeof total === "number" ? total : 0);
+            setNotificationsCheckFailed(false);
+          } else {
+            setNotificationsCheckFailed(true);
+            setFailedEmailsCount(null);
+          }
+        } catch {
           setNotificationsCheckFailed(true);
           setFailedEmailsCount(null);
         }
-      } catch {
-        setNotificationsCheckFailed(true);
+      } else {
+        setNotificationsCheckFailed(false);
         setFailedEmailsCount(null);
       }
     };
@@ -812,9 +841,42 @@ export default function AdminDashboard() {
     lowStockProducts: metrics.lowStockProducts,
     pendingReturns: pendingReturnsCount,
     unreadCancellations: effectiveUnreadCancellations,
-    reconciliationCheckFailed,
-    notificationsCheckFailed,
+    reconciliationCheckFailed: canViewReconciliation ? reconciliationCheckFailed : false,
+    notificationsCheckFailed: canViewNotifications ? notificationsCheckFailed : false,
   });
+
+  const totalOrdersCardContent = (
+    <>
+      <div className="flex justify-between items-start gap-2">
+        <span className="text-xs font-semibold text-on-surface-variant">Total Orders</span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {effectiveUnreadOrders > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white tabular-nums">
+              {effectiveUnreadOrders} new
+            </span>
+          )}
+          <div className="p-1.5 rounded-md bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center shrink-0">
+            <ShoppingCart className="w-4 h-4" />
+          </div>
+        </div>
+      </div>
+      <div>
+        <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
+          {metrics.totalOrders.toLocaleString()}
+        </div>
+        <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs tabular-nums">
+          <Clock className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+          <span className="truncate">
+            {effectiveUnreadCancellations > 0
+              ? `${effectiveUnreadCancellations} cancelled unread`
+              : effectiveUnreadOrders > 0
+                ? `${effectiveUnreadOrders} unread`
+                : "All time"}
+          </span>
+        </div>
+      </div>
+    </>
+  );
 
   // Today vs Yesterday comparison (paid revenue)
   const todayPaidRev = metrics.periods?.today?.revenue ?? metrics.todayRevenue ?? 0;
@@ -1035,13 +1097,15 @@ export default function AdminDashboard() {
               </p>
             </div>
           </div>
-          <Link
-            href="/admin/orders"
-            className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
-          >
-            <span>See all orders</span>
-            <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
-          </Link>
+          {canViewOrders && (
+            <Link
+              href="/admin/orders"
+              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 self-start sm:self-auto"
+            >
+              <span>See all orders</span>
+              <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+            </Link>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-8 pt-1">
@@ -1121,39 +1185,18 @@ export default function AdminDashboard() {
       {/* Primary KPI Row: headline cards (Store overview) */}
       <section className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${canViewReturns ? "xl:grid-cols-6" : "xl:grid-cols-5"} gap-3 sm:gap-4`}>
         {/* KPI Card 1: Total Orders */}
-        <Link
-          href="/admin/orders"
-          className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
-        >
-          <div className="flex justify-between items-start gap-2">
-            <span className="text-xs font-semibold text-on-surface-variant">Total Orders</span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {effectiveUnreadOrders > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white tabular-nums">
-                  {effectiveUnreadOrders} new
-                </span>
-              )}
-              <div className="p-1.5 rounded-md bg-neutral-100 border border-neutral-200 text-neutral-800 flex items-center justify-center shrink-0">
-                <ShoppingCart className="w-4 h-4" />
-              </div>
-            </div>
+        {canViewOrders ? (
+          <Link
+            href="/admin/orders"
+            className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
+          >
+            {totalOrdersCardContent}
+          </Link>
+        ) : (
+          <div className="bg-surface border border-outline-variant rounded-xl p-5 flex flex-col justify-between gap-3">
+            {totalOrdersCardContent}
           </div>
-          <div>
-            <div className="text-2xl font-bold text-on-surface tracking-tight truncate tabular-nums">
-              {metrics.totalOrders.toLocaleString()}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs tabular-nums">
-              <Clock className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              <span className="truncate">
-                {effectiveUnreadCancellations > 0
-                  ? `${effectiveUnreadCancellations} cancelled unread`
-                  : effectiveUnreadOrders > 0
-                    ? `${effectiveUnreadOrders} unread`
-                    : "All time"}
-              </span>
-            </div>
-          </div>
-        </Link>
+        )}
 
         {/* KPI Card 3: Pending Orders */}
         <Link
@@ -1838,6 +1881,7 @@ export default function AdminDashboard() {
       </section>
 
       {/* Orders Grid: Today's Orders + Recent Orders */}
+      {canViewOrders && (
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Today's Orders List */}
         <div aria-label="Today's orders" className="bg-surface border border-outline-variant rounded-xl flex flex-col overflow-hidden">
@@ -1976,6 +2020,7 @@ export default function AdminDashboard() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Low Stock Inventory */}
       <section className="bg-surface border border-outline-variant rounded-xl p-5 sm:p-6 flex flex-col gap-4">

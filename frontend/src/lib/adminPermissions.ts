@@ -200,12 +200,22 @@ export function isRouteAllowed(pathname: string, permData: AdminPermissionsData 
 
 /**
  * Finds the first allowed module route for a staff member who lacks dashboard permission.
+ * Skips retired modules whose pages no longer exist and bulkOrders when disabled.
  */
+const RETIRED_ADMIN_MODULES: ReadonlySet<AdminModule> = new Set<AdminModule>([
+  "printCatalog",
+  "printPricing",
+  "customOrders",
+  "production",
+]);
+
 export function getFirstAllowedRoute(permData: AdminPermissionsData | null): string | null {
   if (!permData) return null;
   if (permData.isSuperAdmin) return "/admin";
 
   for (const { module, href } of ORDERED_MODULE_ROUTES) {
+    if (RETIRED_ADMIN_MODULES.has(module)) continue;
+    if (module === "bulkOrders" && !permData.features?.bulkOrders) continue;
     const level = permData.permissions[module];
     if (level === "view" || level === "manage") {
       return href;
@@ -213,4 +223,20 @@ export function getFirstAllowedRoute(permData: AdminPermissionsData | null): str
   }
 
   return null;
+}
+
+/**
+ * Clears any stale cached permissions, force-fetches fresh permissions for the
+ * signed-in admin/staff user, and returns their first allowed admin route.
+ * Falls back to "/admin" so the layout can render the "No Dashboard Access"
+ * card when no module is permitted or if the fetch fails.
+ */
+export async function resolveAdminLandingRoute(): Promise<string> {
+  clearAdminPermissionsCache();
+  try {
+    const perms = await fetchAdminPermissions(true);
+    return getFirstAllowedRoute(perms) ?? "/admin";
+  } catch {
+    return "/admin";
+  }
 }

@@ -10,7 +10,6 @@ import {
   AdminModule,
   AdminPermissionsData,
   fetchAdminPermissions,
-  clearAdminPermissionsCache,
 } from "@/lib/adminPermissions";
 
 export interface NavItem {
@@ -117,14 +116,14 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
   };
 
   const canViewOrders = useMemo(() => {
-    if (!permissionsData) return true;
+    if (!permissionsData) return false;
     if (permissionsData.isSuperAdmin) return true;
     const level = permissionsData.permissions?.orders;
     return level === "view" || level === "manage";
   }, [permissionsData]);
 
   const canViewReturns = useMemo(() => {
-    if (!permissionsData) return true;
+    if (!permissionsData) return false;
     if (permissionsData.isSuperAdmin) return true;
     const level = permissionsData.permissions?.returns;
     return level === "view" || level === "manage";
@@ -183,23 +182,25 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
   }, []);
 
   const visibleNavGroups = useMemo(() => {
+    if (!permissionsData) return [];
+
     return navGroups
       .map((group) => ({
         ...group,
         items: group.items.filter((item) => {
           // 1. Super Admin only check
           if (item.superAdminOnly) {
-            const isSuper = permissionsData?.isSuperAdmin || user?.role === "SUPER_ADMIN";
+            const isSuper = permissionsData.isSuperAdmin || user?.role === "SUPER_ADMIN";
             return Boolean(isSuper);
           }
 
           // 2. Feature flag check
-          if (item.feature && permissionsData) {
+          if (item.feature) {
             if (!permissionsData.features[item.feature]) return false;
           }
 
           // 3. Permission level check
-          if (item.module && permissionsData) {
+          if (item.module) {
             if (permissionsData.isSuperAdmin) return true;
             const level = permissionsData.permissions[item.module];
             return level === "view" || level === "manage";
@@ -212,14 +213,13 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
   }, [permissionsData, user]);
 
   const canManageProducts = useMemo(() => {
-    if (!permissionsData) return true;
+    if (!permissionsData) return false;
     if (permissionsData.isSuperAdmin) return true;
     return permissionsData.permissions.products === "manage";
   }, [permissionsData]);
 
   const handleSignOut = async () => {
     onClose?.();
-    clearAdminPermissionsCache();
     await logout();
     router.replace("/admin/login");
   };
