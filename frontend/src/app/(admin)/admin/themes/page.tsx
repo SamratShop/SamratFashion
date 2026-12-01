@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
+import { toast } from "sonner";
 
 export default function AdminThemesPage() {
   const [themes, setThemes] = useState<any[]>([]);
@@ -125,7 +126,7 @@ export default function AdminThemesPage() {
       await api.patch(`/admin/themes/${theme._id}/status`, { status: newStatus });
       await fetchThemes();
     } catch (err: any) {
-      alert(err.response?.data?.message || "Failed to change status");
+      toast.error(err.response?.data?.message || "Failed to change status");
     }
   };
 

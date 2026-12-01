@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
 const SLUG_PATTERN = /^[a-z0-9-]+$/i;
@@ -62,8 +62,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  revalidateTag("catalog", { expire: 0 });
+  revalidateTag(`product:${slug}`, { expire: 0 });
   revalidatePath(`/shop/${slug}`);
   revalidatePath("/shop");
+  revalidatePath("/");
 
   return NextResponse.json({ success: true });
 }

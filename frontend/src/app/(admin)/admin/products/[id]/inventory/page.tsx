@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { resolveColorHex } from "@/lib/inventoryUtils";
+import { toast } from "sonner";
 
 interface Variant {
   _id: string;
@@ -107,17 +108,17 @@ export default function ProductInventoryPage() {
   const handleAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustVariant) {
-      alert("Please select a variant");
+      toast.error("Please select a variant");
       return;
     }
     const qty = typeof adjustQuantity === "number" ? adjustQuantity : 0;
     if (qty === 0) {
-      alert("Adjustment quantity cannot be 0");
+      toast.error("Adjustment quantity cannot be 0");
       return;
     }
     const reasonTrimmed = adjustReason.trim();
     if (!reasonTrimmed || reasonTrimmed.length < 2) {
-      alert("Please provide a valid adjustment reason");
+      toast.error("Please provide a valid adjustment reason");
       return;
     }
 
@@ -138,7 +139,7 @@ export default function ProductInventoryPage() {
       await fetchData();
       setTimeout(() => setActionSuccess(""), 5000);
     } catch (err: unknown) {
-      alert(extractApiMessage(err, "Failed to adjust inventory"));
+      toast.error(extractApiMessage(err, "Failed to adjust inventory"));
     } finally {
       setAdjusting(false);
     }

@@ -175,7 +175,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
               : <CheckCircle2 className={`w-12 h-12 ${isPaid ? 'text-primary' : isFailed ? 'text-red-500' : 'text-secondary'}`} />}
           </div>
           <h1 className="font-display-lg text-4xl md:text-5xl font-bold text-on-surface">
-            {isCancelled ? "Order Cancelled" : isPaid ? "Order Confirmed 🎉" : isFailed ? "Payment Failed ❌" : "Payment Verification in Progress ⏳"}
+            {isCancelled ? "Order Cancelled" : isPaid ? "Order Confirmed" : isFailed ? "Payment Failed" : "Payment Verification in Progress"}
           </h1>
           <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl mx-auto">
             {isCancelled

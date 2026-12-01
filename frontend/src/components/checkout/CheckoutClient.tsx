@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
 import { resolveCheckoutVerificationRoute } from "@/lib/checkoutRouting";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+import { toast } from "sonner";
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -326,7 +327,7 @@ export function CheckoutClient() {
               data: verifyBody?.data,
             });
             if (dest.alertMessage) {
-              alert(dest.alertMessage);
+              toast.info(dest.alertMessage);
             }
             router.push(dest.path);
           } catch (verifyError) {
@@ -338,7 +339,7 @@ export function CheckoutClient() {
                 currency: "INR",
               });
             });
-            alert("Payment verification failed. If money was deducted, it will be refunded.");
+            toast.error("Payment verification failed. If money was deducted, it will be refunded.");
             router.push(`/account/orders/${order._id}`);
           }
         },
@@ -353,7 +354,7 @@ export function CheckoutClient() {
               });
             });
             await fetchCart();
-            alert("Payment was cancelled. Your items are still in your cart.");
+            toast.info("Payment was cancelled. Your items are still in your cart.");
           }
         },
         prefill: {
@@ -376,7 +377,7 @@ export function CheckoutClient() {
         
         rzp.on('payment.failed', async function (response: any) {
           console.error('[RAZORPAY PAYMENT FAILED]', response.error);
-          alert(`Payment failed: ${response.error?.description || 'Transaction declined.'} Your items are still in your cart.`);
+          toast.error(`Payment failed: ${response.error?.description || 'Transaction declined.'} Your items are still in your cart.`);
           setIsPaymentProcessing(false);
           await fetchCart();
         });
@@ -384,14 +385,14 @@ export function CheckoutClient() {
         rzp.open();
       } else {
         console.error("[CHECKOUT ERROR] Razorpay SDK script failed to load or is blocked.");
-        alert("Payment gateway checkout SDK could not be loaded. Please disable ad-blockers or check your connection.");
+        toast.error("Payment gateway checkout SDK could not be loaded. Please disable ad-blockers or check your connection.");
         setIsPaymentProcessing(false);
       }
 
     } catch (error: any) {
       console.error("[CHECKOUT INITIALIZATION ERROR]", error);
       const apiMessage = error.response?.data?.message || "Failed to initialize payment gateway. Please try again.";
-      alert(apiMessage);
+      toast.error(apiMessage);
       setIsPaymentProcessing(false);
     }
   };

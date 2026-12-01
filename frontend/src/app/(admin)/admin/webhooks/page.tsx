@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, Fragment } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { appConfirm } from "@/lib/dialog";
 import { Radio, ChevronLeft, ChevronRight, Search, RotateCw, Loader2, ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 
 interface WebhookItem {
@@ -84,7 +85,13 @@ export default function AdminWebhooksPage() {
 
   const handleResolve = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm("Mark webhook as resolved? It will be cleared from active failures and logged in audit.")) {
+    const confirmed = await appConfirm({
+      title: "Resolve Webhook Failure",
+      description: "Mark webhook as resolved? It will be cleared from active failures and logged in audit.",
+      confirmLabel: "Mark Resolved",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
     setResolvingId(id);

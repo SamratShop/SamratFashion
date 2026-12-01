@@ -455,6 +455,7 @@ export const updateThemeStatus = async (req: AuthRequest, res: Response, next: N
     });
 
     invalidateCatalogCache();
+    void triggerFrontendRevalidation(theme.slug);
     res.status(200).json({ success: true, data: theme });
   } catch (error) { next(error); }
 };
@@ -754,6 +755,7 @@ export const deleteProduct = async (req: AuthRequest, res: Response, next: NextF
       });
 
       invalidateCatalogCache();
+      void triggerFrontendRevalidation(product.slug);
 
       return res.status(200).json({
         success: true,
@@ -792,6 +794,7 @@ export const deleteProduct = async (req: AuthRequest, res: Response, next: NextF
     });
 
     invalidateCatalogCache();
+    void triggerFrontendRevalidation(product.slug);
     res.status(200).json({
       success: true,
       archived: false,

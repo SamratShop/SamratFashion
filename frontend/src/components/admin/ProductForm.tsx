@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { SITE_URL } from "@/lib/seo";
+import { appConfirm } from "@/lib/dialog";
 
 const STOREFRONT_HOST = SITE_URL.replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
@@ -1026,11 +1027,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
   };
   const handleDeleteProduct = async () => {
     if (!productId) return;
-    if (
-      !window.confirm(
-        `Are you sure you want to permanently delete "${formData.name || 'this product'}"? All associated Cloudinary images will also be deleted.`
-      )
-    ) {
+    const confirmed = await appConfirm({
+      title: "Delete Product",
+      description: `Are you sure you want to permanently delete "${formData.name || 'this product'}"? All associated Cloudinary images will also be deleted.`,
+      confirmLabel: "Delete Permanently",
+      variant: "danger",
+    });
+    if (!confirmed) {
       return;
     }
     setDeleting(true);
@@ -1466,7 +1469,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                   className="px-3.5 py-2 bg-primary text-on-primary rounded-lg font-mono text-xs font-bold hover:bg-primary/90 transition-all flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]">bolt</span>
-                  <span>{showBatchGenerator ? "Close Batch Tool" : "⚡ Multi-Size Generator"}</span>
+                  <span>{showBatchGenerator ? "Close Batch Tool" : "Multi-Size Generator"}</span>
                 </button>
                 <button
                   type="button"
@@ -1560,8 +1563,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
 
                 {/* Menswear Color Palette Quick-Pills */}
                 <div className="bg-surface p-3.5 rounded-lg border border-outline-variant/40">
-                  <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider block mb-2">
-                    ⚡ Menswear Palette Presets (Click to Auto-fill Color &amp; HEX):
+                  <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider inline-flex items-center gap-1 mb-2">
+                    <span className="material-symbols-outlined text-[14px]">bolt</span>
+                    <span>Menswear Palette Presets (Click to Auto-fill Color &amp; HEX):</span>
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {MENSWEAR_COLOR_PALETTE.map((c) => (
@@ -1837,15 +1841,16 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 <span className="material-symbols-outlined text-4xl text-outline mb-2">style</span>
                 <p className="font-body-md text-body-md text-on-surface font-medium">No variants added yet</p>
                 <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                  Click '⚡ Multi-Size Generator' to batch-add sizes, or 'Add Single Piece' for one at a time.
+                  Click &apos;Multi-Size Generator&apos; to batch-add sizes, or &apos;Add Single Piece&apos; for one at a time.
                 </p>
                 <div className="flex justify-center gap-3 mt-4">
                   <button
                     type="button"
                     onClick={() => setShowBatchGenerator(true)}
-                    className="px-4 py-2 bg-neutral-900 text-white rounded-lg font-mono text-xs font-bold hover:bg-neutral-800 transition-colors shadow-xs"
+                    className="px-4 py-2 bg-neutral-900 text-white rounded-lg font-mono text-xs font-bold hover:bg-neutral-800 transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    ⚡ Multi-Size Generator
+                    <span className="material-symbols-outlined text-[16px]">bolt</span>
+                    <span>Multi-Size Generator</span>
                   </button>
                   <button
                     type="button"
@@ -2495,8 +2500,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
 
             {/* Quick Fabric & GSM Presets */}
             <div className="mb-5 pb-4 border-b border-outline-variant/40">
-              <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider block mb-2">
-                ⚡ Quick Blank Presets (Fabric &amp; GSM):
+              <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider inline-flex items-center gap-1 mb-2">
+                <span className="material-symbols-outlined text-[14px]">bolt</span>
+                <span>Quick Blank Presets (Fabric &amp; GSM):</span>
               </span>
               <div className="flex flex-wrap gap-2">
                 {FABRIC_GSM_PRESETS.map((preset) => (
@@ -3014,8 +3020,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
 
             {/* Quick Presets */}
             <div>
-              <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider block mb-2">
-                ⚡ Quick Presets:
+              <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider inline-flex items-center gap-1 mb-2">
+                <span className="material-symbols-outlined text-[13px]">bolt</span>
+                <span>Quick Presets:</span>
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {MENSWEAR_TAG_PRESETS.map((tag) => {

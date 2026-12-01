@@ -402,10 +402,10 @@ export default function AdminInventoryPage() {
               className="px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer"
             >
               <option value="">Stock Status: All</option>
-              <option value="NEEDS_ATTENTION">⚠️ Needs Attention (Low or OOS)</option>
-              <option value="OUT_OF_STOCK">✕ Out of Stock (0)</option>
-              <option value="LOW_STOCK">⚠ Low Stock (≤ reorder)</option>
-              <option value="HEALTHY">✓ Healthy In-Stock</option>
+              <option value="NEEDS_ATTENTION">Needs Attention (Low or OOS)</option>
+              <option value="OUT_OF_STOCK">Out of Stock (0)</option>
+              <option value="LOW_STOCK">Low Stock (≤ reorder)</option>
+              <option value="HEALTHY">Healthy In-Stock</option>
             </select>
 
             {/* Colour Filter */}

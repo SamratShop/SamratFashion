@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, DragEvent } from "react";
 import { useRouter } from "next/navigation";
 import axios from "axios";
 import { api } from "@/lib/api";
+import { appConfirm } from "@/lib/dialog";
 import {
   UploadCloud,
   Image as ImageIcon,
@@ -367,7 +368,13 @@ export default function AdminBannersClient() {
 
   // Delete Banner
   const handleDeleteBanner = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this banner?")) return;
+    const confirmed = await appConfirm({
+      title: "Delete Banner",
+      description: "Are you sure you want to delete this banner?",
+      confirmLabel: "Delete Banner",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     try {
       const res = await api.delete(`/admin/cms/banners/${id}`);
       if (res.data?.success) {

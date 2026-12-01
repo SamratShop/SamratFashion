@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { appConfirm } from "@/lib/dialog";
 
 export interface CourierOption {
   courierId: string;
@@ -150,9 +151,11 @@ export function ReverseShippingManager({
       return;
     }
 
-    const confirmed = window.confirm(
-      "Confirm reverse courier booking with NimbusPost? This will dispatch a courier pickup to the customer's address and debit freight from your seller wallet."
-    );
+    const confirmed = await appConfirm({
+      title: "Book Reverse Pickup",
+      description: "Confirm reverse courier booking with NimbusPost? This will dispatch a courier pickup to the customer's address and debit freight from your seller wallet.",
+      confirmLabel: "Book Pickup",
+    });
     if (!confirmed) return;
 
     setBookingLoading(true);

@@ -11,6 +11,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import dynamic from "next/dynamic";
+import { toast } from "sonner";
 
 const ProductReviewsSection = dynamic(
   () => import("@/components/catalog/ProductReviewsSection"),
@@ -519,11 +520,11 @@ export function PDPClient({
       return;
     }
     if (!selectedVariant || !isSelectedVariantAvailable) {
-      alert("Please select an available size and color.");
+      toast.error("Please select an available size and color.");
       return;
     }
     if (selectedVariant.stock !== undefined && selectedVariant.stock < quantity) {
-      alert("Not enough stock available.");
+      toast.error("Not enough stock available.");
       return;
     }
 
@@ -566,11 +567,11 @@ export function PDPClient({
       return;
     }
     if (!selectedVariant || !isSelectedVariantAvailable) {
-      alert("Please select an available size and color.");
+      toast.error("Please select an available size and color.");
       return;
     }
     if (selectedVariant.stock !== undefined && selectedVariant.stock < quantity) {
-      alert("Not enough stock available.");
+      toast.error("Not enough stock available.");
       return;
     }
 

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { appConfirm } from "@/lib/dialog";
 
 interface CampaignItem {
   _id: string;
@@ -151,7 +152,13 @@ export default function AdminCampaignsClient() {
 
   // Delete Campaign
   const handleDeleteCampaign = async (id: string, campName: string) => {
-    if (!confirm(`Are you sure you want to delete campaign "${campName}"?`)) return;
+    const confirmed = await appConfirm({
+      title: "Delete Campaign",
+      description: `Are you sure you want to delete campaign "${campName}"?`,
+      confirmLabel: "Delete Campaign",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     setToast(null);
     try {
       const res = await api.delete(`/admin/cms/campaigns/${id}`);

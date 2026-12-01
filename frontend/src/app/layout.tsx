@@ -8,6 +8,8 @@ import { getServerStoreSettings } from "@/lib/storeSettingsServer";
 import { SITE_CONFIG, SITE_URL, GEO_METADATA_OTHER, getOrganizationJsonLd, getWebSiteJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
+import { Toaster } from "sonner";
+import { AppDialogHost } from "@/components/ui/AppDialogHost";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -129,7 +131,7 @@ export default async function RootLayout({
       </head>
       <body
         suppressHydrationWarning
-        className={`${inter.variable} ${hankenGrotesk.variable} ${jetbrainsMono.variable} antialiased min-h-full flex flex-col w-full overflow-x-hidden`}
+        className={`${inter.variable} ${hankenGrotesk.variable} ${jetbrainsMono.variable} antialiased min-h-full flex flex-col w-full overflow-x-clip`}
       >
         <a
           href="#main-content"
@@ -139,6 +141,8 @@ export default async function RootLayout({
         </a>
         <StoreSettingsProvider initialSettings={storeSettings}>
           <AuthProvider>{children}</AuthProvider>
+          <AppDialogHost />
+          <Toaster position="top-right" theme="light" richColors closeButton />
         </StoreSettingsProvider>
         <JsonLd id="org-jsonld" data={getOrganizationJsonLd()} />
         <JsonLd id="website-jsonld" data={getWebSiteJsonLd()} />

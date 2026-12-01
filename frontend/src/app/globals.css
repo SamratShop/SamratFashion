@@ -102,7 +102,7 @@
     @apply border-outline-variant/30;
   }
   html, body {
-    overflow-x: hidden;
+    overflow-x: clip;
     max-width: 100vw;
   }
   body {

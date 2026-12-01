@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
+import { appConfirm } from "@/lib/dialog";
 
 interface ReconciliationItem {
   incidentId: string;
@@ -161,13 +162,14 @@ export default function AdminPaymentReconciliationPage() {
       : item.webhookEventId;
     if (!webhookId) return;
 
-    if (
-      action === "resolve" &&
-      !window.confirm(
-        `Mark webhook ${item.webhookEventType || item.webhookEventId || webhookId} as resolved? It will be cleared from the unresolved queue and recorded in the audit log.`
-      )
-    ) {
-      return;
+    if (action === "resolve") {
+      const confirmed = await appConfirm({
+        title: "Mark Webhook as Resolved",
+        description: `Mark webhook ${item.webhookEventType || item.webhookEventId || webhookId} as resolved? It will be cleared from the unresolved queue and recorded in the audit log.`,
+        confirmLabel: "Mark Resolved",
+        variant: "danger",
+      });
+      if (!confirmed) return;
     }
 
     setBusyIncidentId(item.incidentId);

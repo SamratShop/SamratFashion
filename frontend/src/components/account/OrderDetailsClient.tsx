@@ -28,6 +28,8 @@ import {
 import { ShareTrackingModal } from "@/components/orders/ShareTrackingModal";
 import Image from "next/image";
 import Script from "next/script";
+import { toast } from "sonner";
+import { appConfirm } from "@/lib/dialog";
 import { api } from "@/lib/api";
 import { downloadOrViewInvoicePdf } from "@/lib/invoiceHelper";
 import { CustomerMockupReview } from "./CustomerMockupReview";
@@ -202,7 +204,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
             const verifyBody = verifyRes.data;
             await refreshPaymentStatus();
             if (verifyBody?.data?.orderCancelled) {
-              alert("We couldn't confirm your order because an item is no longer in stock. Your payment will be refunded automatically.");
+              toast.warning("We couldn't confirm your order because an item is no longer in stock. Your payment will be refunded automatically.");
             }
           } catch (verifyError) {
             console.error('Verification failed', verifyError);
@@ -223,7 +225,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
       
       rzp.on('payment.failed', function (response: any) {
         console.error(response.error);
-        alert(`Payment failed: ${response.error.description}`);
+        toast.error(`Payment failed: ${response.error.description}`);
         setIsRetrying(false);
         updatePaymentStatusUncertainty(false);
         void fetchOrder(orderId);
@@ -741,12 +743,19 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                     <div className="mt-3 flex justify-end">
                       <button 
                         onClick={async () => {
-                          if (!confirm("Cancel this return request?")) return;
+                          const confirmed = await appConfirm({
+                            title: "Cancel Return Request",
+                            description: "Are you sure you want to cancel this return request?",
+                            confirmLabel: "Cancel Return",
+                            variant: "danger",
+                          });
+                          if (!confirmed) return;
                           try {
                             await api.post(`/orders/${orderId}/returns/${r._id}/cancel`);
+                            toast.success("Return request cancelled");
                             fetchOrder(orderId);
                           } catch (err: any) {
-                            alert(err.response?.data?.message || 'Failed to cancel return');
+                            toast.error(err.response?.data?.message || 'Failed to cancel return');
                           }
                         }}
                         className="text-xs text-red-600 hover:underline font-semibold min-h-[40px] px-1"
@@ -1011,7 +1020,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
           onSuccess={() => {
             setIsReturnModalOpen(false);
             fetchOrder(orderId);
-            alert("Request submitted successfully");
+            toast.success("Request submitted successfully");
           }}
         />
       )}

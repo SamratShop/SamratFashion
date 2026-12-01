@@ -28,6 +28,9 @@ export interface CategoryItem {
   slug: string;
   description?: string;
   image?: string;
+  imageFocusX?: number;
+  imageFocusY?: number;
+  imageZoom?: number;
   parentCategory?: string | CategoryParentRef | null;
   displayOrder: number;
   status: CategoryStatus;
@@ -64,27 +67,29 @@ export interface ThemeItem {
 export { HIDDEN_STOREFRONT_CATEGORY_SLUGS, filterStorefrontCategories } from "@/lib/categoryFilter";
 
 export const getActiveCategories = cache(async function getActiveCategories(): Promise<CategoryItem[]> {
-  if (categoriesMemCache && categoriesMemCache.expires > Date.now()) {
+  if (typeof window !== "undefined" && categoriesMemCache && categoriesMemCache.expires > Date.now()) {
     return categoriesMemCache.data;
   }
   if (typeof window === "undefined") {
     const cachedRes = await serverFetch<{ success: boolean; data: CategoryItem[] }>("/catalog/categories", {
-      revalidate: 300,
+      revalidate: 60,
+      tags: ["catalog"],
     });
     if (cachedRes?.success && Array.isArray(cachedRes.data)) {
-      categoriesMemCache = { data: cachedRes.data, expires: Date.now() + CACHE_TTL_MS };
       return cachedRes.data;
     }
   }
   try {
     const res = await api.get<{ success: boolean; data: CategoryItem[] }>("/catalog/categories");
     if (res.data?.success && Array.isArray(res.data.data)) {
-      categoriesMemCache = { data: res.data.data, expires: Date.now() + CACHE_TTL_MS };
+      if (typeof window !== "undefined") {
+        categoriesMemCache = { data: res.data.data, expires: Date.now() + CACHE_TTL_MS };
+      }
       return res.data.data;
     }
-    return categoriesMemCache?.data || [];
+    return (typeof window !== "undefined" ? categoriesMemCache?.data : null) || [];
   } catch (error) {
-    if (categoriesMemCache?.data) return categoriesMemCache.data;
+    if (typeof window !== "undefined" && categoriesMemCache?.data) return categoriesMemCache.data;
     console.error("Failed to fetch active categories", error);
     return [];
   }
@@ -109,27 +114,29 @@ export const getCategoryBySlug = cache(async function getCategoryBySlug(slug: st
 });
 
 export const getActiveThemes = cache(async function getActiveThemes(): Promise<ThemeItem[]> {
-  if (themesMemCache && themesMemCache.expires > Date.now()) {
+  if (typeof window !== "undefined" && themesMemCache && themesMemCache.expires > Date.now()) {
     return themesMemCache.data;
   }
   if (typeof window === "undefined") {
     const cachedRes = await serverFetch<{ success: boolean; data: ThemeItem[] }>("/catalog/themes", {
       revalidate: 300,
+      tags: ["catalog"],
     });
     if (cachedRes?.success && Array.isArray(cachedRes.data)) {
-      themesMemCache = { data: cachedRes.data, expires: Date.now() + CACHE_TTL_MS };
       return cachedRes.data;
     }
   }
   try {
     const res = await api.get<{ success: boolean; data: ThemeItem[] }>("/catalog/themes");
     if (res.data?.success && Array.isArray(res.data.data)) {
-      themesMemCache = { data: res.data.data, expires: Date.now() + CACHE_TTL_MS };
+      if (typeof window !== "undefined") {
+        themesMemCache = { data: res.data.data, expires: Date.now() + CACHE_TTL_MS };
+      }
       return res.data.data;
     }
-    return themesMemCache?.data || [];
+    return (typeof window !== "undefined" ? themesMemCache?.data : null) || [];
   } catch (error) {
-    if (themesMemCache?.data) return themesMemCache.data;
+    if (typeof window !== "undefined" && themesMemCache?.data) return themesMemCache.data;
     console.error("Failed to fetch active themes", error);
     return [];
   }
