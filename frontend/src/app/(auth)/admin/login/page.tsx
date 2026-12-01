@@ -7,6 +7,7 @@ import * as z from "zod";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { resolveAdminLandingRoute } from "@/lib/adminPermissions";
 import { useAuthStore } from "@/store/useAuthStore";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { ShieldCheck, AlertCircle, Mail, Lock, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
@@ -27,12 +28,22 @@ export default function AdminLoginPage() {
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   useEffect(() => {
+    if (isRedirecting) return;
     if (!authLoading && isAuthenticated && (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN")) {
-      router.replace("/admin");
+      let cancelled = false;
+      resolveAdminLandingRoute().then((destination) => {
+        if (!cancelled) {
+          router.replace(destination);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [authLoading, isAuthenticated, user, router]);
+  }, [authLoading, isAuthenticated, user, isRedirecting, router]);
 
   const {
     register,
@@ -60,8 +71,10 @@ export default function AdminLoginPage() {
       if (response.data.success) {
         const userRole = response.data.data.user.role;
         if (userRole === "ADMIN" || userRole === "SUPER_ADMIN") {
+          setIsRedirecting(true);
+          const destination = await resolveAdminLandingRoute();
           setUser(response.data.data.user);
-          router.push("/admin");
+          router.replace(destination);
         } else {
           await api.post("/auth/logout");
           setApiError("Access denied. Admin privileges required.");
@@ -78,6 +91,22 @@ export default function AdminLoginPage() {
       setIsLoading(false);
     }
   };
+
+  if (!authLoading && isAuthenticated && (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN")) {
+    return (
+      <div
+        className="min-h-screen flex items-center justify-center px-4 py-12"
+        style={{ background: "linear-gradient(135deg, #f8f9fa 0%, #eef0ff 50%, #f8f9fa 100%)" }}
+      >
+        <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-[0_12px_40px_rgba(15,23,42,0.08)] p-8 flex flex-col items-center gap-3 text-center">
+          <Loader2 className="w-6 h-6 animate-spin text-primary" />
+          <p className="text-sm text-on-surface-variant">
+            Redirecting to your admin workspace…
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

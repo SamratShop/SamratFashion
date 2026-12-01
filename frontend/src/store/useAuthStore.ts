@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { clearAdminPermissionsCache } from "@/lib/adminPermissions";
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
 
@@ -32,6 +33,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user) => set({ user, isAuthenticated: !!user }),
   setLoading: (isLoading) => set({ isLoading }),
   logout: () => {
+    clearAdminPermissionsCache();
     if (typeof window !== "undefined") {
       // Best-effort server-side session revocation; still clear local state if it fails.
       api.post("/auth/logout").catch(() => {});

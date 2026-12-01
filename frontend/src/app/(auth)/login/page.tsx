@@ -12,6 +12,7 @@ import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { api } from "@/lib/api";
+import { resolveAdminLandingRoute } from "@/lib/adminPermissions";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
@@ -54,16 +55,26 @@ function LoginForm() {
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   useEffect(() => {
+    if (isRedirecting) return;
     if (!authLoading && isAuthenticated) {
       if (!rawRedirect && (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN")) {
-        router.replace("/admin");
+        let cancelled = false;
+        resolveAdminLandingRoute().then((destination) => {
+          if (!cancelled) {
+            router.replace(destination);
+          }
+        });
+        return () => {
+          cancelled = true;
+        };
       } else {
         router.replace(rawRedirect ? redirectTarget : "/account");
       }
     }
-  }, [authLoading, isAuthenticated, user, rawRedirect, redirectTarget, router]);
+  }, [authLoading, isAuthenticated, user, rawRedirect, redirectTarget, isRedirecting, router]);
 
   const contextMessage = getSignInContextMessage(reason, rawRedirect);
   const showContextMessage = Boolean(
@@ -100,15 +111,24 @@ function LoginForm() {
 
       if (response.data.success) {
         const loggedUser = response.data.data.user;
+        const isAdminUser =
+          loggedUser.role === "ADMIN" || loggedUser.role === "SUPER_ADMIN";
+        const needsAdminLanding = !rawRedirect && isAdminUser;
+
+        if (needsAdminLanding) {
+          setIsRedirecting(true);
+        }
+        const destination = needsAdminLanding
+          ? await resolveAdminLandingRoute()
+          : rawRedirect
+            ? redirectTarget
+            : "/account";
         setUser(loggedUser);
         Promise.all([
           useCartStore.getState().fetchCart().catch(() => {}),
           useWishlistStore.getState().fetchWishlist().catch(() => {}),
         ]);
-        const destination = rawRedirect
-          ? redirectTarget
-          : (loggedUser.role === "ADMIN" || loggedUser.role === "SUPER_ADMIN" ? "/admin" : redirectTarget);
-        router.push(destination);
+        router.replace(destination);
       }
     } catch (error: unknown) {
       setCaptchaToken("");

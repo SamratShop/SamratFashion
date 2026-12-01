@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/providers/ProtectedRoute";
 import { AdminSidebar } from "./AdminSidebar";
@@ -22,8 +22,16 @@ export default function AdminClientLayout({
   const [permissions, setPermissions] = useState<AdminPermissionsData | null>(null);
   const [loadingPermissions, setLoadingPermissions] = useState(true);
   const [isNavigating, setIsNavigating] = useState(false);
+  const isMountedRef = useRef(true);
   const pathname = usePathname();
   const router = useRouter();
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Reset navigation indicator on route change
   useEffect(() => {
@@ -53,41 +61,44 @@ export default function AdminClientLayout({
     return () => window.removeEventListener("click", handleDocumentClick);
   }, [pathname]);
 
-  useEffect(() => {
-    let active = true;
-    fetchAdminPermissions()
-      .then((data) => {
-        if (active) {
-          setPermissions(data);
-          setLoadingPermissions(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setLoadingPermissions(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
+  const loadPermissions = useCallback(async () => {
+    setLoadingPermissions(true);
+    try {
+      const data = await fetchAdminPermissions(true);
+      if (isMountedRef.current) {
+        setPermissions(data);
+        setLoadingPermissions(false);
+      }
+    } catch {
+      if (isMountedRef.current) {
+        setPermissions(null);
+        setLoadingPermissions(false);
+      }
+    }
   }, []);
 
-  const allowed = permissions ? isRouteAllowed(pathname, permissions) : true;
+  useEffect(() => {
+    void loadPermissions();
+  }, [loadPermissions]);
+
+  const allowed = permissions ? isRouteAllowed(pathname, permissions) : false;
 
   useEffect(() => {
     if (loadingPermissions || !permissions) return;
 
     if (!allowed) {
+      const firstRoute = getFirstAllowedRoute(permissions);
       if (pathname === "/admin") {
         // Staff user has no dashboard permission: land on the first module they DO have
-        const firstRoute = getFirstAllowedRoute(permissions);
         if (firstRoute && firstRoute !== "/admin") {
           router.replace(firstRoute);
         }
       } else {
-        // Redirect directly back to /admin (dashboard) — do not render the page and then fail
-        router.replace("/admin");
+        // Redirect directly to first allowed module (or /admin if none allowed)
+        const target = firstRoute ?? "/admin";
+        if (target !== pathname) {
+          router.replace(target);
+        }
       }
     }
   }, [loadingPermissions, permissions, allowed, pathname, router]);
@@ -101,6 +112,32 @@ export default function AdminClientLayout({
           <span className="font-mono text-xs uppercase tracking-wider text-neutral-500">
             Checking Permissions...
           </span>
+        </div>
+      </ProtectedRoute>
+    );
+  }
+
+  // Fail closed when permissions could not be fetched
+  if (!permissions) {
+    return (
+      <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+        <div className="min-h-screen flex items-center justify-center bg-surface-container-lowest p-6">
+          <div className="max-w-md w-full bg-white border border-neutral-200 rounded-xl p-8 text-center shadow-xs">
+            <div className="w-12 h-12 rounded-full bg-neutral-100 flex items-center justify-center mx-auto mb-4 text-neutral-600">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold text-neutral-900 mb-2">Unable to Verify Permissions</h2>
+            <p className="text-sm text-neutral-600 mb-6">
+              We could not load your admin access permissions. Please try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadPermissions()}
+              className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-semibold transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.97]"
+            >
+              Try again
+            </button>
+          </div>
         </div>
       </ProtectedRoute>
     );
