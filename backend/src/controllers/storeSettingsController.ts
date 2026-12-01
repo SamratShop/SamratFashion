@@ -4,7 +4,10 @@ import { AuditLog } from '../models/AuditLog';
 import { StoreSettings } from '../models/StoreSettings';
 import { AppError } from '../utils/AppError';
 import {
+  getAdminStoreSettingsData,
   getStoreSettings,
+  MAX_ORDER_NOTIFICATION_EMAILS,
+  normalizeOrderNotificationEmails,
   saveStoreSettings,
 } from '../services/storeSettingsService';
 
@@ -15,16 +18,33 @@ interface AuthRequest extends Request {
   };
 }
 
-const storeSettingsSchema = z.object({
-  freeShippingThreshold: z
-    .number()
-    .min(0, 'Free delivery threshold cannot be negative')
-    .max(1_000_000, 'Free delivery threshold is too large'),
-  standardShippingFee: z
-    .number()
-    .min(0, 'Delivery fee cannot be negative')
-    .max(100_000, 'Delivery fee is too large'),
-});
+const storeSettingsSchema = z
+  .object({
+    freeShippingThreshold: z
+      .number()
+      .min(0, 'Free delivery threshold cannot be negative')
+      .max(1_000_000, 'Free delivery threshold is too large')
+      .optional(),
+    standardShippingFee: z
+      .number()
+      .min(0, 'Delivery fee cannot be negative')
+      .max(100_000, 'Delivery fee is too large')
+      .optional(),
+    orderNotificationEmails: z
+      .array(z.string().trim().email('Please enter valid email addresses'))
+      .max(
+        MAX_ORDER_NOTIFICATION_EMAILS,
+        `Maximum ${MAX_ORDER_NOTIFICATION_EMAILS} order notification emails are allowed`
+      )
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.freeShippingThreshold !== undefined ||
+      data.standardShippingFee !== undefined ||
+      data.orderNotificationEmails !== undefined,
+    { message: 'At least one setting field must be provided' }
+  );
 
 /**
  * GET /api/store-settings
@@ -58,7 +78,7 @@ export const getAdminStoreSettings = async (
   next: NextFunction
 ) => {
   try {
-    const settings = await getStoreSettings();
+    const settings = await getAdminStoreSettingsData();
     res.status(200).json({
       success: true,
       data: {
@@ -90,10 +110,26 @@ export const updateAdminStoreSettings = async (
       );
     }
 
-    const previous = await getStoreSettings();
+    const previous = await getAdminStoreSettingsData();
+    const thresholdValue =
+      parsed.data.freeShippingThreshold !== undefined
+        ? Math.round(parsed.data.freeShippingThreshold * 100) / 100
+        : previous.freeShippingThreshold;
+    const feeValue =
+      parsed.data.standardShippingFee !== undefined
+        ? Math.round(parsed.data.standardShippingFee * 100) / 100
+        : previous.standardShippingFee;
+
     const settings = {
-      freeShippingThreshold: Math.round(parsed.data.freeShippingThreshold * 100) / 100,
-      standardShippingFee: Math.round(parsed.data.standardShippingFee * 100) / 100,
+      freeShippingThreshold: thresholdValue,
+      standardShippingFee: feeValue,
+      ...(parsed.data.orderNotificationEmails !== undefined
+        ? {
+            orderNotificationEmails: normalizeOrderNotificationEmails(
+              parsed.data.orderNotificationEmails
+            ),
+          }
+        : {}),
     };
 
     const saved = await saveStoreSettings(settings, req.user?.id);

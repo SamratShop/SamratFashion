@@ -8,6 +8,7 @@ export interface IStoreSettings extends Document {
   key: string;
   freeShippingThreshold: number;
   standardShippingFee: number;
+  orderNotificationEmails: string[];
   updatedBy?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -33,6 +34,10 @@ const storeSettingsSchema = new Schema<IStoreSettings>(
       required: true,
       min: 0,
       default: 100,
+    },
+    orderNotificationEmails: {
+      type: [String],
+      default: [],
     },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },

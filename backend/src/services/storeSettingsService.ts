@@ -5,6 +5,29 @@ export interface StoreShippingSettings {
   standardShippingFee: number;
 }
 
+export interface AdminStoreSettings extends StoreShippingSettings {
+  orderNotificationEmails: string[];
+}
+
+export const MAX_ORDER_NOTIFICATION_EMAILS = 10;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeOrderNotificationEmails(emails?: unknown): string[] {
+  if (!Array.isArray(emails)) return [];
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of emails) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().toLowerCase();
+    if (!clean || !EMAIL_PATTERN.test(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    normalized.push(clean);
+    if (normalized.length >= MAX_ORDER_NOTIFICATION_EMAILS) break;
+  }
+  return normalized;
+}
+
 /**
  * Defaults preserve the historical behaviour of the storefront so that a
  * missing settings document never changes what customers are charged.
@@ -32,19 +55,55 @@ export async function getStoreSettings(): Promise<StoreShippingSettings> {
   };
 }
 
+/**
+ * Reads full store settings including admin-only order alert email recipients.
+ */
+export async function getAdminStoreSettingsData(): Promise<AdminStoreSettings> {
+  const doc = await StoreSettings.findOne({ key: SINGLETON_KEY }).lean();
+  if (!doc) {
+    return {
+      ...STORE_SETTINGS_DEFAULTS,
+      orderNotificationEmails: [],
+    };
+  }
+
+  return {
+    freeShippingThreshold: doc.freeShippingThreshold,
+    standardShippingFee: doc.standardShippingFee,
+    orderNotificationEmails: normalizeOrderNotificationEmails(doc.orderNotificationEmails),
+  };
+}
+
+/**
+ * Returns configured recipient email addresses for new order admin alerts.
+ */
+export async function getOrderNotificationEmails(): Promise<string[]> {
+  const doc = await StoreSettings.findOne({ key: SINGLETON_KEY })
+    .select('orderNotificationEmails')
+    .lean();
+  return normalizeOrderNotificationEmails(doc?.orderNotificationEmails);
+}
+
 export async function saveStoreSettings(
-  settings: StoreShippingSettings,
+  settings: StoreShippingSettings & { orderNotificationEmails?: string[] },
   actorId?: string
-): Promise<StoreShippingSettings> {
+): Promise<AdminStoreSettings> {
+  const updateFields: Record<string, unknown> = {
+    freeShippingThreshold: settings.freeShippingThreshold,
+    standardShippingFee: settings.standardShippingFee,
+  };
+  if (settings.orderNotificationEmails !== undefined) {
+    updateFields.orderNotificationEmails = normalizeOrderNotificationEmails(
+      settings.orderNotificationEmails
+    );
+  }
+  if (actorId) {
+    updateFields.updatedBy = actorId;
+  }
+
   const doc = await StoreSettings.findOneAndUpdate(
     { key: SINGLETON_KEY },
-    {
-      $set: {
-        freeShippingThreshold: settings.freeShippingThreshold,
-        standardShippingFee: settings.standardShippingFee,
-        ...(actorId ? { updatedBy: actorId } : {}),
-      },
-    },
+    { $set: updateFields },
     {
       upsert: true,
       returnDocument: 'after',
@@ -56,6 +115,7 @@ export async function saveStoreSettings(
   return {
     freeShippingThreshold: doc.freeShippingThreshold,
     standardShippingFee: doc.standardShippingFee,
+    orderNotificationEmails: normalizeOrderNotificationEmails(doc.orderNotificationEmails),
   };
 }
 

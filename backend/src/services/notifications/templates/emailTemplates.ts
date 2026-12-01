@@ -11,7 +11,10 @@ export function escapeHtml(str: string | number | undefined | null): string {
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
-function renderBrandedEmailHtml(title: string, contentHtml: string): string {
+function renderBrandedEmailHtml(title: string, contentHtml: string, footerNote?: string): string {
+  const safeFooter = escapeHtml(
+    footerNote || 'This is an automated transactional message regarding your Virasat Club account.'
+  );
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -47,7 +50,7 @@ function renderBrandedEmailHtml(title: string, contentHtml: string): string {
       ${contentHtml}
     </div>
     <div class="footer">
-      <p>This is an automated transactional message regarding your Virasat Club account.</p>
+      <p>${safeFooter}</p>
       <p>© ${new Date().getFullYear()} Virasat Club. All rights reserved. | <a href="${FRONTEND_URL}/support">Customer Support</a></p>
     </div>
   </div>
@@ -272,4 +275,213 @@ export function getEmailVerificationTemplate(data: { email: string; otp: string;
   `;
   const text = `Welcome to Virasat Club! Your email verification code is: ${data.otp}\nOr verify your email directly at: ${verifyUrl}\nThis code is valid for 15 minutes.`;
   return { subject: title, html: renderBrandedEmailHtml(title, content), text };
+}
+
+// 11. Admin New Order Alert Email Template
+export function getAdminNewOrderEmailTemplate(data: {
+  orderId?: string;
+  orderNumber?: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  paymentStatus?: string;
+  createdAt?: Date | string;
+  items?: Array<{
+    productName?: string;
+    selectedSize?: string;
+    selectedColor?: string;
+    sku?: string;
+    quantity?: number;
+    unitPrice?: number;
+    lineTotal?: number;
+  }>;
+  subtotal?: number;
+  discount?: number;
+  shipping?: number;
+  tax?: number;
+  total?: number;
+  shippingAddress?: {
+    fullName?: string;
+    phone?: string;
+    addressLine1?: string;
+    addressLine2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+  };
+}) {
+  const orderNumber = data?.orderNumber || (data?.orderId ? String(data.orderId).slice(-6) : 'N/A');
+  const total = Number(data?.total || 0);
+  const subtotal = typeof data?.subtotal === 'number' ? data.subtotal : undefined;
+  const discount = typeof data?.discount === 'number' ? data.discount : 0;
+  const shippingFee = typeof data?.shipping === 'number' ? data.shipping : undefined;
+  const tax = typeof data?.tax === 'number' ? data.tax : 0;
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const shipping = data?.shippingAddress;
+  const customerName = data?.customerName || shipping?.fullName || 'Customer';
+  const customerPhone = data?.customerPhone || shipping?.phone || '';
+  const paymentStatus = data?.paymentStatus || 'PAID';
+  const orderDateText = data?.createdAt
+    ? new Date(data.createdAt).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : new Date().toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+
+  const adminOrderUrl = data?.orderId
+    ? `${FRONTEND_URL}/admin/orders/${encodeURIComponent(String(data.orderId))}`
+    : `${FRONTEND_URL}/admin/orders`;
+
+  const subject = `New Order Received - #${orderNumber} (₹${total.toLocaleString('en-IN')})`;
+
+  const itemsHtml = items
+    .map((item) => {
+      const qty = Number(item?.quantity ?? 1);
+      const unitPrice = Number(item?.unitPrice ?? 0);
+      const lineTotal = typeof item?.lineTotal === 'number' ? item.lineTotal : unitPrice * qty;
+      const metaParts = [
+        item?.selectedSize || 'Standard',
+        item?.selectedColor || 'Standard',
+        item?.sku ? `SKU: ${item.sku}` : '',
+      ].filter(Boolean);
+
+      return `<tr>
+        <td>
+          <strong>${escapeHtml(item?.productName || 'Product')}</strong><br/>
+          <span style="color:#94A3B8;font-size:11px;">${escapeHtml(metaParts.join(' · '))}</span>
+        </td>
+        <td>${qty}</td>
+        <td style="text-align:right;">₹${unitPrice.toLocaleString('en-IN')}</td>
+        <td style="text-align:right;"><strong>₹${lineTotal.toLocaleString('en-IN')}</strong></td>
+      </tr>`;
+    })
+    .join('');
+
+  const breakdownRows: string[] = [];
+  if (subtotal !== undefined) {
+    breakdownRows.push(
+      `<tr><td style="color:#94A3B8;padding:4px 0;">Subtotal</td><td style="text-align:right;color:#E2E8F0;padding:4px 0;">₹${subtotal.toLocaleString('en-IN')}</td></tr>`
+    );
+  }
+  if (discount > 0) {
+    breakdownRows.push(
+      `<tr><td style="color:#10B981;padding:4px 0;">Discount</td><td style="text-align:right;color:#10B981;padding:4px 0;">-₹${discount.toLocaleString('en-IN')}</td></tr>`
+    );
+  }
+  if (shippingFee !== undefined) {
+    breakdownRows.push(
+      `<tr><td style="color:#94A3B8;padding:4px 0;">Shipping</td><td style="text-align:right;color:#E2E8F0;padding:4px 0;">${shippingFee === 0 ? 'FREE' : `₹${shippingFee.toLocaleString('en-IN')}`}</td></tr>`
+    );
+  }
+  if (tax > 0) {
+    breakdownRows.push(
+      `<tr><td style="color:#94A3B8;padding:4px 0;">Tax (GST)</td><td style="text-align:right;color:#E2E8F0;padding:4px 0;">₹${tax.toLocaleString('en-IN')}</td></tr>`
+    );
+  }
+
+  const addressLines = [
+    shipping?.addressLine1,
+    shipping?.addressLine2,
+    [shipping?.city, shipping?.state, shipping?.postalCode].filter(Boolean).join(', '),
+  ].filter(Boolean);
+
+  const content = `
+    <div style="margin-bottom:12px;">
+      <span class="badge badge-success">New Order Received</span>
+      <span class="badge badge-info" style="margin-left:8px;">Payment: ${escapeHtml(paymentStatus)}</span>
+    </div>
+    <div class="h1">You have received a new order #${escapeHtml(orderNumber)}</div>
+    <div class="p">A new customer order was confirmed on <strong>${escapeHtml(orderDateText)} IST</strong>. Review the order details below and prepare dispatch from the Operations Hub.</div>
+
+    <div style="margin:16px 0;padding:14px 16px;background:#0B0E14;border:1px solid #1E293B;border-radius:8px;">
+      <div style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Customer Details</div>
+      <div style="font-size:13px;color:#E2E8F0;line-height:1.6;">
+        <strong>Name:</strong> ${escapeHtml(customerName)}<br/>
+        ${data?.customerEmail ? `<strong>Email:</strong> ${escapeHtml(data.customerEmail)}<br/>` : ''}
+        ${customerPhone ? `<strong>Phone:</strong> ${escapeHtml(customerPhone)}` : ''}
+      </div>
+    </div>
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>Qty</th>
+          <th style="text-align:right;">Price</th>
+          <th style="text-align:right;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemsHtml || '<tr><td colspan="4" style="color:#94A3B8;">No line items recorded</td></tr>'}
+      </tbody>
+    </table>
+
+    <table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:13px;">
+      <tbody>
+        ${breakdownRows.join('')}
+        <tr>
+          <td style="padding-top:10px;border-top:1px solid #1E293B;font-size:16px;font-weight:700;color:#FFFFFF;">Order Total</td>
+          <td style="padding-top:10px;border-top:1px solid #1E293B;text-align:right;font-size:16px;font-weight:700;color:#FFFFFF;">₹${total.toLocaleString('en-IN')}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    ${
+      shipping
+        ? `<div style="margin-top:20px;padding:14px 16px;background:#0B0E14;border:1px solid #1E293B;border-radius:8px;">
+      <div style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Shipping Address</div>
+      <div style="font-size:13px;color:#E2E8F0;line-height:1.6;">
+        <strong>${escapeHtml(shipping.fullName || customerName)}</strong><br/>
+        ${addressLines.map((line) => escapeHtml(line)).join('<br/>')}
+        ${shipping.phone ? `<br/>Phone: ${escapeHtml(shipping.phone)}` : ''}
+      </div>
+    </div>`
+        : ''
+    }
+
+    <div style="text-align:center;margin-top:24px;">
+      <a href="${adminOrderUrl}" class="btn">View Order Details</a>
+    </div>
+  `;
+
+  const itemsText = items
+    .map((item) => {
+      const qty = Number(item?.quantity ?? 1);
+      const unitPrice = Number(item?.unitPrice ?? 0);
+      const lineTotal = typeof item?.lineTotal === 'number' ? item.lineTotal : unitPrice * qty;
+      return `- ${item?.productName || 'Product'} (${item?.selectedSize || 'Standard'} / ${item?.selectedColor || 'Standard'}${item?.sku ? `, SKU: ${item.sku}` : ''}) x${qty} = ₹${lineTotal}`;
+    })
+    .join('\n');
+
+  const text = [
+    `New Order Received — #${orderNumber}`,
+    `Order Total: ₹${total.toLocaleString('en-IN')} (${paymentStatus})`,
+    `Date: ${orderDateText} IST`,
+    `Customer: ${customerName}${data?.customerEmail ? ` (${data.customerEmail})` : ''}${customerPhone ? ` | ${customerPhone}` : ''}`,
+    '',
+    'Items:',
+    itemsText || 'No items',
+    '',
+    shipping
+      ? `Shipping Address: ${shipping.fullName || customerName}, ${addressLines.join(', ')}${shipping.phone ? `, Phone: ${shipping.phone}` : ''}`
+      : '',
+    `View Order: ${adminOrderUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    subject,
+    html: renderBrandedEmailHtml(
+      subject,
+      content,
+      'You are receiving this alert because this email is configured for new order notifications in Store Settings.'
+    ),
+    text,
+  };
 }

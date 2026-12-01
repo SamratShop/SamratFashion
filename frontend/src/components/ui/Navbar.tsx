@@ -363,7 +363,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             >
               <Heart className="w-5 h-5" />
               {wishlistCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 bg-neutral-900 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold">
+                <span className="absolute top-1.5 right-1.5 bg-neutral-900 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold tabular-nums">
                   {wishlistCount > 99 ? "99+" : wishlistCount}
                 </span>
               )}
@@ -376,7 +376,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             >
               <ShoppingBag className="w-5 h-5" />
               {cartCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 bg-primary text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[10px] font-bold">
+                <span className="absolute top-1.5 right-1.5 bg-brand text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[10px] font-bold tabular-nums">
                   {cartCount > 99 ? "99+" : cartCount}
                 </span>
               )}

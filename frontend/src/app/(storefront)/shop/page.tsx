@@ -222,7 +222,7 @@ export default async function ShopPage({
     : "/shop";
 
   return (
-    <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-3 sm:pt-5 md:pt-8 pb-28 lg:pb-12 outline-none">
+    <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-3 sm:pt-4 md:pt-5 pb-28 lg:pb-12 outline-none">
       <JsonLd
         id="shop-breadcrumbs-jsonld"
         data={getBreadcrumbJsonLd([

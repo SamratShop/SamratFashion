@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { invalidateStoreSettingsCache } from "@/lib/useStoreSettings";
-import { IndianRupee, Truck, RotateCcw, Info, Bell, BellOff } from "lucide-react";
+import { IndianRupee, Truck, RotateCcw, Info, Bell, BellOff, Mail, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   subscribeToPush,
@@ -15,13 +15,18 @@ import {
 interface StoreSettings {
   freeShippingThreshold: number;
   standardShippingFee: number;
+  orderNotificationEmails?: string[];
   currency?: string;
 }
 
 const DEFAULT_SETTINGS: StoreSettings = {
   freeShippingThreshold: 999,
   standardShippingFee: 100,
+  orderNotificationEmails: [],
 };
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_ALERT_EMAILS = 10;
 
 function formatRupees(value: number): string {
   return `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -39,6 +44,13 @@ export default function AdminStoreSettingsPage() {
   const [isPushSubscribed, setIsPushSubscribed] = useState(false);
   const [pushLoading, setPushLoading] = useState(false);
   const [pushSupported, setPushSupported] = useState(false);
+
+  // Order alert email recipients state
+  const [savedEmails, setSavedEmails] = useState<string[]>([]);
+  const [alertEmails, setAlertEmails] = useState<string[]>([]);
+  const [emailInput, setEmailInput] = useState("");
+  const [emailInputError, setEmailInputError] = useState("");
+  const [savingEmails, setSavingEmails] = useState(false);
 
   useEffect(() => {
     setPushSupported(isPushSupported());
@@ -80,6 +92,13 @@ export default function AdminStoreSettingsPage() {
         setSavedSettings(next);
         setThreshold(String(next.freeShippingThreshold));
         setFee(String(next.standardShippingFee));
+      }
+      if (Array.isArray(data?.orderNotificationEmails)) {
+        const normalized = data.orderNotificationEmails
+          .filter((e: unknown): e is string => typeof e === "string" && e.trim().length > 0)
+          .map((e: string) => e.trim().toLowerCase());
+        setSavedEmails(normalized);
+        setAlertEmails(normalized);
       }
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to load store settings.");
@@ -146,6 +165,92 @@ export default function AdminStoreSettingsPage() {
     setFee(String(savedSettings.standardShippingFee));
     setError("");
     setSuccess("");
+  };
+
+  const emailsDirty =
+    alertEmails.length !== savedEmails.length ||
+    alertEmails.some((email, idx) => email !== savedEmails[idx]) ||
+    emailInput.trim().length > 0;
+
+  const handleAddEmail = () => {
+    setEmailInputError("");
+    const candidate = emailInput.trim().toLowerCase();
+    if (!candidate) {
+      setEmailInputError("Please enter an email address.");
+      return;
+    }
+    if (!EMAIL_REGEX.test(candidate)) {
+      setEmailInputError("Please enter a valid email address.");
+      return;
+    }
+    if (alertEmails.includes(candidate)) {
+      setEmailInputError("This email address is already added.");
+      return;
+    }
+    if (alertEmails.length >= MAX_ALERT_EMAILS) {
+      setEmailInputError(`Maximum ${MAX_ALERT_EMAILS} emails allowed.`);
+      return;
+    }
+    setAlertEmails((prev) => [...prev, candidate]);
+    setEmailInput("");
+  };
+
+  const handleRemoveEmail = (emailToRemove: string) => {
+    setEmailInputError("");
+    setAlertEmails((prev) => prev.filter((e) => e !== emailToRemove));
+  };
+
+  const handleSaveOrderEmails = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setEmailInputError("");
+    setError("");
+    setSuccess("");
+
+    const listToSave = [...alertEmails];
+    const pendingEmail = emailInput.trim().toLowerCase();
+    if (pendingEmail) {
+      if (!EMAIL_REGEX.test(pendingEmail)) {
+        setEmailInputError("Please enter a valid email address before saving.");
+        return;
+      }
+      if (!listToSave.includes(pendingEmail)) {
+        if (listToSave.length >= MAX_ALERT_EMAILS) {
+          setEmailInputError(`Maximum ${MAX_ALERT_EMAILS} emails allowed.`);
+          return;
+        }
+        listToSave.push(pendingEmail);
+      }
+    }
+
+    setSavingEmails(true);
+    try {
+      const res = await api.put("/admin/settings", {
+        orderNotificationEmails: listToSave,
+      });
+      const returned = Array.isArray(res.data?.data?.orderNotificationEmails)
+        ? res.data.data.orderNotificationEmails
+        : listToSave;
+      setSavedEmails(returned);
+      setAlertEmails(returned);
+      setEmailInput("");
+      toast.success(
+        returned.length > 0
+          ? `New order email alerts enabled for ${returned.length} recipient${returned.length === 1 ? "" : "s"}.`
+          : "New order email alerts cleared."
+      );
+    } catch (err: any) {
+      const msg = err.response?.data?.message || "Failed to save order alert emails.";
+      setEmailInputError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingEmails(false);
+    }
+  };
+
+  const handleResetOrderEmails = () => {
+    setAlertEmails(savedEmails);
+    setEmailInput("");
+    setEmailInputError("");
   };
 
   return (
@@ -362,6 +467,127 @@ export default function AdminStoreSettingsPage() {
           )}
         </aside>
       </div>
+
+      {/* New Order Email Alerts */}
+      <form
+        onSubmit={handleSaveOrderEmails}
+        className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-6 shadow-xs space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="w-9 h-9 rounded-lg bg-brand/10 text-brand flex items-center justify-center shrink-0">
+              <Mail className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">
+                New Order Email Alerts
+              </h2>
+              <p className="font-body-sm text-xs text-on-surface-variant max-w-2xl leading-relaxed mt-0.5">
+                Whenever a new order is confirmed, an email with complete order details (items, customer contact, shipping address, and total) will be sent to these addresses.
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-[11px] font-bold text-on-surface-variant bg-surface-container-low border border-outline-variant/30 px-2.5 py-1 rounded-full self-start tabular-nums shrink-0">
+            {alertEmails.length} / {MAX_ALERT_EMAILS} emails
+          </span>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Mail className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="email"
+                value={emailInput}
+                onChange={(e) => {
+                  setEmailInput(e.target.value);
+                  if (emailInputError) setEmailInputError("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddEmail();
+                  }
+                }}
+                placeholder="orders@virasatclub.com"
+                aria-label="Add order notification email address"
+                disabled={loading || savingEmails}
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-xs sm:text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary disabled:opacity-50"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleAddEmail}
+              disabled={loading || savingEmails || alertEmails.length >= MAX_ALERT_EMAILS}
+              className="min-h-[42px] px-4 py-2 bg-surface-container-high border border-outline-variant/40 text-on-surface rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-surface-container active:scale-[0.97] transition-[transform,background-color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Email</span>
+            </button>
+          </div>
+
+          {emailInputError && (
+            <p className="font-mono text-xs text-red-600">{emailInputError}</p>
+          )}
+
+          {alertEmails.length > 0 ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {alertEmails.map((email) => (
+                <span
+                  key={email}
+                  className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 font-mono text-xs text-on-surface"
+                >
+                  <span>{email}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveEmail(email)}
+                    aria-label={`Remove ${email}`}
+                    disabled={savingEmails}
+                    className="w-6 h-6 rounded-md text-on-surface-variant hover:text-red-600 hover:bg-red-50 flex items-center justify-center active:scale-90 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="font-mono text-[11px] text-on-surface-variant bg-surface-container-low/60 border border-dashed border-outline-variant/40 rounded-lg px-3.5 py-2.5">
+              No alert emails configured yet. Add an email address above and save to start receiving new order emails.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1 border-t border-outline-variant/20">
+          <button
+            type="submit"
+            disabled={loading || savingEmails || !emailsDirty}
+            className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 active:scale-[0.97] transition-[transform,background-color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <span
+              className={`material-symbols-outlined text-[16px] ${savingEmails ? "animate-spin" : ""}`}
+            >
+              {savingEmails ? "sync" : "save"}
+            </span>
+            <span>{savingEmails ? "Saving..." : "Save Email Alerts"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResetOrderEmails}
+            disabled={loading || savingEmails || !emailsDirty}
+            className="min-h-[42px] px-4 py-2.5 bg-surface-container-high border border-outline-variant/30 text-on-surface rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-surface-container active:scale-[0.97] transition-[transform,background-color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+
+          {emailsDirty && (
+            <span className="font-mono text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 text-center sm:ml-auto">
+              Unsaved email changes
+            </span>
+          )}
+        </div>
+      </form>
 
       {/* Push Notifications (Immediate Admin Pushes) */}
       <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-6 shadow-xs space-y-4">

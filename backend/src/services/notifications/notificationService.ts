@@ -6,8 +6,10 @@ import { User } from '../../models/User';
 import { PushSubscription } from '../../models/PushSubscription';
 import { getEmailProvider, SendEmailOptions, SendEmailResult } from './emailProviders';
 import { webPushService } from './webPushService';
+import { getOrderNotificationEmails } from '../storeSettingsService';
 import {
   getOrderConfirmationTemplate,
+  getAdminNewOrderEmailTemplate,
   getPaymentSuccessTemplate,
   getPaymentFailedTemplate,
   getOrderShippedTemplate,
@@ -338,6 +340,13 @@ export class NotificationService {
     this.sendAdminImmediatePush(eventType, entityId.toString(), data).catch((adminPushErr) => {
       console.warn('[NotificationService] Immediate admin push failed:', adminPushErr);
     });
+
+    // 4. Admin New Order Alert Emails (Configured in Store Settings, non-blocking)
+    if (eventType === 'ORDER_CONFIRMED' || eventType === 'ORDER_CREATED') {
+      this.sendAdminOrderAlertEmails(eventType, entityId.toString(), data).catch((adminEmailErr) => {
+        console.warn('[NotificationService] Admin order alert email failed:', adminEmailErr);
+      });
+    }
   }
 
   /**
@@ -474,6 +483,121 @@ export class NotificationService {
     } catch (err: unknown) {
       console.warn(
         '[NotificationService] Failed to dispatch immediate admin push:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+
+  /**
+   * Sends new-order alert emails (with full order details) to all email addresses
+   * configured in Admin Store Settings (`orderNotificationEmails`).
+   * Fail-Safe: Never throws to caller and deduplicates per order + recipient.
+   */
+  public async sendAdminOrderAlertEmails(
+    eventType: string,
+    entityId: string,
+    data: Record<string, any>
+  ): Promise<void> {
+    if (eventType !== 'ORDER_CONFIRMED' && eventType !== 'ORDER_CREATED') {
+      return;
+    }
+
+    try {
+      const recipientEmails = await getOrderNotificationEmails();
+      if (recipientEmails.length === 0) {
+        return;
+      }
+
+      let orderDoc: any = null;
+      if (entityId && mongoose.Types.ObjectId.isValid(entityId)) {
+        orderDoc = await Order.findById(entityId)
+          .select(
+            'orderNumber userId items subtotal discount shipping tax total paymentStatus shippingAddress createdAt'
+          )
+          .lean();
+      }
+
+      let customerDoc: { name?: string; email?: string; phone?: string } | null = null;
+      if (orderDoc?.userId) {
+        customerDoc = await User.findById(orderDoc.userId)
+          .select('name email phone')
+          .lean();
+      }
+
+      const template = getAdminNewOrderEmailTemplate({
+        orderId: orderDoc?._id ? String(orderDoc._id) : entityId,
+        orderNumber: orderDoc?.orderNumber || data.orderNumber,
+        customerName: customerDoc?.name || data.customerName || orderDoc?.shippingAddress?.fullName,
+        customerEmail: customerDoc?.email || data.customerEmail,
+        customerPhone: customerDoc?.phone || orderDoc?.shippingAddress?.phone,
+        paymentStatus: orderDoc?.paymentStatus || data.paymentStatus || 'PAID',
+        createdAt: orderDoc?.createdAt || data.createdAt,
+        items: Array.isArray(orderDoc?.items) ? orderDoc.items : data.items,
+        subtotal: typeof orderDoc?.subtotal === 'number' ? orderDoc.subtotal : data.subtotal,
+        discount: typeof orderDoc?.discount === 'number' ? orderDoc.discount : data.discount,
+        shipping: typeof orderDoc?.shipping === 'number' ? orderDoc.shipping : data.shipping,
+        tax: typeof orderDoc?.tax === 'number' ? orderDoc.tax : data.tax,
+        total: typeof orderDoc?.total === 'number' ? orderDoc.total : (data.total ?? data.amount),
+        shippingAddress: orderDoc?.shippingAddress || data.shippingAddress,
+      });
+
+      const provider = getEmailProvider();
+      const validEntityObjectId = mongoose.Types.ObjectId.isValid(entityId)
+        ? new mongoose.Types.ObjectId(entityId)
+        : new mongoose.Types.ObjectId();
+
+      await Promise.allSettled(
+        recipientEmails.map(async (recipientEmail) => {
+          const idempotencyKey = `ADMIN_NEW_ORDER_EMAIL:${entityId}:${recipientEmail}`;
+          try {
+            const existingLog = await NotificationLog.findOne({ idempotencyKey }).lean();
+            if (existingLog && existingLog.status === 'SENT') {
+              return;
+            }
+
+            const result = await provider.sendEmail({
+              to: recipientEmail,
+              subject: template.subject,
+              html: template.html,
+              text: template.text,
+            });
+
+            const status: NotificationStatus = result.success
+              ? 'SENT'
+              : result.error === 'EMAIL PROVIDER NOT CONFIGURED'
+              ? 'NOT_CONFIGURED'
+              : 'FAILED';
+
+            await NotificationLog.findOneAndUpdate(
+              { idempotencyKey },
+              {
+                eventType: 'ADMIN_NEW_ORDER_EMAIL',
+                entityType: 'ORDER',
+                entityId: validEntityObjectId,
+                recipientEmail,
+                channel: 'EMAIL',
+                status,
+                provider: result.provider,
+                providerMessageId: result.messageId,
+                title: template.subject,
+                sentAt: result.success ? new Date() : undefined,
+                lastError: result.error,
+                idempotencyKey,
+                $inc: { attemptCount: 1 },
+              },
+              { upsert: true, returnDocument: 'after' }
+            );
+          } catch (recipientErr: unknown) {
+            console.warn(
+              `[NotificationService] Failed to send admin order email to ${maskRecipientEmail(recipientEmail)}:`,
+              recipientErr instanceof Error ? recipientErr.message : String(recipientErr)
+            );
+          }
+        })
+      );
+    } catch (err: unknown) {
+      console.warn(
+        '[NotificationService] Admin order alert emails failed:',
         err instanceof Error ? err.message : String(err)
       );
     }

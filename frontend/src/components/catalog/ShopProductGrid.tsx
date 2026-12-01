@@ -40,10 +40,10 @@ export function ShopProductGrid({
   return (
     <div>
       <div
-        className={`grid gap-3 sm:gap-4 md:gap-6 ${
+        className={`grid gap-3 sm:gap-4 md:gap-5 ${
           isCollapsed
             ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4"
-            : "grid-cols-2 lg:grid-cols-3"
+            : "grid-cols-2 lg:grid-cols-3 group-data-[collapsed=true]/catalog:sm:grid-cols-3 group-data-[collapsed=true]/catalog:lg:grid-cols-4"
         }`}
       >
         {products.map((product, idx) => (

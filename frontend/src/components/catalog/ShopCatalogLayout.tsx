@@ -512,11 +512,11 @@ export function ShopCatalogLayout({
   );
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-3 sm:space-y-4">
       {/* ─── MENSWEAR COLLECTION SHORTCUTS ──────────────────────────── */}
       <nav
         aria-label="Quick Category Filter"
-        className="flex items-start justify-start lg:justify-center gap-3 sm:gap-4 lg:gap-6 overflow-x-auto hide-scrollbar py-2 sm:py-3 -mx-4 px-4 sm:mx-0 sm:px-0"
+        className="flex items-start justify-start lg:justify-center gap-3 sm:gap-4 lg:gap-5 overflow-x-auto hide-scrollbar py-1.5 sm:py-2 -mx-4 px-4 sm:mx-0 sm:px-0"
       >
         {(() => {
           const isAllSelected = !optimisticCategory;
@@ -526,10 +526,10 @@ export function ShopCatalogLayout({
               type="button"
               aria-pressed={isAllSelected}
               onClick={() => updateFilter("category", null)}
-              className="group shrink-0 w-16 sm:w-20 lg:w-24 flex flex-col items-center gap-1.5 sm:gap-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+              className="group shrink-0 w-16 sm:w-20 flex flex-col items-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
             >
               <span
-                className={`relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full overflow-hidden flex items-center justify-center bg-neutral-900 text-white transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
+                className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden flex items-center justify-center bg-neutral-900 text-white transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
                   isAllSelected
                     ? "ring-2 ring-neutral-900 ring-offset-2 ring-offset-background border border-neutral-900"
                     : "border border-outline-variant/60 group-hover:border-neutral-900"
@@ -571,10 +571,10 @@ export function ShopCatalogLayout({
               type="button"
               aria-pressed={isSelected}
               onClick={() => updateFilter("category", isSelected ? null : cat.slug)}
-              className="group shrink-0 w-16 sm:w-20 lg:w-24 flex flex-col items-center gap-1.5 sm:gap-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+              className="group shrink-0 w-16 sm:w-20 flex flex-col items-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
             >
               <span
-                className={`relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full overflow-hidden flex items-center justify-center transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
+                className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden flex items-center justify-center transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
                   hasValidImage ? "bg-white" : "bg-surface-container-high"
                 } ${
                   isSelected
@@ -587,7 +587,7 @@ export function ShopCatalogLayout({
                     src={optimizedSrc}
                     alt={cat.name}
                     fill
-                    sizes="(min-width: 1024px) 96px, (min-width: 640px) 80px, 64px"
+                    sizes="(min-width: 640px) 80px, 64px"
                     unoptimized={!isConfiguredNextImageSrc(optimizedSrc)}
                     style={imageStyle}
                     onError={() =>
@@ -634,7 +634,7 @@ export function ShopCatalogLayout({
 
       {/* ─── INTEGRATED TOOLBAR ────────────────────────────────────────── */}
       <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between bg-surface-container-lowest px-3.5 py-2.5 sm:p-4 rounded-xl border border-outline-variant/20 shadow-xs gap-3">
+        <div className="flex items-center justify-between bg-surface-container-lowest px-3.5 py-2.5 sm:px-4 sm:py-2.5 rounded-xl border border-outline-variant/25 shadow-xs gap-3">
           {/* Desktop Left: Filters Sidebar Toggle (Mobile uses floating FAB) */}
           <button
             type="button"
@@ -642,10 +642,10 @@ export function ShopCatalogLayout({
             aria-label={isCollapsed ? "Expand filter sidebar" : "Collapse filter sidebar"}
             aria-expanded={!isCollapsed}
             aria-controls="shop-filter-sidebar"
-            className={`hidden lg:flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg font-mono text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] border shrink-0 active:scale-[0.97] cursor-pointer ${
+            className={`hidden lg:flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-lg font-mono text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] border shrink-0 active:scale-[0.97] cursor-pointer ${
               !isCollapsed || activeFiltersCount > 0
                 ? "bg-neutral-900 text-white border-neutral-900 shadow-xs"
-                : "bg-surface text-on-surface border-outline-variant/50 hover:border-neutral-900"
+                : "bg-surface-container-low text-on-surface border-neutral-300 hover:border-neutral-900 hover:bg-surface-container"
             }`}
           >
             {isCollapsed ? (
@@ -854,7 +854,8 @@ export function ShopCatalogLayout({
           )}
 
           <div
-            className={`transition-all duration-300 ${
+            data-collapsed={isCollapsed ? "true" : "false"}
+            className={`group/catalog transition-opacity duration-200 ${
               isPending ? "opacity-35 pointer-events-none select-none" : "opacity-100"
             }`}
           >

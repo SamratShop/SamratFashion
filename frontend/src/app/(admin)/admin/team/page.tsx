@@ -3,7 +3,12 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { ADMIN_MODULES, AdminModule, PermissionLevel } from "@/lib/adminPermissions";
+import {
+  ADMIN_MODULES,
+  AdminModule,
+  PermissionLevel,
+  fetchAdminPermissions,
+} from "@/lib/adminPermissions";
 import { appConfirm } from "@/lib/dialog";
 import {
   Shield,
@@ -63,7 +68,17 @@ interface Candidate {
   customRoleId?: string | null;
 }
 
-const MODULE_CATEGORIES: { title: string; modules: { key: AdminModule; label: string }[] }[] = [
+const RETIRED_UI_MODULES = new Set<string>([
+  "printCatalog",
+  "printPricing",
+  "customOrders",
+  "production",
+]);
+
+const BASE_MODULE_CATEGORIES: {
+  title: string;
+  modules: { key: AdminModule; label: string; feature?: "bulkOrders" }[];
+}[] = [
   {
     title: "Overview",
     modules: [{ key: "dashboard", label: "Dashboard" }],
@@ -75,21 +90,12 @@ const MODULE_CATEGORIES: { title: string; modules: { key: AdminModule; label: st
       { key: "products", label: "Products" },
       { key: "categories", label: "Categories" },
       { key: "inventory", label: "Inventory" },
+      { key: "bulkOrders", label: "Bulk Orders", feature: "bulkOrders" },
       { key: "customers", label: "Customers" },
       { key: "returns", label: "Returns" },
       { key: "reviews", label: "Reviews" },
       { key: "support", label: "Support" },
       { key: "settings", label: "Store Settings" },
-    ],
-  },
-  {
-    title: "Custom Printing & Production",
-    modules: [
-      { key: "printCatalog", label: "Print Catalog" },
-      { key: "printPricing", label: "Print Pricing" },
-      { key: "customOrders", label: "Custom Orders" },
-      { key: "bulkOrders", label: "Bulk Orders" },
-      { key: "production", label: "Production Queue" },
     ],
   },
   {
@@ -156,6 +162,7 @@ export default function AdminTeamPage() {
   const [targetUser, setTargetUser] = useState<StaffMember | Candidate | null>(null);
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [savingAssignment, setSavingAssignment] = useState(false);
+  const [bulkOrdersEnabled, setBulkOrdersEnabled] = useState(false);
 
   const fetchStaff = useCallback(async () => {
     try {
@@ -188,7 +195,24 @@ export default function AdminTeamPage() {
   useEffect(() => {
     fetchStaff();
     fetchRoles();
+    fetchAdminPermissions()
+      .then((perms) => {
+        setBulkOrdersEnabled(Boolean(perms?.features?.bulkOrders));
+      })
+      .catch(() => {});
   }, [fetchStaff, fetchRoles]);
+
+  useEffect(() => {
+    if (!roleModalOpen && !assignModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setRoleModalOpen(false);
+        setAssignModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [roleModalOpen, assignModalOpen]);
 
   // Search candidates debounced
   useEffect(() => {
@@ -397,12 +421,51 @@ export default function AdminTeamPage() {
     }
   };
 
+  const visibleModuleCategories = BASE_MODULE_CATEGORIES.map((cat) => ({
+    ...cat,
+    modules: cat.modules.filter((m) => !m.feature || (m.feature === "bulkOrders" && bulkOrdersEnabled)),
+  })).filter((cat) => cat.modules.length > 0);
+
+  const visibleModuleKeys = new Set(
+    visibleModuleCategories.flatMap((cat) => cat.modules.map((m) => m.key))
+  );
+
   const setAllPermsTo = (level: PermissionLevel) => {
     const updated = {} as Record<AdminModule, PermissionLevel>;
     for (const mod of ADMIN_MODULES) {
-      updated[mod] = level;
+      updated[mod] =
+        RETIRED_UI_MODULES.has(mod) || !visibleModuleKeys.has(mod) ? "none" : level;
     }
     setRoleFormPerms(updated);
+    if (level === "none") {
+      setRoleFormRefund(false);
+      setRoleFormPrices(false);
+      setRoleFormCoupons(false);
+      setRoleFormSuspend(false);
+      setRoleFormSettings(false);
+      setRoleFormWebhooks(false);
+    }
+  };
+
+  const handleModulePermissionChange = (mod: AdminModule, level: PermissionLevel) => {
+    setRoleFormPerms((prev) => ({
+      ...prev,
+      [mod]: level,
+    }));
+    if (level === "none") {
+      if (mod === "products") setRoleFormPrices(false);
+      if (mod === "coupons") setRoleFormCoupons(false);
+      if (mod === "customers") setRoleFormSuspend(false);
+      if (mod === "settings") setRoleFormSettings(false);
+      if (mod === "webhooks") setRoleFormWebhooks(false);
+    }
+  };
+
+  const ensureModuleManage = (mod: AdminModule) => {
+    setRoleFormPerms((prev) => ({
+      ...prev,
+      [mod]: prev[mod] === "manage" ? "manage" : "manage",
+    }));
   };
 
   return (
@@ -804,11 +867,11 @@ export default function AdminTeamPage() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {rolesList.map((r) => {
-                const managedModulesCount = Object.values(r.permissions || {}).filter(
-                  (lvl) => lvl === "manage"
+                const managedModulesCount = Object.entries(r.permissions || {}).filter(
+                  ([key, lvl]) => !RETIRED_UI_MODULES.has(key) && lvl === "manage"
                 ).length;
-                const viewModulesCount = Object.values(r.permissions || {}).filter(
-                  (lvl) => lvl === "view"
+                const viewModulesCount = Object.entries(r.permissions || {}).filter(
+                  ([key, lvl]) => !RETIRED_UI_MODULES.has(key) && lvl === "view"
                 ).length;
 
                 return (
@@ -1019,7 +1082,7 @@ export default function AdminTeamPage() {
                     High-Impact Sensitive Actions
                   </h4>
                   <p className="text-[11px] text-neutral-600 mt-0.5">
-                    Explicit toggles for high-risk actions. All default to OFF for staff safety.
+                    Explicit toggles for high-risk actions (default OFF). Enabling one automatically grants Manage access to its required module below.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 pt-1">
@@ -1027,12 +1090,21 @@ export default function AdminTeamPage() {
                     <input
                       type="checkbox"
                       checked={roleFormRefund}
-                      onChange={(e) => setRoleFormRefund(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormRefund(checked);
+                        if (checked) {
+                          setRoleFormPerms((prev) => ({
+                            ...prev,
+                            orders: prev.orders === "none" ? "manage" : prev.orders,
+                          }));
+                        }
+                      }}
                       className="mt-0.5 rounded text-neutral-900 focus:ring-0"
                     />
                     <div>
-                      <p className="text-xs font-bold text-neutral-900">canRefund</p>
-                      <p className="text-[10px] text-neutral-500">Issue refunds / cancellations with refund</p>
+                      <p className="text-xs font-bold text-neutral-900">Issue Refunds</p>
+                      <p className="text-[10px] text-neutral-500">Issue refunds &amp; refund cancellations (Orders / Returns)</p>
                     </div>
                   </label>
 
@@ -1040,12 +1112,16 @@ export default function AdminTeamPage() {
                     <input
                       type="checkbox"
                       checked={roleFormPrices}
-                      onChange={(e) => setRoleFormPrices(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormPrices(checked);
+                        if (checked) ensureModuleManage("products");
+                      }}
                       className="mt-0.5 rounded text-neutral-900 focus:ring-0"
                     />
                     <div>
-                      <p className="text-xs font-bold text-neutral-900">canChangePrices</p>
-                      <p className="text-[10px] text-neutral-500">Change product basePrice / mrp</p>
+                      <p className="text-xs font-bold text-neutral-900">Modify Product Prices</p>
+                      <p className="text-[10px] text-neutral-500">Change product selling price &amp; MRP (Products)</p>
                     </div>
                   </label>
 
@@ -1053,12 +1129,16 @@ export default function AdminTeamPage() {
                     <input
                       type="checkbox"
                       checked={roleFormCoupons}
-                      onChange={(e) => setRoleFormCoupons(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormCoupons(checked);
+                        if (checked) ensureModuleManage("coupons");
+                      }}
                       className="mt-0.5 rounded text-neutral-900 focus:ring-0"
                     />
                     <div>
-                      <p className="text-xs font-bold text-neutral-900">canManageCoupons</p>
-                      <p className="text-[10px] text-neutral-500">Create, edit, and delete coupons</p>
+                      <p className="text-xs font-bold text-neutral-900">Create &amp; Edit Coupons</p>
+                      <p className="text-[10px] text-neutral-500">Create, edit, and delete discount codes (Coupons)</p>
                     </div>
                   </label>
 
@@ -1066,12 +1146,16 @@ export default function AdminTeamPage() {
                     <input
                       type="checkbox"
                       checked={roleFormSuspend}
-                      onChange={(e) => setRoleFormSuspend(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormSuspend(checked);
+                        if (checked) ensureModuleManage("customers");
+                      }}
                       className="mt-0.5 rounded text-neutral-900 focus:ring-0"
                     />
                     <div>
-                      <p className="text-xs font-bold text-neutral-900">canSuspendUsers</p>
-                      <p className="text-[10px] text-neutral-500">Suspend/reactivate customer accounts</p>
+                      <p className="text-xs font-bold text-neutral-900">Suspend Customer Accounts</p>
+                      <p className="text-[10px] text-neutral-500">Suspend or reactivate customer accounts (Customers)</p>
                     </div>
                   </label>
 
@@ -1079,12 +1163,16 @@ export default function AdminTeamPage() {
                     <input
                       type="checkbox"
                       checked={roleFormSettings}
-                      onChange={(e) => setRoleFormSettings(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormSettings(checked);
+                        if (checked) ensureModuleManage("settings");
+                      }}
                       className="mt-0.5 rounded text-neutral-900 focus:ring-0"
                     />
                     <div>
-                      <p className="text-xs font-bold text-neutral-900">canManageSettings</p>
-                      <p className="text-[10px] text-neutral-500">Change Store Shipping &amp; Settings</p>
+                      <p className="text-xs font-bold text-neutral-900">Edit Store Settings</p>
+                      <p className="text-[10px] text-neutral-500">Change shipping rules &amp; order alert emails (Store Settings)</p>
                     </div>
                   </label>
 
@@ -1092,12 +1180,16 @@ export default function AdminTeamPage() {
                     <input
                       type="checkbox"
                       checked={roleFormWebhooks}
-                      onChange={(e) => setRoleFormWebhooks(e.target.checked)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormWebhooks(checked);
+                        if (checked) ensureModuleManage("webhooks");
+                      }}
                       className="mt-0.5 rounded text-neutral-900 focus:ring-0"
                     />
                     <div>
-                      <p className="text-xs font-bold text-neutral-900">canManageWebhooks</p>
-                      <p className="text-[10px] text-neutral-500">Retry/Resolve webhook events</p>
+                      <p className="text-xs font-bold text-neutral-900">Manage Webhooks</p>
+                      <p className="text-[10px] text-neutral-500">Retry or resolve webhook events (Webhooks)</p>
                     </div>
                   </label>
                 </div>
@@ -1141,7 +1233,7 @@ export default function AdminTeamPage() {
                 </div>
 
                 <div className="space-y-4">
-                  {MODULE_CATEGORIES.map((cat) => (
+                  {visibleModuleCategories.map((cat) => (
                     <div key={cat.title} className="border border-outline-variant/60 rounded-lg overflow-hidden">
                       <div className="bg-neutral-50 px-3 py-2 border-b border-outline-variant/40">
                         <span className="font-mono text-[11px] font-bold text-neutral-700 uppercase tracking-wider">
@@ -1157,27 +1249,22 @@ export default function AdminTeamPage() {
                               className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-neutral-50/70 transition-colors"
                             >
                               <span className="font-medium text-neutral-800 text-xs sm:text-[13px]">{m.label}</span>
-                              <div className="grid grid-cols-3 sm:flex bg-neutral-100 rounded-lg p-0.5 border border-neutral-200 font-mono text-[11px] shrink-0">
+                              <div className="grid grid-cols-3 sm:flex bg-neutral-100 rounded-lg p-0.5 border border-neutral-200 text-xs shrink-0 gap-0.5">
                                 {(["none", "view", "manage"] as PermissionLevel[]).map((level) => {
                                   const active = currentLevel === level;
                                   return (
                                     <button
                                       key={level}
                                       type="button"
-                                      onClick={() =>
-                                        setRoleFormPerms((prev) => ({
-                                          ...prev,
-                                          [m.key]: level,
-                                        }))
-                                      }
-                                      className={`min-h-[34px] sm:min-h-[28px] px-3 py-1 rounded-md capitalize font-bold transition-all cursor-pointer text-center flex items-center justify-center ${
+                                      onClick={() => handleModulePermissionChange(m.key, level)}
+                                      className={`min-h-[34px] sm:min-h-[30px] px-3 py-1 rounded-md capitalize font-semibold leading-none transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer text-center flex items-center justify-center ${
                                         active
                                           ? level === "manage"
                                             ? "bg-neutral-900 text-white shadow-xs"
                                             : level === "view"
                                             ? "bg-blue-600 text-white shadow-xs"
-                                            : "bg-neutral-300 text-neutral-900 shadow-xs"
-                                          : "text-neutral-500 hover:text-neutral-900"
+                                            : "bg-white text-neutral-900 shadow-xs border border-neutral-200/80"
+                                          : "text-neutral-600 hover:text-neutral-900"
                                       }`}
                                     >
                                       {level}
