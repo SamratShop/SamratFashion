@@ -98,8 +98,21 @@ app.use(helmet({
     },
   },
 }));
+// CORS allowlist: the storefront origin (FRONTEND_URL) plus any extra
+// origins in ALLOWED_ORIGINS (comma-separated). This mirrors
+// cookieOriginGuard, so the browser preflight and the cookie CSRF guard
+// agree on which origins may call the API with credentials.
+const allowedOrigins = [
+  process.env.FRONTEND_URL || "http://localhost:3000",
+  ...(process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
+    : []),
+]
+  .map((o) => o.replace(/\/+$/, ""))
+  .filter(Boolean);
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || "http://localhost:3000",
+  origin: allowedOrigins,
   credentials: true,
 }));
 
