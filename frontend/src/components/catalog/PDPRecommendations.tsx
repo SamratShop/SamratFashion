@@ -15,6 +15,12 @@ export function PDPRecommendations({
 }: PDPRecommendationsProps) {
   if (!recommendations || recommendations.length === 0) return null;
 
+  const isCompactList = recommendations.length < 4;
+  const mobileCarouselTrackClasses =
+    "flex flex-nowrap overflow-x-auto snap-x snap-mandatory hide-scrollbar overscroll-x-contain scroll-px-4 -mx-4 px-4 py-1 gap-4";
+  const desktopResetClasses =
+    "sm:overflow-visible sm:snap-none sm:mx-0 sm:px-0 sm:py-0 sm:gap-6";
+
   return (
     <section
       aria-label="Complete The Look recommendations"
@@ -45,22 +51,22 @@ export function PDPRecommendations({
         </Link>
       </div>
 
-      {/* Product Cards Grid */}
+      {/* Product Cards Grid (horizontal scroll on mobile, wrap/grid on sm+) */}
       <div
-        className={
-          recommendations.length < 4
-            ? "flex flex-wrap justify-center gap-4 sm:gap-6"
-            : "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6"
-        }
+        className={`${mobileCarouselTrackClasses} ${desktopResetClasses} ${
+          isCompactList
+            ? "sm:flex-wrap sm:justify-center"
+            : "sm:grid sm:grid-cols-3 lg:grid-cols-4"
+        }`}
       >
         {recommendations.map((recProduct) => (
           <div
             key={recProduct._id}
-            className={
-              recommendations.length < 4
-                ? "w-full max-w-[280px] sm:max-w-[300px]"
-                : undefined
-            }
+            className={`w-[78vw] max-w-[280px] shrink-0 snap-start sm:shrink ${
+              isCompactList
+                ? "sm:w-full sm:max-w-[300px]"
+                : "sm:w-auto sm:max-w-none"
+            }`}
           >
             <ProductCard
               _id={recProduct._id}
