@@ -386,7 +386,7 @@ export function ProductCard({
             href={targetUrl}
             prefetch={false}
             onClick={() => markNavigating(targetUrl)}
-            className="w-full flex items-center justify-center gap-1.5 py-2 sm:py-2.5 px-2 sm:px-3 border border-outline-variant text-on-surface font-mono text-[10px] sm:text-[11px] uppercase tracking-wider font-bold rounded-md hover:bg-neutral-900 hover:text-white hover:border-neutral-900 active:scale-95 transition-[background-color,border-color,color] min-h-[38px]"
+            className="w-full flex items-center justify-center gap-1.5 py-2 sm:py-2.5 px-2 sm:px-3 border border-outline-variant text-on-surface font-mono text-[10px] sm:text-[11px] uppercase tracking-wider font-bold rounded-md hover:bg-neutral-900 hover:text-white hover:border-neutral-900 active:scale-[0.97] transition-[background-color,border-color,color,transform] duration-150 ease-out min-h-[38px]"
           >
             {pendingHref === targetUrl ? (
               <>
@@ -394,7 +394,7 @@ export function ProductCard({
                 <span>OPENING…</span>
               </>
             ) : (
-              <span>SELECT SIZE →</span>
+              <span>VIEW PRODUCT →</span>
             )}
           </Link>
         </div>
