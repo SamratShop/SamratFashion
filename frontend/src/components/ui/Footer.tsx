@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { Mail, Phone, Clock, MapPin, Truck, Shirt, ShieldCheck, Lock } from "lucide-react";
 import { CategoryItem, filterStorefrontCategories } from "@/lib/catalog";
 import { NewsletterForm } from "./NewsletterForm";
@@ -58,9 +59,15 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
 
       <div className="w-full px-margin-mobile md:px-margin-desktop py-14 grid grid-cols-1 md:grid-cols-12 gap-8 max-w-container-max mx-auto">
         <div className="col-span-1 md:col-span-4 flex flex-col gap-4">
-          <Link href="/" className="font-headline-lg text-2xl font-black text-white flex items-center gap-2">
-            <span className="w-2.5 h-2.5 bg-white rounded-xs rotate-45"></span>
-            VIRASAT CLUB
+          <Link href="/" className="inline-flex items-center w-fit">
+            <Image
+              src="/logo-footer.png"
+              alt="Virasat Club"
+              width={1935}
+              height={547}
+              sizes="200px"
+              className="w-[200px] h-auto"
+            />
           </Link>
           <p className="text-neutral-400 max-w-sm text-xs leading-relaxed">
             Contemporary Indian menswear crafted for festive, formal, and everyday wear. Structured Nehru jackets, coti, and timeless wardrobe essentials.
