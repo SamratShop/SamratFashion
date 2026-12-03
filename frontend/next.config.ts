@@ -191,6 +191,17 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    const backendOrigin = (
+      process.env.BACKEND_API_ORIGIN || "https://samratfashion-tbec.onrender.com"
+    ).replace(/\/+$/, "");
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendOrigin}/api/:path*`,
+      },
+    ];
+  },
   async redirects() {
     return [
       {
