@@ -10,6 +10,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { PDFDocument } from "pdf-lib";
+import { isOrderArchivable } from "@/lib/orderArchive";
 
 interface OrderItem {
   _id?: string;
@@ -68,6 +69,8 @@ interface Order {
   financialSummary?: FinancialSummary;
   cancellationOperations?: Array<{ refundAmount?: number }>;
   createdAt: string;
+  isArchived?: boolean;
+  archivedAt?: string;
   items: OrderItem[];
 }
 
@@ -79,6 +82,7 @@ const STATUS_TABS = [
   { id: "DELIVERED", label: "Delivered", status: "DELIVERED" },
   { id: "CANCELLED", label: "Cancelled", status: "CANCELLED" },
   { id: "RETURNS", label: "Returns", status: "RETURN_REQUESTED" },
+  { id: "ARCHIVED", label: "Archived", status: "__ARCHIVED__" },
 ];
 
 interface OrdersSummary {
@@ -90,6 +94,7 @@ interface OrdersSummary {
   paidOrders: number;
   cancelledOrders: number;
   expiredOrders: number;
+  archivedOrders: number;
 }
 
 const STATUS_OPTIONS = ["", "PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED", "EXPIRED", "RETURN_REQUESTED", "RETURNED"];
@@ -306,6 +311,7 @@ function AdminOrdersContent() {
   const urlSearch = searchParams.get("search") ?? "";
   const urlPaymentStatus = searchParams.get("paymentStatus") ?? "";
   const urlStatus = searchParams.get("status") ?? "";
+  const urlArchived = searchParams.get("archived") === "true";
   const prevUrlSearchRef = useRef<string | null>(null);
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -318,6 +324,7 @@ function AdminOrdersContent() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
+  const [archivedOnly, setArchivedOnly] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [urlSynced, setUrlSynced] = useState(false);
   const [unreadOrdersTab, setUnreadOrdersTab] = useState(0);
@@ -336,6 +343,9 @@ function AdminOrdersContent() {
     if (urlStatus && STATUS_OPTIONS.includes(urlStatus.toUpperCase())) {
       setStatusFilter(urlStatus.toUpperCase());
     }
+    if (urlArchived) {
+      setArchivedOnly(true);
+    }
     if (prevUrlSearchRef.current !== urlSearch) {
       prevUrlSearchRef.current = urlSearch;
       setSearch(urlSearch);
@@ -343,7 +353,7 @@ function AdminOrdersContent() {
       setPage(1);
     }
     setUrlSynced(true);
-  }, [urlPaymentStatus, urlStatus, urlSearch]);
+  }, [urlPaymentStatus, urlStatus, urlSearch, urlArchived]);
 
   useEffect(() => {
     const handleUnreadUpdate = (event: Event) => {
@@ -398,9 +408,11 @@ function AdminOrdersContent() {
     paidOrders: 0,
     cancelledOrders: 0,
     expiredOrders: 0,
+    archivedOrders: 0,
   });
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [archivingBusy, setArchivingBusy] = useState(false);
   const [bulkLogisticsRunning, setBulkLogisticsRunning] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<string>("");
   const [bulkPickupDate, setBulkPickupDate] = useState<string>("");
@@ -467,6 +479,7 @@ function AdminOrdersContent() {
       if (debouncedSearch) params.search = debouncedSearch;
       if (statusFilter) params.status = statusFilter;
       if (paymentFilter) params.paymentStatus = paymentFilter;
+      if (archivedOnly) params.archived = "true";
 
       const response = await api.get("/admin/orders", {
         params,
@@ -486,6 +499,7 @@ function AdminOrdersContent() {
           paidOrders: s.paidOrders ?? 0,
           cancelledOrders: s.cancelledOrders ?? 0,
           expiredOrders: s.expiredOrders ?? 0,
+          archivedOrders: s.archivedOrders ?? 0,
         });
       }
     } catch (err: unknown) {
@@ -496,7 +510,7 @@ function AdminOrdersContent() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter, paymentFilter]);
+  }, [page, debouncedSearch, statusFilter, paymentFilter, archivedOnly]);
 
   useEffect(() => {
     if (!urlSynced) return;
@@ -521,6 +535,7 @@ function AdminOrdersContent() {
       if (debouncedSearch) params.search = debouncedSearch;
       if (exportStatus) params.status = exportStatus;
       if (exportPayment) params.paymentStatus = exportPayment;
+      if (archivedOnly) params.archived = "true";
       if (range === "custom") {
         params.startDate = customStart;
         params.endDate = customEnd;
@@ -562,7 +577,7 @@ function AdminOrdersContent() {
     } finally {
       setExportingRange(null);
     }
-  }, [debouncedSearch, exportStatus, exportPayment, customStart, customEnd]);
+  }, [debouncedSearch, exportStatus, exportPayment, customStart, customEnd, archivedOnly]);
 
   const handleBulkStatusUpdate = async (newStatus: string) => {
     if (selectedOrderIds.length === 0) return;
@@ -592,6 +607,44 @@ function AdminOrdersContent() {
       setBulkUpdating(false);
     }
   };
+
+  const handleArchiveOrders = useCallback(async (targetIds: string[], archived: boolean) => {
+    if (targetIds.length === 0) return;
+    try {
+      setArchivingBusy(true);
+      setError("");
+      setBulkFailures([]);
+      const res = await api.patch("/admin/orders/bulk-archive", {
+        orderIds: targetIds,
+        archived,
+      });
+      const data = res.data?.data;
+      if (data?.rejectedCount && data.rejectedCount > 0) {
+        setBulkFailures(data.failures || []);
+      }
+      if (data?.updatedCount && data.updatedCount > 0) {
+        setBulkSuccessMsg(
+          archived
+            ? `Moved ${data.updatedCount} order(s) to Archived.`
+            : `Restored ${data.updatedCount} order(s) from Archived.`
+        );
+      } else {
+        setBulkSuccessMsg("");
+      }
+      setSelectedOrderIds((prev) => prev.filter((id) => !targetIds.includes(id)));
+      await fetchOrders();
+      setTimeout(() => setBulkSuccessMsg(""), 5000);
+    } catch (err: unknown) {
+      setError(
+        getApiErrorMessage(
+          err,
+          archived ? "Failed to archive selected orders" : "Failed to restore selected orders"
+        )
+      );
+    } finally {
+      setArchivingBusy(false);
+    }
+  }, [fetchOrders]);
 
   const resolveOrderNumber = (orderId: string): string | undefined =>
     orders.find((o) => o._id === orderId)?.orderNumber;
@@ -829,6 +882,14 @@ function AdminOrdersContent() {
     }
   };
 
+  const isBulkBusy = bulkUpdating || bulkLogisticsRunning || archivingBusy;
+  const exceedsBulkLimit = selectedOrderIds.length > MAX_BULK_LIMIT;
+  const selectedArchivableIds = selectedOrderIds.filter((id) => {
+    const ord = orders.find((o) => o._id === id);
+    return ord ? isOrderArchivable(ord) : false;
+  });
+  const archivableOnPage = orders.filter((o) => isOrderArchivable(o));
+
   return (
     <div className="flex flex-col gap-5">
       {/* Page Header */}
@@ -967,9 +1028,9 @@ function AdminOrdersContent() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <button
           type="button"
-          onClick={() => { setStatusFilter(""); setPaymentFilter(""); setPage(1); }}
+          onClick={() => { setArchivedOnly(false); setStatusFilter(""); setPaymentFilter(""); setPage(1); }}
           className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
-            statusFilter === "" && paymentFilter === ""
+            !archivedOnly && statusFilter === "" && paymentFilter === ""
               ? "border-primary ring-2 ring-primary/20 bg-primary/[0.02]"
               : "border-outline-variant/30 hover:border-outline-variant hover:shadow-sm"
           }`}
@@ -988,9 +1049,9 @@ function AdminOrdersContent() {
 
         <button
           type="button"
-          onClick={() => { setPaymentFilter(prev => prev === "PAID" ? "" : "PAID"); setPage(1); }}
+          onClick={() => { setArchivedOnly(false); setPaymentFilter(prev => prev === "PAID" ? "" : "PAID"); setPage(1); }}
           className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
-            paymentFilter === "PAID"
+            !archivedOnly && paymentFilter === "PAID"
               ? "border-emerald-600 ring-2 ring-emerald-500/20 bg-emerald-500/[0.04]"
               : "border-outline-variant/30 hover:border-emerald-300 hover:shadow-sm"
           }`}
@@ -1004,9 +1065,9 @@ function AdminOrdersContent() {
 
         <button
           type="button"
-          onClick={() => { setStatusFilter("PROCESSING"); setPage(1); }}
+          onClick={() => { setArchivedOnly(false); setStatusFilter("PROCESSING"); setPage(1); }}
           className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
-            statusFilter === "PROCESSING"
+            !archivedOnly && statusFilter === "PROCESSING"
               ? "border-purple-600 ring-2 ring-purple-500/20 bg-purple-500/[0.04]"
               : "border-outline-variant/30 hover:border-purple-300 hover:shadow-sm"
           }`}
@@ -1020,9 +1081,9 @@ function AdminOrdersContent() {
 
         <button
           type="button"
-          onClick={() => { setPaymentFilter(prev => prev === "PENDING" ? "" : "PENDING"); setPage(1); }}
+          onClick={() => { setArchivedOnly(false); setPaymentFilter(prev => prev === "PENDING" ? "" : "PENDING"); setPage(1); }}
           className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
-            paymentFilter === "PENDING"
+            !archivedOnly && paymentFilter === "PENDING"
               ? "border-amber-500 ring-2 ring-amber-500/20 bg-amber-500/[0.04]"
               : "border-outline-variant/30 hover:border-amber-300 hover:shadow-sm"
           }`}
@@ -1036,9 +1097,9 @@ function AdminOrdersContent() {
 
         <button
           type="button"
-          onClick={() => { setStatusFilter(prev => prev === "SHIPPED" ? "" : "SHIPPED"); setPage(1); }}
+          onClick={() => { setArchivedOnly(false); setStatusFilter(prev => prev === "SHIPPED" ? "" : "SHIPPED"); setPage(1); }}
           className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
-            statusFilter === "SHIPPED"
+            !archivedOnly && statusFilter === "SHIPPED"
               ? "border-blue-600 ring-2 ring-blue-500/20 bg-blue-500/[0.04]"
               : "border-outline-variant/30 hover:border-blue-300 hover:shadow-sm"
           }`}
@@ -1052,9 +1113,9 @@ function AdminOrdersContent() {
 
         <button
           type="button"
-          onClick={() => { setStatusFilter(prev => prev === "CONFIRMED" ? "" : "CONFIRMED"); setPage(1); }}
+          onClick={() => { setArchivedOnly(false); setStatusFilter(prev => prev === "CONFIRMED" ? "" : "CONFIRMED"); setPage(1); }}
           className={`text-left bg-surface-container-lowest border rounded-xl p-3.5 flex flex-col justify-between shadow-xs transition-all ${
-            statusFilter === "CONFIRMED"
+            !archivedOnly && statusFilter === "CONFIRMED"
               ? "border-sky-600 ring-2 ring-sky-500/20 bg-sky-500/[0.04]"
               : "border-outline-variant/30 hover:border-sky-300 hover:shadow-sm"
           }`}
@@ -1132,154 +1193,201 @@ function AdminOrdersContent() {
       )}
 
       {/* Bulk Selection Toolbar */}
-      {selectedOrderIds.length > 0 && (() => {
-        const isBulkBusy = bulkUpdating || bulkLogisticsRunning;
-        const exceedsBulkLimit = selectedOrderIds.length > MAX_BULK_LIMIT;
-        return (
-          <div className="bg-primary/[0.04] border border-primary/25 p-3 rounded-xl flex flex-col gap-2.5 text-sm shadow-xs animate-fadeIn">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-xs font-bold text-primary px-2.5 py-1 bg-primary/10 rounded-md tabular-nums">
-                  {selectedOrderIds.length} order{selectedOrderIds.length > 1 ? "s" : ""} selected
+      {selectedOrderIds.length > 0 && (
+        <div className="bg-primary/[0.04] border border-primary/25 p-3 rounded-xl flex flex-col gap-2.5 text-sm shadow-xs animate-fadeIn">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-xs font-bold text-primary px-2.5 py-1 bg-primary/10 rounded-md tabular-nums">
+                {selectedOrderIds.length} order{selectedOrderIds.length > 1 ? "s" : ""} selected
+              </span>
+              <button
+                onClick={() => setSelectedOrderIds([])}
+                disabled={isBulkBusy}
+                className="text-xs text-on-surface-variant hover:text-on-surface underline font-medium disabled:opacity-50"
+              >
+                Clear Selection
+              </button>
+              {bulkProgress && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-primary">
+                  <span className="material-symbols-outlined text-[15px] animate-spin">sync</span>
+                  <span>{bulkProgress}</span>
                 </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {archivedOnly ? (
                 <button
-                  onClick={() => setSelectedOrderIds([])}
-                  disabled={isBulkBusy}
-                  className="text-xs text-on-surface-variant hover:text-on-surface underline font-medium disabled:opacity-50"
-                >
-                  Clear Selection
-                </button>
-                {bulkProgress && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-primary">
-                    <span className="material-symbols-outlined text-[15px] animate-spin">sync</span>
-                    <span>{bulkProgress}</span>
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  onClick={() => handleBulkStatusUpdate("CONFIRMED")}
+                  type="button"
+                  onClick={() => handleArchiveOrders(selectedOrderIds, false)}
                   disabled={isBulkBusy}
                   className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-2xs cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[15px] text-sky-600">check_circle</span>
-                  Mark Confirmed
+                  <span className="material-symbols-outlined text-[15px] text-primary">unarchive</span>
+                  Restore Selected ({selectedOrderIds.length})
                 </button>
-                <button
-                  onClick={() => handleBulkStatusUpdate("PROCESSING")}
-                  disabled={isBulkBusy}
-                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-2xs cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[15px] text-purple-600">sync</span>
-                  Mark Processing
-                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => handleBulkStatusUpdate("CONFIRMED")}
+                    disabled={isBulkBusy}
+                    className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-2xs cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-sky-600">check_circle</span>
+                    Mark Confirmed
+                  </button>
+                  <button
+                    onClick={() => handleBulkStatusUpdate("PROCESSING")}
+                    disabled={isBulkBusy}
+                    className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-2xs cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-purple-600">sync</span>
+                    Mark Processing
+                  </button>
 
-                <div className="h-5 w-px bg-outline-variant/40 hidden sm:block mx-0.5" />
-
-                <button
-                  type="button"
-                  onClick={() => runBulkPdfMerge("labels")}
-                  disabled={isBulkBusy || exceedsBulkLimit}
-                  title={
-                    exceedsBulkLimit
-                      ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
-                      : "Download merged shipping labels PDF for selected orders"
-                  }
-                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[15px] text-primary">label</span>
-                  Bulk Print Labels
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runBulkPdfMerge("packing-slips")}
-                  disabled={isBulkBusy || exceedsBulkLimit}
-                  title={
-                    exceedsBulkLimit
-                      ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
-                      : "Download merged packing slips PDF for selected orders"
-                  }
-                  className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[15px] text-primary">description</span>
-                  Bulk Packing Slips
-                </button>
-
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="date"
-                    value={bulkPickupDate}
-                    min={getIstTodayDateString()}
-                    onChange={(e) => setBulkPickupDate(e.target.value)}
-                    disabled={isBulkBusy || exceedsBulkLimit}
-                    aria-label="Optional pickup date"
-                    title="Optional pickup date (leave blank for courier default)"
-                    className="px-2 py-1 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-[11px] text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
-                  />
                   <button
                     type="button"
-                    onClick={handleBulkSchedulePickup}
+                    onClick={() => handleArchiveOrders(selectedArchivableIds, true)}
+                    disabled={isBulkBusy || selectedArchivableIds.length === 0}
+                    title={
+                      selectedArchivableIds.length === 0
+                        ? "Select failed, expired, or unpaid cancelled orders to archive"
+                        : `Move ${selectedArchivableIds.length} failed/expired order(s) to Archived`
+                    }
+                    className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-on-surface-variant">archive</span>
+                    Archive Failed ({selectedArchivableIds.length})
+                  </button>
+
+                  <div className="h-5 w-px bg-outline-variant/40 hidden sm:block mx-0.5" />
+
+                  <button
+                    type="button"
+                    onClick={() => runBulkPdfMerge("labels")}
                     disabled={isBulkBusy || exceedsBulkLimit}
                     title={
                       exceedsBulkLimit
                         ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
-                        : "Schedule courier pickup for eligible selected orders"
+                        : "Download merged shipping labels PDF for selected orders"
                     }
-                    className="px-3 py-1.5 bg-primary text-on-primary rounded-lg font-mono text-xs font-bold hover:opacity-90 transition-[opacity,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                    className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[15px]">event_available</span>
-                    Bulk Schedule Pickup
+                    <span className="material-symbols-outlined text-[15px] text-primary">label</span>
+                    Bulk Print Labels
                   </button>
-                </div>
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => runBulkPdfMerge("packing-slips")}
+                    disabled={isBulkBusy || exceedsBulkLimit}
+                    title={
+                      exceedsBulkLimit
+                        ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
+                        : "Download merged packing slips PDF for selected orders"
+                    }
+                    className="px-3 py-1.5 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-primary">description</span>
+                    Bulk Packing Slips
+                  </button>
 
-            {exceedsBulkLimit && (
-              <p className="text-xs font-mono font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[15px]">warning</span>
-                <span>
-                  Bulk logistics actions are limited to {MAX_BULK_LIMIT} orders at a time ({selectedOrderIds.length} selected). Deselect some orders to continue.
-                </span>
-              </p>
-            )}
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={bulkPickupDate}
+                      min={getIstTodayDateString()}
+                      onChange={(e) => setBulkPickupDate(e.target.value)}
+                      disabled={isBulkBusy || exceedsBulkLimit}
+                      aria-label="Optional pickup date"
+                      title="Optional pickup date (leave blank for courier default)"
+                      className="px-2 py-1 bg-surface-container-lowest border border-outline-variant/60 rounded-lg font-mono text-[11px] text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleBulkSchedulePickup}
+                      disabled={isBulkBusy || exceedsBulkLimit}
+                      title={
+                        exceedsBulkLimit
+                          ? `Maximum ${MAX_BULK_LIMIT} orders allowed for bulk logistics`
+                          : "Schedule courier pickup for eligible selected orders"
+                      }
+                      className="px-3 py-1.5 bg-primary text-on-primary rounded-lg font-mono text-xs font-bold hover:opacity-90 transition-[opacity,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">event_available</span>
+                      Bulk Schedule Pickup
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        );
-      })()}
+
+          {exceedsBulkLimit && (
+            <p className="text-xs font-mono font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[15px]">warning</span>
+              <span>
+                Bulk logistics actions are limited to {MAX_BULK_LIMIT} orders at a time ({selectedOrderIds.length} selected). Deselect some orders to continue.
+              </span>
+            </p>
+          )}
+        </div>
+      )}
 
       {/* 1-Click Status Navigation Tabs */}
       <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-outline-variant/20 scrollbar-none">
         {STATUS_TABS.map((tab) => {
-          const isActive = statusFilter === tab.status;
+          const isArchivedTab = tab.id === "ARCHIVED";
+          const isActive = isArchivedTab
+            ? archivedOnly
+            : !archivedOnly && statusFilter === tab.status;
           const tabUnread =
             tab.id === "ALL"
               ? unreadOrdersTab
               : tab.id === "CANCELLED"
                 ? unreadCancellationsTab
                 : 0;
+          const tabCount = isArchivedTab ? summary.archivedOrders : tabUnread;
           return (
             <button
               key={tab.id}
-              onClick={() => { setStatusFilter(tab.status); setPage(1); }}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg whitespace-nowrap transition-colors active:scale-[0.97] flex items-center gap-1.5 cursor-pointer ${
+              onClick={() => {
+                if (isArchivedTab) {
+                  setArchivedOnly(true);
+                  setStatusFilter("");
+                  setPaymentFilter("");
+                } else {
+                  setArchivedOnly(false);
+                  setStatusFilter(tab.status);
+                }
+                setSelectedOrderIds([]);
+                setPage(1);
+              }}
+              className={`px-3.5 py-2 text-xs font-bold rounded-lg whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 cursor-pointer ${
                 isActive
                   ? "bg-neutral-900 text-white shadow-xs"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
               }`}
             >
+              {isArchivedTab && (
+                <span className="material-symbols-outlined text-[15px]">inventory_2</span>
+              )}
               <span>{tab.label}</span>
-              {tabUnread > 0 && (
+              {tabCount > 0 && (
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                    tab.id === "CANCELLED"
+                    isArchivedTab
                       ? isActive
-                        ? "bg-rose-400 text-neutral-950"
-                        : "bg-rose-100 text-rose-800 border border-rose-300"
-                      : isActive
-                        ? "bg-emerald-400 text-neutral-950"
-                        : "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                        ? "bg-white/20 text-white"
+                        : "bg-surface-container-high text-on-surface-variant"
+                      : tab.id === "CANCELLED"
+                        ? isActive
+                          ? "bg-rose-400 text-neutral-950"
+                          : "bg-rose-100 text-rose-800 border border-rose-300"
+                        : isActive
+                          ? "bg-emerald-400 text-neutral-950"
+                          : "bg-emerald-100 text-emerald-900 border border-emerald-300"
                   }`}
                 >
-                  {tabUnread}
+                  {tabCount}
                 </span>
               )}
             </button>
@@ -1367,10 +1475,24 @@ function AdminOrdersContent() {
             )}
           </div>
 
-          {/* Clear Filters Button */}
-          {(statusFilter || paymentFilter || search) && (
+          {/* Quick 1-click Archive Failed button when archivable orders are visible */}
+          {!archivedOnly && archivableOnPage.length > 0 && (
             <button
-              onClick={() => { setStatusFilter(""); setPaymentFilter(""); setSearch(""); setPage(1); }}
+              type="button"
+              disabled={archivingBusy}
+              onClick={() => handleArchiveOrders(archivableOnPage.map((o) => o._id), true)}
+              title="Move failed, expired, or unpaid cancelled orders on this page to Archived"
+              className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-lg text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] whitespace-nowrap disabled:opacity-50 cursor-pointer tabular-nums"
+            >
+              <span className="material-symbols-outlined text-[16px] text-on-surface-variant">archive</span>
+              <span>Archive Failed ({archivableOnPage.length})</span>
+            </button>
+          )}
+
+          {/* Clear Filters Button */}
+          {(statusFilter || paymentFilter || search || archivedOnly) && (
+            <button
+              onClick={() => { setArchivedOnly(false); setStatusFilter(""); setPaymentFilter(""); setSearch(""); setPage(1); }}
               className="p-2 border border-outline-variant/40 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors"
               title="Clear all filters"
             >
@@ -1490,10 +1612,39 @@ function AdminOrdersContent() {
 
                   <div className="flex items-center justify-between pt-1 border-t border-outline-variant/15 text-[11px] font-mono text-neutral-500">
                     <span>{new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
-                    <span className="text-primary font-bold inline-flex items-center gap-1">
-                      <span>Manage</span>
-                      <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-                    </span>
+                    <div className="flex items-center gap-3">
+                      {archivedOnly ? (
+                        <button
+                          type="button"
+                          disabled={archivingBusy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleArchiveOrders([order._id], false);
+                          }}
+                          className="text-on-surface font-bold inline-flex items-center gap-1 hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">unarchive</span>
+                          <span>Restore</span>
+                        </button>
+                      ) : isOrderArchivable(order) ? (
+                        <button
+                          type="button"
+                          disabled={archivingBusy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleArchiveOrders([order._id], true);
+                          }}
+                          className="text-on-surface-variant font-bold inline-flex items-center gap-1 hover:text-on-surface disabled:opacity-50 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">archive</span>
+                          <span>Archive</span>
+                        </button>
+                      ) : null}
+                      <span className="text-primary font-bold inline-flex items-center gap-1">
+                        <span>Manage</span>
+                        <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
@@ -1541,13 +1692,15 @@ function AdminOrdersContent() {
                   <td colSpan={8} className="py-16 px-4">
                     <div className="flex flex-col items-center gap-2.5 text-center">
                       <span className="material-symbols-outlined text-outline text-[44px]">inbox</span>
-                      <p className="font-semibold text-sm text-on-surface-variant">No orders match your filters</p>
-                      {(search || statusFilter || paymentFilter) && (
+                      <span className="font-semibold text-sm text-on-surface-variant">
+                        {archivedOnly ? "No archived orders" : "No orders match your filters"}
+                      </span>
+                      {(search || statusFilter || paymentFilter || archivedOnly) && (
                         <button
-                          onClick={() => { setSearch(""); setStatusFilter(""); setPaymentFilter(""); }}
+                          onClick={() => { setArchivedOnly(false); setSearch(""); setStatusFilter(""); setPaymentFilter(""); }}
                           className="font-mono text-xs text-primary hover:underline font-bold"
                         >
-                          Clear all filters
+                          {archivedOnly ? "Back to All Orders" : "Clear all filters"}
                         </button>
                       )}
                     </div>
@@ -1712,11 +1865,45 @@ function AdminOrdersContent() {
                         </span>
                       </td>
 
-                      {/* Action Chevron */}
-                      <td className="py-3 px-4 text-right">
-                        <button className="p-1 text-outline hover:text-on-surface hover:bg-surface-container rounded-md transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
-                          <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-                        </button>
+                      {/* Action Archive / Restore / Chevron */}
+                      <td
+                        className="py-3 px-4 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {archivedOnly ? (
+                            <button
+                              type="button"
+                              disabled={archivingBusy}
+                              onClick={() => handleArchiveOrders([order._id], false)}
+                              title="Restore order to active list"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-outline-variant/40 text-[11px] font-mono font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">unarchive</span>
+                              <span>Restore</span>
+                            </button>
+                          ) : isOrderArchivable(order) ? (
+                            <button
+                              type="button"
+                              disabled={archivingBusy}
+                              onClick={() => handleArchiveOrders([order._id], true)}
+                              title="Move failed/expired order to Archived"
+                              aria-label={`Archive order #${order.orderNumber}`}
+                              className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[17px]">archive</span>
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => router.push(`/admin/orders/${order._id}`)}
+                            aria-label={`Open order #${order.orderNumber}`}
+                            className="p-1 text-outline hover:text-on-surface hover:bg-surface-container rounded-md transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

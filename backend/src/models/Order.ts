@@ -199,6 +199,9 @@ export interface IOrder extends Document {
   exchangeForReturnId?: mongoose.Types.ObjectId;
   exchangeSourceOrderNumber?: string;
   staffNotes?: IStaffNote[];
+  isArchived?: boolean;
+  archivedAt?: Date;
+  archivedBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -376,6 +379,9 @@ const OrderSchema = new Schema<IOrder>(
     exchangeForReturnId: { type: Schema.Types.ObjectId, ref: 'ReturnRequest' },
     exchangeSourceOrderNumber: { type: String, trim: true },
     staffNotes: { type: [StaffNoteSchema], default: [] },
+    isArchived: { type: Boolean, default: false },
+    archivedAt: { type: Date },
+    archivedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     // Cancellation snapshot: keeps the admin panel and customer timeline accurate even
     // when the automatic refund is still pending or needs manual intervention.
     cancelledAt: { type: Date },
@@ -411,6 +417,7 @@ OrderSchema.index({ 'cancellationOperations.status': 1 }, { name: 'cancellation_
 OrderSchema.index({ createdAt: -1 });
 OrderSchema.index({ status: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
+OrderSchema.index({ isArchived: 1, createdAt: -1 });
 OrderSchema.index({ status: 1, 'expiryCleanup.cleanupRequired': 1 });
 
 export const Order = mongoose.model<IOrder>('Order', OrderSchema);

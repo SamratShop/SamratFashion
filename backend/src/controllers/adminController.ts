@@ -14,6 +14,7 @@ import { ReturnRequest } from '../models/ReturnRequest';
 import { resolveEffectivePermissions } from '../middleware/rbac';
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
 import { AppError } from '../utils/AppError';
+import { isOrderArchivable } from '../utils/orderArchive';
 
 const OPEN_RETURN_STATUSES = ['REQUESTED', 'APPROVED', 'RECEIVED', 'INSPECTING'] as const;
 const IN_PROGRESS_RETURN_STATUSES = ['APPROVED', 'RECEIVED', 'INSPECTING'] as const;
@@ -63,11 +64,13 @@ async function computeAdminUnreadState(access: AdminFeedAccess, includeItems = f
 
   const ordersQuery: Record<string, any> = access.seenAt.orders
     ? {
+        isArchived: { $ne: true },
         createdAt: { $gt: access.seenAt.orders },
         status: { $nin: ['EXPIRED', 'CANCELLED'] },
         paymentStatus: { $ne: 'FAILED' },
       }
     : {
+        isArchived: { $ne: true },
         createdAt: { $gte: sevenDaysAgo },
         status: { $in: ['PENDING', 'CONFIRMED', 'PROCESSING'] },
         paymentStatus: { $ne: 'FAILED' },
@@ -87,6 +90,7 @@ async function computeAdminUnreadState(access: AdminFeedAccess, includeItems = f
 
   const cancelSince = access.seenAt.cancellations || sevenDaysAgo;
   const cancellationsQuery: Record<string, any> = {
+    isArchived: { $ne: true },
     $or: [
       { cancelledAt: { $gt: cancelSince }, cancellationSource: 'CUSTOMER' },
       { items: { $elemMatch: { cancelledAt: { $gt: cancelSince }, cancellationSource: 'CUSTOMER' } } },
@@ -1202,8 +1206,14 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
     const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 64) : '';
     const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
     const paymentStatus = typeof req.query.paymentStatus === 'string' ? req.query.paymentStatus.trim() : '';
+    const archivedParam = typeof req.query.archived === 'string' ? req.query.archived.trim().toLowerCase() : '';
 
     const query: Record<string, unknown> = {};
+    if (archivedParam === 'true') {
+      query.isArchived = true;
+    } else if (archivedParam !== 'all') {
+      query.isArchived = { $ne: true };
+    }
     if (rawSearch) {
       const safeSearchRegex = escapeRegex(rawSearch);
       const digitsOnly = rawSearch.replace(/\D/g, '');
@@ -1286,7 +1296,7 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const [orders, total, summaryAgg] = await Promise.all([
+    const [orders, total, summaryAgg, archivedOrdersCount] = await Promise.all([
       Order.find(query)
         .sort({ [finalSortField]: sortOrder })
         .skip(skip)
@@ -1295,6 +1305,7 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
         .populate({ path: 'items.productId', select: 'name slug images' }),
       Order.countDocuments(query),
       Order.aggregate([
+        { $match: { isArchived: { $ne: true } } },
         {
           $facet: {
             totalOrders: [{ $count: "count" }],
@@ -1328,7 +1339,8 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
             ]
           }
         }
-      ])
+      ]),
+      Order.countDocuments({ isArchived: true })
     ]);
 
     const firstFacet = summaryAgg?.[0];
@@ -1341,6 +1353,7 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
       paidOrders: firstFacet?.paidOrders?.[0]?.count || 0,
       cancelledOrders: firstFacet?.cancelledOrders?.[0]?.count || 0,
       expiredOrders: firstFacet?.expiredOrders?.[0]?.count || 0,
+      archivedOrders: archivedOrdersCount || 0,
     };
 
     // Enrich the 10 fetched orders with authoritative financial payment and refund records
@@ -1588,6 +1601,166 @@ export const bulkUpdateOrderStatus = async (req: AuthRequest, res: Response) => 
     res.status(200).json({
       success: true,
       message: `Updated ${successes.length} order(s). ${failures.length} order(s) could not be updated.`,
+      data: {
+        totalRequested: uniqueOrderIds.length,
+        updatedCount: successes.length,
+        rejectedCount: failures.length,
+        updated: successes,
+        failures,
+      },
+    });
+  } catch (error: unknown) {
+    handleControllerError(res, error);
+  }
+};
+
+export const bulkArchiveOrders = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) throw new AppError('Unauthorized', 401);
+
+    const { orderIds, archived = true } = req.body || {};
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      throw new AppError('orderIds must be a non-empty array of valid order IDs', 400);
+    }
+
+    const MAX_BULK_LIMIT = 50;
+    if (orderIds.length > MAX_BULK_LIMIT) {
+      throw new AppError(`Bulk archive is limited to a maximum of ${MAX_BULK_LIMIT} orders per request`, 400);
+    }
+
+    const shouldArchive = Boolean(archived);
+    const uniqueOrderIds = Array.from(new Set(orderIds.map((id) => String(id).trim())));
+
+    const successes: Array<{
+      orderId: string;
+      orderNumber?: string;
+      isArchived: boolean;
+    }> = [];
+
+    const failures: Array<{
+      orderId: string;
+      orderNumber?: string;
+      reason: string;
+    }> = [];
+
+    const batchId = new mongoose.Types.ObjectId().toString();
+    const actorObjectId = mongoose.Types.ObjectId.isValid(req.user.id)
+      ? new mongoose.Types.ObjectId(req.user.id)
+      : undefined;
+
+    for (const idStr of uniqueOrderIds) {
+      if (!mongoose.Types.ObjectId.isValid(idStr)) {
+        failures.push({
+          orderId: idStr,
+          reason: 'Invalid order ID format',
+        });
+        continue;
+      }
+
+      const order = await Order.findById(idStr);
+      if (!order) {
+        failures.push({
+          orderId: idStr,
+          reason: 'Order not found',
+        });
+        continue;
+      }
+
+      if (shouldArchive) {
+        if (order.isArchived) {
+          failures.push({
+            orderId: idStr,
+            orderNumber: order.orderNumber,
+            reason: 'Order is already archived',
+          });
+          continue;
+        }
+        if (!isOrderArchivable(order)) {
+          failures.push({
+            orderId: idStr,
+            orderNumber: order.orderNumber,
+            reason: 'Only failed, expired, or unpaid cancelled orders can be archived',
+          });
+          continue;
+        }
+
+        const updated = await Order.findOneAndUpdate(
+          { _id: order._id, isArchived: { $ne: true } },
+          {
+            $set: {
+              isArchived: true,
+              archivedAt: new Date(),
+              ...(actorObjectId ? { archivedBy: actorObjectId } : {}),
+            },
+          },
+          { returnDocument: 'after' }
+        );
+
+        if (!updated) {
+          failures.push({
+            orderId: idStr,
+            orderNumber: order.orderNumber,
+            reason: 'Order archive state changed concurrently. Please retry.',
+          });
+          continue;
+        }
+      } else {
+        if (!order.isArchived) {
+          failures.push({
+            orderId: idStr,
+            orderNumber: order.orderNumber,
+            reason: 'Order is not archived',
+          });
+          continue;
+        }
+
+        const updated = await Order.findOneAndUpdate(
+          { _id: order._id, isArchived: true },
+          {
+            $set: { isArchived: false },
+            $unset: { archivedAt: 1, archivedBy: 1 },
+          },
+          { returnDocument: 'after' }
+        );
+
+        if (!updated) {
+          failures.push({
+            orderId: idStr,
+            orderNumber: order.orderNumber,
+            reason: 'Order archive state changed concurrently. Please retry.',
+          });
+          continue;
+        }
+      }
+
+      try {
+        await AuditLog.create({
+          actorId: req.user.id,
+          actorRole: req.user.role || 'ADMIN',
+          action: shouldArchive ? 'ADMIN_ORDER_ARCHIVED' : 'ADMIN_ORDER_UNARCHIVED',
+          entityType: 'ORDER',
+          entityId: order._id,
+          metadata: {
+            orderNumber: order.orderNumber,
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            batchId,
+          },
+        });
+      } catch (auditErr) {
+        console.error(`[BULK-ARCHIVE] Failed to write audit log for order ${order._id}:`, auditErr);
+      }
+
+      successes.push({
+        orderId: idStr,
+        orderNumber: order.orderNumber,
+        isArchived: shouldArchive,
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `${shouldArchive ? 'Archived' : 'Restored'} ${successes.length} order(s).${failures.length > 0 ? ` ${failures.length} order(s) skipped.` : ''}`,
       data: {
         totalRequested: uniqueOrderIds.length,
         updatedCount: successes.length,
