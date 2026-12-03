@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import {
   Search,
@@ -231,14 +232,25 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             </button>
 
             {/* Brand */}
-            <Link href="/" className="flex flex-col group">
-              <span className="font-headline-lg text-lg sm:text-xl md:text-2xl font-black tracking-[-0.04em] text-on-surface uppercase flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 bg-primary rounded-xs rotate-45 group-hover:rotate-90 transition-transform duration-300"></span>
-                VIRASAT CLUB
-              </span>
-              <span className="font-mono text-[8px] sm:text-[9px] tracking-[0.25em] text-on-surface-variant uppercase -mt-0.5">
-                MENSWEAR &amp; APPAREL
-              </span>
+            <Link href="/" className="flex items-center shrink-0">
+              <Image
+                src="/logo.png"
+                alt="Virasat Club"
+                width={2091}
+                height={525}
+                sizes="160px"
+                priority
+                className="hidden lg:block h-10 w-auto"
+              />
+              <Image
+                src="/logo-monogram.png"
+                alt="Virasat Club"
+                width={1233}
+                height={1077}
+                sizes="37px"
+                priority
+                className="block lg:hidden h-8 w-auto"
+              />
             </Link>
           </div>
           {/* Navigation Links (Desktop) */}
