@@ -4,6 +4,7 @@ import { useAddressStore, Address } from "@/store/useAddressStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { AccountNav } from "@/components/account/AccountNav";
+import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
@@ -75,6 +76,21 @@ export function AddressBookClient() {
   });
 
   const fullNameInputRef = useRef<HTMLInputElement>(null);
+  const hasRestoredDraftRef = useRef(false);
+
+  useEffect(() => {
+    if (editingAddress) return;
+    const draft = loadFormDraft<typeof formData>("account_new_address");
+    if (draft) {
+      setFormData((prev) => ({ ...prev, ...draft }));
+    }
+    hasRestoredDraftRef.current = true;
+  }, [editingAddress]);
+
+  useEffect(() => {
+    if (!hasRestoredDraftRef.current || editingAddress) return;
+    saveFormDraft("account_new_address", formData);
+  }, [formData, editingAddress]);
 
   // Initial Fetch
   useEffect(() => {
@@ -256,6 +272,7 @@ export function AddressBookClient() {
         showToast("success", "Address details updated successfully.");
       } else {
         await createAddress(payload);
+        clearFormDraft("account_new_address");
         showToast("success", "New delivery address added to your account.");
       }
       handleCloseDrawer();

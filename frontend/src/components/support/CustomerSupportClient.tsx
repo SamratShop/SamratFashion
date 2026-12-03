@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
+import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import {
   Search,
   Plus,
@@ -78,6 +79,33 @@ export default function CustomerSupportClient() {
 
   // FAQ Accordion State
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const hasRestoredTicketDraftRef = useRef(false);
+
+  useEffect(() => {
+    const draft = loadFormDraft<{
+      subject?: string;
+      category?: string;
+      description?: string;
+      selectedOrderId?: string;
+    }>("support_new_ticket");
+    if (draft) {
+      if (draft.subject) setSubject(draft.subject);
+      if (draft.category) setCategory(draft.category);
+      if (draft.description) setDescription(draft.description);
+      if (draft.selectedOrderId) setSelectedOrderId(draft.selectedOrderId);
+    }
+    hasRestoredTicketDraftRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!hasRestoredTicketDraftRef.current) return;
+    saveFormDraft("support_new_ticket", {
+      subject,
+      category,
+      description,
+      selectedOrderId,
+    });
+  }, [subject, category, description, selectedOrderId]);
 
   // Fetch Customer Tickets & Recent Orders once auth finishes hydrating
   useEffect(() => {
@@ -161,6 +189,9 @@ export default function CustomerSupportClient() {
         description: cleanDesc,
         orderId: selectedOrderId || undefined,
       });
+      if (res.data?.success) {
+        clearFormDraft("support_new_ticket");
+      }
 
       if (res.data?.success) {
         setTickets([res.data.data, ...tickets]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -14,6 +14,7 @@ import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { sanitizeLoginRedirect } from "@/lib/authRedirect";
+import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters long")
   .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
@@ -67,10 +68,45 @@ function RegisterForm() {
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
   });
+
+  const hasRestoredDraftRef = useRef(false);
+
+  useEffect(() => {
+    const draft = loadFormDraft<{
+      name?: string;
+      email?: string;
+      phone?: string;
+      acceptTerms?: boolean;
+    }>("auth_register");
+    if (draft) {
+      if (draft.name) setValue("name", draft.name);
+      if (draft.email) setValue("email", draft.email);
+      if (draft.phone) setValue("phone", draft.phone);
+      if (typeof draft.acceptTerms === "boolean") {
+        setValue("acceptTerms", draft.acceptTerms);
+      }
+    }
+    hasRestoredDraftRef.current = true;
+  }, [setValue]);
+
+  useEffect(() => {
+    const subscription = watch((values) => {
+      if (!hasRestoredDraftRef.current) return;
+      saveFormDraft("auth_register", {
+        name: values.name || "",
+        email: values.email || "",
+        phone: values.phone || "",
+        acceptTerms: Boolean(values.acceptTerms),
+      });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch]);
 
   const onSubmit = async (data: RegisterFormValues) => {
     if (captchaRequired && !captchaToken) {
@@ -93,6 +129,7 @@ function RegisterForm() {
       const response = await api.post("/auth/register", payload);
 
       if (response.data.success) {
+        clearFormDraft("auth_register");
         if (response.data.data?.user) {
           setUser(response.data.data.user);
         }

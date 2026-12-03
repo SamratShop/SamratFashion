@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -17,6 +17,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { sanitizeLoginRedirect } from "@/lib/authRedirect";
+import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -89,10 +90,30 @@ function LoginForm() {
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
   });
+
+  const hasRestoredDraftRef = useRef(false);
+
+  useEffect(() => {
+    const draft = loadFormDraft<{ email?: string }>("auth_login");
+    if (draft?.email) {
+      setValue("email", draft.email);
+    }
+    hasRestoredDraftRef.current = true;
+  }, [setValue]);
+
+  useEffect(() => {
+    const subscription = watch((values) => {
+      if (!hasRestoredDraftRef.current) return;
+      saveFormDraft("auth_login", { email: values.email || "" });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch]);
 
   const onSubmit = async (data: LoginFormValues) => {
     if (captchaRequired && !captchaToken) {
@@ -110,6 +131,7 @@ function LoginForm() {
       });
 
       if (response.data.success) {
+        clearFormDraft("auth_login");
         const loggedUser = response.data.data.user;
         const isAdminUser =
           loggedUser.role === "ADMIN" || loggedUser.role === "SUPER_ADMIN";
