@@ -10,7 +10,11 @@ import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
 import { NimbusPostCourierComparison } from "@/components/admin/NimbusPostCourierComparison";
 import { toast } from "sonner";
 import { appConfirm, appPrompt } from "@/lib/dialog";
-import { sortTrackingHistoryNewestFirst } from "@/lib/trackingHistory";
+import {
+  sortTrackingHistoryNewestFirst,
+  getTrackingEventStatusVisual,
+  groupTrackingEventsByIstDate,
+} from "@/lib/trackingHistory";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -907,6 +911,12 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const trackingHistory = sortTrackingHistoryNewestFirst<any>(
     shipment?.trackingHistory
   );
+  const latestTrackingVisual = getTrackingEventStatusVisual(
+    trackingHistory[0]?.status
+  );
+  const groupedTrackingHistory = groupTrackingEventsByIstDate(
+    trackingHistory.slice(0, 10)
+  );
 
   return (
     <div className="flex flex-col gap-element-gap md:gap-gutter pb-16 relative">
@@ -1724,33 +1734,82 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                     {/* 1-line latest tracking preview when collapsed */}
                     {!showTrackingHistory && (
                       <div className="mt-2 px-3 py-2 bg-surface-container-low rounded-lg border border-outline-variant/20 text-[11px] font-mono flex items-center justify-between text-on-surface-variant">
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
-                          <span className="font-bold text-on-surface truncate">
+                        <div className="flex items-center gap-2 min-w-0 truncate">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${latestTrackingVisual.dotClass}`} />
+                          <span className="font-bold text-on-surface shrink-0">
                             {formatStatusLabel(trackingHistory[0]?.status)}:
+                          </span>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-label-caps text-[9px] font-bold uppercase tracking-wider leading-none shrink-0">
+                            Latest
                           </span>
                           <span className="truncate">{trackingHistory[0]?.description}</span>
                         </div>
-                        <span className="text-[10px] text-outline shrink-0 ml-2">
+                        <span className="text-[10px] text-outline shrink-0 ml-2 tabular-nums">
                           {formatIstDateTime(trackingHistory[0]?.timestamp)} IST
                         </span>
                       </div>
                     )}
 
                     {showTrackingHistory && (
-                      <ol className="mt-3 space-y-3 border-l-2 border-outline-variant/30 pl-3 max-h-64 overflow-y-auto">
-                        {trackingHistory.slice(0, 10).map((event: any, index: number) => (
-                          <li key={event.providerEventId || `${event.status}-${index}`} className="relative font-mono text-[11px]">
-                            <span className="absolute -left-[17px] top-1 w-2 h-2 rounded-full bg-primary" />
-                            <p className="font-bold text-on-surface">{formatStatusLabel(event.status)}</p>
-                            <p className="text-on-surface-variant">{event.description}</p>
-                            <p className="text-[10px] text-outline mt-0.5">
-                              {formatIstDateTime(event.timestamp)} IST
-                              {event.location ? ` · ${event.location}` : ""}
+                      <div className="mt-3 space-y-4 max-h-64 overflow-y-auto">
+                        {groupedTrackingHistory.map((group) => (
+                          <div key={group.dateLabel}>
+                            <p className="font-label-caps text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                              {group.dateLabel}
                             </p>
-                          </li>
+                            <ol className="mt-2 space-y-3 border-l-2 border-outline-variant/30 pl-3 pr-2 ml-1.5">
+                              {group.items.map(({ event, index }) => {
+                                const isLatest = index === 0;
+                                const visual = getTrackingEventStatusVisual(event.status);
+                                return (
+                                  <li
+                                    key={event.providerEventId || `${event.status}-${index}`}
+                                    className="relative font-mono text-[11px]"
+                                  >
+                                    <span
+                                      className={`absolute rounded-full ${visual.dotClass} ${
+                                        isLatest
+                                          ? "-left-[19px] top-1.5 w-3 h-3"
+                                          : "-left-[17px] top-1 w-2 h-2"
+                                      }`}
+                                    />
+                                    <div
+                                      className={
+                                        isLatest
+                                          ? "bg-surface-container-low rounded-lg px-2 py-1 -mx-2"
+                                          : undefined
+                                      }
+                                    >
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        {visual.icon && (
+                                          <span
+                                            className={`material-symbols-outlined text-[14px] leading-none shrink-0 ${visual.textClass}`}
+                                          >
+                                            {visual.icon}
+                                          </span>
+                                        )}
+                                        <span className={`font-bold ${visual.textClass}`}>
+                                          {formatStatusLabel(event.status)}
+                                        </span>
+                                        {isLatest && (
+                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-label-caps text-[9px] font-bold uppercase tracking-wider leading-none shrink-0">
+                                            Latest
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-on-surface-variant">{event.description}</p>
+                                      <p className="text-[10px] text-outline mt-0.5 tabular-nums">
+                                        {formatIstDateTime(event.timestamp)} IST
+                                        {event.location ? ` · ${event.location}` : ""}
+                                      </p>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                          </div>
                         ))}
-                      </ol>
+                      </div>
                     )}
                   </div>
                 )}

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sortTrackingHistoryNewestFirst } from "../lib/trackingHistory.ts";
+import {
+  sortTrackingHistoryNewestFirst,
+  getTrackingEventStatusVisual,
+  groupTrackingEventsByIstDate,
+} from "../lib/trackingHistory.ts";
 
 interface FixtureEvent {
   status: string;
@@ -184,4 +188,73 @@ test("sortTrackingHistoryNewestFirst handles empty/nullish inputs and Date objec
   const older = { id: "old", timestamp: new Date("2026-11-29T10:00:00Z") };
   const newer = { id: "new", timestamp: new Date("2026-12-02T10:00:00Z") };
   assert.deepEqual(sortTrackingHistoryNewestFirst([older, newer]), [newer, older]);
+});
+
+test("getTrackingEventStatusVisual maps status strictly from status string", () => {
+  assert.deepEqual(getTrackingEventStatusVisual("IN_TRANSIT"), {
+    tone: "green",
+    dotClass: "bg-emerald-700 dark:bg-emerald-400",
+    textClass: "text-emerald-700 dark:text-emerald-400",
+    icon: "local_shipping",
+  });
+  assert.equal(getTrackingEventStatusVisual("In transit").icon, "local_shipping");
+  assert.equal(getTrackingEventStatusVisual("PICKED_UP").tone, "green");
+  assert.equal(getTrackingEventStatusVisual("PICKED_UP").icon, "check_circle");
+  assert.equal(getTrackingEventStatusVisual("Picked").icon, "check_circle");
+  assert.equal(getTrackingEventStatusVisual("DELIVERED").tone, "green");
+  assert.equal(getTrackingEventStatusVisual("DELIVERED").icon, "check_circle");
+
+  assert.equal(getTrackingEventStatusVisual("PICKUP_FAILED").tone, "red");
+  assert.equal(getTrackingEventStatusVisual("PICKUP_FAILED").textClass, "text-error");
+  assert.equal(getTrackingEventStatusVisual("PICKUP_FAILED").icon, "error");
+  assert.equal(getTrackingEventStatusVisual("Delivery failed").tone, "red");
+  assert.equal(getTrackingEventStatusVisual("QC_FAIL_CHECK").tone, "red");
+
+  assert.equal(getTrackingEventStatusVisual("PENDING_PICKUP").tone, "amber");
+  assert.equal(getTrackingEventStatusVisual("PENDING_PICKUP").icon, "schedule");
+  assert.equal(getTrackingEventStatusVisual("PICKUP_REQUESTED").tone, "amber");
+  assert.equal(getTrackingEventStatusVisual("LABEL_CREATED").tone, "amber");
+  assert.equal(getTrackingEventStatusVisual("PICKUP_SCHEDULED").tone, "amber");
+
+  assert.equal(getTrackingEventStatusVisual("CUSTOM_EVENT").tone, "default");
+  assert.equal(getTrackingEventStatusVisual("CUSTOM_EVENT").icon, null);
+  assert.equal(getTrackingEventStatusVisual(undefined).tone, "default");
+});
+
+test("groupTrackingEventsByIstDate groups #SF-2026-520159 events by IST calendar date without reordering", () => {
+  const DEC_02_ADDED_TO_BAG: FixtureEvent = {
+    status: "IN_TRANSIT",
+    description: "Added to Bag",
+    location: "Unchahar_Khojanpur_D",
+    timestamp: "2026-12-02T19:24:00+05:30",
+    providerEventId: "evt-9",
+  };
+
+  const sorted = sortTrackingHistoryNewestFirst([
+    NOV_29_LABEL,
+    NOV_29_PENDING_PICKUP,
+    NOV_29_PICKUP_REQUESTED,
+    NOV_30_PICKUP_FAILED,
+    DEC_01_OUT_FOR_PICKUP,
+    DEC_01_PICKUP_FAILED,
+    DEC_02_PICKED,
+    DEC_02_IN_TRANSIT,
+    DEC_02_ADDED_TO_BAG,
+  ]);
+
+  const groups = groupTrackingEventsByIstDate(sorted.slice(0, 10));
+  assert.deepEqual(
+    groups.map((g) => ({
+      dateLabel: g.dateLabel,
+      count: g.items.length,
+      indices: g.items.map((i) => i.index),
+    })),
+    [
+      { dateLabel: "2 Dec 2026", count: 3, indices: [0, 1, 2] },
+      { dateLabel: "1 Dec 2026", count: 2, indices: [3, 4] },
+      { dateLabel: "30 Nov 2026", count: 1, indices: [5] },
+      { dateLabel: "29 Nov 2026", count: 3, indices: [6, 7, 8] },
+    ]
+  );
+  assert.equal(groups[0].items[0].event.providerEventId, "evt-9");
 });
