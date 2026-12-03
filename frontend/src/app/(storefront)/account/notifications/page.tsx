@@ -55,7 +55,7 @@ function getEventIcon(eventType: string) {
     case "MOCKUP_REVISION_REQUESTED":
       return <Sparkles className="w-5 h-5 text-purple-600" />;
     default:
-      return <Package className="w-5 h-5 text-neutral-500" />;
+      return <Package className="w-5 h-5 text-on-surface-variant" />;
   }
 }
 
@@ -198,7 +198,7 @@ export default function CustomerNotificationsPage() {
                       Active
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 text-[10px] font-bold rounded-full">
+                    <span className="px-2 py-0.5 bg-surface-container-high text-on-surface-variant text-[10px] font-bold rounded-full">
                       Off
                     </span>
                   )}
@@ -286,7 +286,7 @@ export default function CustomerNotificationsPage() {
                     </p>
                   )}
                 </div>
-                <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0 self-center" />
+                <ChevronRight className="w-4 h-4 text-outline shrink-0 self-center" />
               </Link>
             ))
           )}

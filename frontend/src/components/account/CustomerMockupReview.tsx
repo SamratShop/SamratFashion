@@ -72,10 +72,10 @@ export function CustomerMockupReview({ orderId, item, onRefresh }: CustomerMocku
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 space-y-4 sm:space-y-5 my-3 sm:my-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/40 pb-3">
         <div className="flex items-center gap-2">
           <ImageIcon className="text-primary w-5 h-5 shrink-0" />
-          <h3 className="font-bold text-gray-900 text-sm sm:text-base">Custom Mockup Approval Status</h3>
+          <h3 className="font-bold text-on-surface text-sm sm:text-base">Custom Mockup Approval Status</h3>
         </div>
         <div>
           {approvalStatus === 'approved' && (
@@ -94,7 +94,7 @@ export function CustomerMockupReview({ orderId, item, onRefresh }: CustomerMocku
             </span>
           )}
           {approvalStatus === 'pending_design' && (
-            <span className="px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold bg-gray-100 text-gray-700">
+            <span className="px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold bg-surface-container text-on-surface-variant">
               Mockup Pending
             </span>
           )}
@@ -109,8 +109,8 @@ export function CustomerMockupReview({ orderId, item, onRefresh }: CustomerMocku
 
       {/* State-specific views */}
       {approvalStatus === 'pending_design' && (
-        <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-600 space-y-1">
-          <p className="font-bold text-gray-900 text-sm">Design Team Working On Your Mockup</p>
+        <div className="p-4 bg-surface-container-low border border-outline-variant rounded-xl text-xs text-on-surface-variant space-y-1">
+          <p className="font-bold text-on-surface text-sm">Design Team Working On Your Mockup</p>
           <p>Our professional design team is creating your digital mockup based on your uploaded artwork and instructions. You will receive an email & MSG91 alert as soon as it is uploaded for your review.</p>
         </div>
       )}
@@ -154,14 +154,14 @@ export function CustomerMockupReview({ orderId, item, onRefresh }: CustomerMocku
             </div>
           ) : (
             <form onSubmit={handleRequestRevision} className="space-y-3 pt-2 bg-white p-4 rounded-xl border border-amber-200">
-              <label className="block font-bold text-xs text-gray-900">Specify Requested Changes (Required)</label>
+              <label className="block font-bold text-xs text-on-surface">Specify Requested Changes (Required)</label>
               <textarea
                 value={revisionNote}
                 onChange={(e) => setRevisionNote(e.target.value)}
                 placeholder="e.g. Please make the logo 20% smaller on the chest and move it up 2 inches..."
                 rows={3}
                 required
-                className="w-full text-xs p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none"
+                className="w-full text-xs p-3 border border-outline-variant rounded-xl text-on-surface focus:ring-2 focus:ring-amber-500 outline-none"
               />
               <div className="flex flex-col sm:flex-row gap-2">
                 <button
@@ -175,7 +175,7 @@ export function CustomerMockupReview({ orderId, item, onRefresh }: CustomerMocku
                 <button
                   type="button"
                   onClick={() => setShowRevisionForm(false)}
-                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-lg"
+                  className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-surface-container hover:bg-surface-container-high text-on-surface font-bold text-xs rounded-lg transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -205,16 +205,16 @@ export function CustomerMockupReview({ orderId, item, onRefresh }: CustomerMocku
 
       {/* History Log */}
       {approvalHistory.length > 0 && (
-        <div className="pt-2 border-t border-gray-100">
-          <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Design Timeline & Feedback</h4>
+        <div className="pt-2 border-t border-outline-variant/40">
+          <h4 className="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-2">Design Timeline & Feedback</h4>
           <div className="space-y-2 max-h-40 overflow-y-auto">
             {approvalHistory.map((h: any, idx: number) => (
-              <div key={idx} className="p-2 bg-gray-50 rounded-lg text-xs space-y-0.5 border border-gray-100">
-                <div className="flex justify-between items-center text-gray-700">
+              <div key={idx} className="p-2 bg-surface-container-low rounded-lg text-xs space-y-0.5 border border-outline-variant/30">
+                <div className="flex justify-between items-center text-on-surface">
                   <span className="font-bold uppercase text-[10px]">{h.status.replace(/_/g, ' ')}</span>
-                  <span className="text-[10px] text-gray-400">{new Date(h.timestamp).toLocaleDateString()}</span>
+                  <span className="text-[10px] text-outline">{new Date(h.timestamp).toLocaleDateString()}</span>
                 </div>
-                {h.note && <p className="text-gray-600 italic">"{h.note}"</p>}
+                {h.note && <p className="text-on-surface-variant italic">"{h.note}"</p>}
               </div>
             ))}
           </div>

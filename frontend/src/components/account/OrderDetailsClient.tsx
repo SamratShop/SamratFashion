@@ -714,11 +714,11 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
               {order.refunds.map((refund: any) => (
                 <div key={refund._id} className="bg-white p-3.5 sm:p-4 rounded-lg shadow-sm border border-red-100 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4">
                   <div className="min-w-0">
-                    <div className="font-bold text-lg">₹{refund.amount.toLocaleString()}</div>
-                    <div className="text-xs sm:text-sm text-gray-600 mt-1">Status: <span className={`font-semibold ${refund.status === 'PROCESSED' ? 'text-green-600' : refund.status === 'FAILED' ? 'text-red-600' : 'text-orange-600'}`}>{refund.status}</span></div>
-                    {refund.reason && <div className="text-xs sm:text-sm text-gray-500 mt-1 italic">"{refund.reason}"</div>}
+                    <div className="font-bold text-lg text-on-surface tabular-nums">₹{refund.amount.toLocaleString()}</div>
+                    <div className="text-xs sm:text-sm text-on-surface-variant mt-1">Status: <span className={`font-semibold ${refund.status === 'PROCESSED' ? 'text-green-600' : refund.status === 'FAILED' ? 'text-red-600' : 'text-orange-600'}`}>{refund.status}</span></div>
+                    {refund.reason && <div className="text-xs sm:text-sm text-on-surface-variant mt-1 italic">"{refund.reason}"</div>}
                   </div>
-                  <div className="text-[11px] sm:text-sm text-gray-500 text-left md:text-right shrink-0">
+                  <div className="text-[11px] sm:text-sm text-on-surface-variant text-left md:text-right shrink-0">
                     <div>Requested on {new Date(refund.createdAt).toLocaleDateString()}</div>
                   </div>
                 </div>
@@ -860,7 +860,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                                   <span className="font-bold">Color: {config.color}</span>
                                   <span className="break-words">Sizes: {config.sizeDistribution?.map((d: any) => `${d.size}(${d.quantity})`).join(', ')}</span>
                                   <div className="mt-1 flex flex-wrap gap-2 font-mono text-[10px]">
-                                    <span className="bg-gray-200 px-1 py-0.5 rounded text-gray-700">Purchased: v{config.purchasedDesignVersion || 1}</span>
+                                    <span className="bg-surface-container-high px-1 py-0.5 rounded text-on-surface-variant">Purchased: v{config.purchasedDesignVersion || 1}</span>
                                     {config.approvedDesignVersion && (
                                       <span className="bg-green-100 px-1 py-0.5 rounded text-green-700 font-bold">Approved: v{config.approvedDesignVersion}</span>
                                     )}

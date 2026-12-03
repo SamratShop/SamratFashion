@@ -95,18 +95,18 @@ export default function SizeGuideModal({
         className="w-full max-w-2xl rounded-3xl bg-white p-6 md:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+        <div className="flex items-center justify-between border-b border-outline-variant/40 pb-4">
           <div>
-            <h2 id="size-guide-title" className="text-xl font-black text-gray-900">
+            <h2 id="size-guide-title" className="text-xl font-black text-on-surface">
               Garment Size Guide &amp; Measurements
             </h2>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-on-surface-variant mt-1">
               {isSleeveless ? "Sleeveless Tailored Fit — Garment measurements" : "Standard Fit — Measurements taken flat"}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="h-10 w-10 rounded-full bg-gray-100 text-gray-500 font-bold hover:bg-gray-200 flex items-center justify-center touch-target-base active:scale-95 transition-transform"
+            className="h-10 w-10 rounded-full bg-surface-container text-on-surface-variant font-bold hover:bg-surface-container-high flex items-center justify-center touch-target-base active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out cursor-pointer"
             aria-label="Close size guide"
           >
             <X className="w-4 h-4" />
@@ -115,20 +115,20 @@ export default function SizeGuideModal({
 
         {/* Unit Toggle Buttons */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-gray-700">Select Measurement Unit:</span>
-          <div className="flex rounded-xl bg-gray-100 p-1">
+          <span className="text-xs font-bold text-on-surface">Select Measurement Unit:</span>
+          <div className="flex rounded-xl bg-surface-container p-1">
             <button
               onClick={() => setUnit("in")}
-              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-all ${
-                unit === "in" ? "bg-black text-white shadow-xs" : "text-gray-600 hover:text-black"
+              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                unit === "in" ? "bg-neutral-950 text-white shadow-xs" : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Inches (in)
             </button>
             <button
               onClick={() => setUnit("cm")}
-              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-all ${
-                unit === "cm" ? "bg-black text-white shadow-xs" : "text-gray-600 hover:text-black"
+              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                unit === "cm" ? "bg-neutral-950 text-white shadow-xs" : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Centimeters (cm)
@@ -137,9 +137,9 @@ export default function SizeGuideModal({
         </div>
 
         {/* Measurement Table */}
-        <div className="overflow-x-auto rounded-2xl border border-gray-200">
+        <div className="overflow-x-auto rounded-2xl border border-outline-variant">
           <table className="w-full text-left text-xs">
-            <thead className="bg-gray-50 font-extrabold text-gray-900 border-b border-gray-200">
+            <thead className="bg-surface-container-low font-extrabold text-on-surface border-b border-outline-variant">
               <tr>
                 <th className="py-3 px-4">Size</th>
                 <th className="py-3 px-4">Chest</th>
@@ -148,10 +148,10 @@ export default function SizeGuideModal({
                 {showSleeveColumn && <th className="py-3 px-4">Sleeve Length</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 text-gray-700">
+            <tbody className="divide-y divide-outline-variant/40 text-on-surface-variant tabular-nums">
               {displayRows.map((row) => (
-                <tr key={row.size} className="hover:bg-gray-50/80 transition-colors">
-                  <td className="py-3 px-4 font-black text-black">{row.size}</td>
+                <tr key={row.size} className="hover:bg-surface-container-low/80 transition-colors">
+                  <td className="py-3 px-4 font-black text-on-surface">{row.size}</td>
                   <td className="py-3 px-4">{formatMeasurement(row.chest)}</td>
                   <td className="py-3 px-4">{formatMeasurement(row.length)}</td>
                   <td className="py-3 px-4">{formatMeasurement(row.shoulder)}</td>

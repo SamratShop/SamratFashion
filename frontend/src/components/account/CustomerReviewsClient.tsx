@@ -212,7 +212,7 @@ export default function CustomerReviewsClient() {
         <button
           onClick={() => setActiveTab("TO_REVIEW")}
           className={`pb-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
-            activeTab === "TO_REVIEW" ? "text-neutral-950 border-b-2 border-neutral-950" : "text-neutral-500 hover:text-neutral-900"
+            activeTab === "TO_REVIEW" ? "text-on-surface border-b-2 border-neutral-950" : "text-on-surface-variant hover:text-on-surface"
           }`}
         >
           <span>To Review</span>
@@ -225,12 +225,12 @@ export default function CustomerReviewsClient() {
         <button
           onClick={() => setActiveTab("REVIEWED")}
           className={`pb-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
-            activeTab === "REVIEWED" ? "text-neutral-950 border-b-2 border-neutral-950" : "text-neutral-500 hover:text-neutral-900"
+            activeTab === "REVIEWED" ? "text-on-surface border-b-2 border-neutral-950" : "text-on-surface-variant hover:text-on-surface"
           }`}
         >
           <span>Reviewed</span>
           {reviews.length > 0 && (
-            <span className="bg-neutral-200 text-neutral-800 rounded-full px-2 py-0.5 text-[10px] font-mono tabular-nums">
+            <span className="bg-surface-container-high text-on-surface rounded-full px-2 py-0.5 text-[10px] font-mono tabular-nums">
               {reviews.length}
             </span>
           )}
@@ -264,8 +264,8 @@ export default function CustomerReviewsClient() {
         <div>
           {unreviewedItems.length === 0 ? (
             <div className="text-center py-12 px-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl max-w-lg mx-auto shadow-xs space-y-4">
-              <div className="w-16 h-16 rounded-2xl bg-surface-container-low text-neutral-700 flex items-center justify-center mx-auto border border-outline-variant/40">
-                <FileText className="w-8 h-8 text-neutral-700 stroke-[1.5]" />
+              <div className="w-16 h-16 rounded-2xl bg-surface-container-low text-on-surface-variant flex items-center justify-center mx-auto border border-outline-variant/40">
+                <FileText className="w-8 h-8 text-on-surface-variant stroke-[1.5]" />
               </div>
               <div>
                 <h2 className="font-headline-sm text-lg font-bold text-on-surface uppercase tracking-tight">
@@ -322,8 +322,8 @@ export default function CustomerReviewsClient() {
         <div>
           {reviews.length === 0 ? (
             <div className="text-center py-12 px-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl max-w-lg mx-auto shadow-xs space-y-4">
-              <div className="w-16 h-16 rounded-2xl bg-surface-container-low text-neutral-700 flex items-center justify-center mx-auto border border-outline-variant/40">
-                <Star className="w-8 h-8 text-neutral-700 stroke-[1.5]" />
+              <div className="w-16 h-16 rounded-2xl bg-surface-container-low text-on-surface-variant flex items-center justify-center mx-auto border border-outline-variant/40">
+                <Star className="w-8 h-8 text-on-surface-variant stroke-[1.5]" />
               </div>
               <div>
                 <h2 className="font-headline-sm text-lg font-bold text-on-surface uppercase tracking-tight">

@@ -487,8 +487,8 @@ export function AddressBookClient() {
       ) : addresses.length === 0 ? (
         /* Empty State */
         <div className="text-center py-16 px-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl max-w-xl mx-auto shadow-sm min-h-[260px] flex flex-col items-center justify-center">
-          <div className="w-16 h-16 rounded-2xl bg-surface-container-low text-neutral-800 flex items-center justify-center mx-auto mb-5 border border-outline-variant/40">
-            <Compass className="w-8 h-8 text-neutral-700 stroke-[1.5]" />
+          <div className="w-16 h-16 rounded-2xl bg-surface-container-low text-on-surface flex items-center justify-center mx-auto mb-5 border border-outline-variant/40">
+            <Compass className="w-8 h-8 text-on-surface-variant stroke-[1.5]" />
           </div>
           <h2 className="font-headline-sm text-xl font-bold text-on-surface uppercase tracking-tight mb-2">
             No Addresses Saved Yet
@@ -541,7 +541,7 @@ export function AddressBookClient() {
                         <span>DEFAULT</span>
                       </span>
                     ) : (
-                      <span className="text-[11px] font-mono text-neutral-400 font-medium">
+                      <span className="text-[11px] font-mono text-outline font-medium">
                         SECONDARY
                       </span>
                     )}
@@ -553,7 +553,7 @@ export function AddressBookClient() {
                       {address.fullName}
                     </h2>
                     <div className="font-body-md text-xs sm:text-sm text-on-surface leading-relaxed space-y-1">
-                      <p className="font-medium text-neutral-800">
+                      <p className="font-medium text-on-surface">
                         {cleanAddressLine(address.addressLine1)}
                       </p>
                       {address.addressLine2 && (
@@ -562,8 +562,8 @@ export function AddressBookClient() {
                         </p>
                       )}
                       {address.landmark && (
-                        <p className="text-xs text-neutral-500 flex items-center gap-1 pt-0.5">
-                          <MapPin className="w-3 h-3 text-neutral-400 shrink-0" />
+                        <p className="text-xs text-on-surface-variant flex items-center gap-1 pt-0.5">
+                          <MapPin className="w-3 h-3 text-outline shrink-0" />
                           <span>
                             {address.landmark.toLowerCase().startsWith("near")
                               ? cleanAddressLine(address.landmark)
@@ -571,7 +571,7 @@ export function AddressBookClient() {
                           </span>
                         </p>
                       )}
-                      <p className="text-neutral-900 font-medium pt-1">
+                      <p className="text-on-surface font-medium pt-1">
                         {formatCityStatePin(address)}
                       </p>
                     </div>
@@ -579,13 +579,13 @@ export function AddressBookClient() {
 
                   {/* Contact Number */}
                   <div className="pt-2 flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-700 bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
-                      <Phone className="w-3 h-3 text-neutral-500" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-mono text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
+                      <Phone className="w-3 h-3 text-outline" />
                       <span>+91 {address.phone}</span>
                     </span>
                     {address.alternatePhone && (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-neutral-600 bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
-                        <span className="text-[10px] uppercase font-bold text-neutral-500">Alt:</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
+                        <span className="text-[10px] uppercase font-bold text-outline">Alt:</span>
                         <span>+91 {address.alternatePhone}</span>
                       </span>
                     )}
@@ -607,7 +607,7 @@ export function AddressBookClient() {
                     <button
                       onClick={() => setAddressToDelete(address)}
                       disabled={isDeleting}
-                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-red-50 hover:border-red-200 hover:text-red-600 text-xs font-mono font-bold uppercase text-neutral-500 transition-all flex items-center gap-1.5 min-h-[36px] disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-red-50 hover:border-red-200 hover:text-red-600 text-xs font-mono font-bold uppercase text-on-surface-variant transition-all flex items-center gap-1.5 min-h-[36px] disabled:opacity-50"
                       aria-label={`Delete address for ${address.fullName}`}
                     >
                       {isDeleting ? (

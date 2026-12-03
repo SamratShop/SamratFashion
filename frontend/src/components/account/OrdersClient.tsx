@@ -364,23 +364,23 @@ export function OrdersClient() {
         {/* Order Summary Top Bar */}
         <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs">
-            <span className="font-bold text-neutral-950 text-sm tracking-tight whitespace-nowrap">
+            <span className="font-bold text-on-surface text-sm tracking-tight whitespace-nowrap">
               #{order.orderNumber}
             </span>
-            <span aria-hidden="true" className="text-neutral-500">·</span>
-            <span className="text-neutral-600 whitespace-nowrap">
+            <span aria-hidden="true" className="text-outline">·</span>
+            <span className="text-on-surface-variant whitespace-nowrap">
               {new Date(order.createdAt).toLocaleDateString("en-IN", {
                 day: "numeric",
                 month: "short",
                 year: "numeric",
               })}
             </span>
-            <span aria-hidden="true" className="text-neutral-500">·</span>
-            <span className="font-bold text-neutral-950 whitespace-nowrap tabular-nums">
-              <span className="text-neutral-500 font-normal mr-1">{presentation.topAmountLabel}</span>
+            <span aria-hidden="true" className="text-outline">·</span>
+            <span className="font-bold text-on-surface whitespace-nowrap tabular-nums">
+              <span className="text-on-surface-variant font-normal mr-1">{presentation.topAmountLabel}</span>
               ₹{order.total.toLocaleString("en-IN")}
             </span>
-            <span className="text-neutral-500 text-[11px] whitespace-nowrap tabular-nums">
+            <span className="text-on-surface-variant text-[11px] whitespace-nowrap tabular-nums">
               ({itemCount} {itemCount === 1 ? "item" : "items"})
             </span>
           </div>
@@ -446,24 +446,24 @@ export function OrdersClient() {
                     {item.productName}
                   </h3>
                   <div className="flex items-baseline gap-1.5 shrink-0 sm:pt-0.5">
-                    <span className="font-mono text-xs sm:text-sm font-bold text-neutral-950 tabular-nums">
+                    <span className="font-mono text-xs sm:text-sm font-bold text-on-surface tabular-nums">
                       ₹{item.lineTotal.toLocaleString("en-IN")}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 font-mono text-xs text-neutral-500 mt-2 flex-wrap">
+                <div className="flex items-center gap-2 font-mono text-xs text-on-surface-variant mt-2 flex-wrap">
                   {item.selectedSize && (
-                    <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-neutral-800">
+                    <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-on-surface">
                       Size: {item.selectedSize}
                     </span>
                   )}
                   {item.selectedColor && (
-                    <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-neutral-800">
+                    <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-on-surface">
                       Color: {item.selectedColor}
                     </span>
                   )}
-                  <span aria-hidden="true" className="text-neutral-500">·</span>
+                  <span aria-hidden="true" className="text-outline">·</span>
                   <span>
                     Qty: <strong className="text-on-surface">{item.quantity}</strong>
                   </span>
@@ -482,10 +482,10 @@ export function OrdersClient() {
 
         {/* Price Breakdown: Reconciles Item Price with Order Total / Total Paid */}
         <div className="px-4 sm:px-5 py-3 bg-surface-container-low/35 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-x-6 gap-y-1.5 text-xs font-mono">
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-neutral-600 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-on-surface-variant tabular-nums">
             <div className="flex items-center gap-1.5">
-              <span className="text-neutral-500">Item total:</span>
-              <span className="font-semibold text-neutral-800">
+              <span className="text-on-surface-variant">Item total:</span>
+              <span className="font-semibold text-on-surface">
                 ₹{order.subtotal.toLocaleString("en-IN")}
               </span>
             </div>
@@ -500,12 +500,12 @@ export function OrdersClient() {
             )}
 
             <div className="flex items-center gap-1.5">
-              <span className="text-neutral-500">Delivery:</span>
+              <span className="text-on-surface-variant">Delivery:</span>
               <span
                 className={
                   order.shipping === 0
                     ? "text-emerald-700 font-bold uppercase text-[11px]"
-                    : "font-semibold text-neutral-800"
+                    : "font-semibold text-on-surface"
                 }
               >
                 {order.shipping > 0 ? `₹${order.shipping.toLocaleString("en-IN")}` : "FREE"}
@@ -514,16 +514,16 @@ export function OrdersClient() {
 
             {order.tax > 0 && (
               <div className="flex items-center gap-1.5">
-                <span className="text-neutral-500">Taxes:</span>
-                <span className="font-semibold text-neutral-800">
+                <span className="text-on-surface-variant">Taxes:</span>
+                <span className="font-semibold text-on-surface">
                   ₹{order.tax.toLocaleString("en-IN")}
                 </span>
               </div>
             )}
 
-            <div className="flex items-center gap-1.5 sm:pl-3 sm:border-l sm:border-outline-variant/40 font-bold text-neutral-950">
-              <span className="text-neutral-600">{presentation.summaryTotalLabel}</span>
-              <span className="text-sm font-bold text-neutral-950">
+            <div className="flex items-center gap-1.5 sm:pl-3 sm:border-l sm:border-outline-variant/40 font-bold text-on-surface">
+              <span className="text-on-surface-variant">{presentation.summaryTotalLabel}</span>
+              <span className="text-sm font-bold text-on-surface">
                 ₹{order.total.toLocaleString("en-IN")}
               </span>
             </div>
@@ -533,11 +533,11 @@ export function OrdersClient() {
         {/* Card Footer Logistics & Fulfilment State */}
         <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-mono">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
-            <div className="flex items-center gap-2 text-neutral-900 font-semibold min-w-0">
+            <div className="flex items-center gap-2 text-on-surface font-semibold min-w-0">
               {primaryStatus.key === "PAYMENT_FAILED" || primaryStatus.key === "CANCELLED" ? (
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
               ) : primaryStatus.key === "EXPIRED" || primaryStatus.key === "PENDING" ? (
-                <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
+                <Clock className="w-4 h-4 text-on-surface-variant shrink-0" />
               ) : primaryStatus.key === "SHIPPED" ? (
                 <Truck className="w-4 h-4 text-blue-600 shrink-0" />
               ) : primaryStatus.key === "DELIVERED" ? (
@@ -548,9 +548,9 @@ export function OrdersClient() {
               <span>{fulfilmentInfo.description}</span>
             </div>
             {fulfilmentInfo.pendingNote && !fulfilmentInfo.isShipped && (
-              <div className="flex items-center gap-2 text-neutral-500">
-                <span aria-hidden="true" className="hidden sm:inline text-neutral-500">·</span>
-                <span className="text-[11px] sm:text-xs text-neutral-500 italic">
+              <div className="flex items-center gap-2 text-on-surface-variant">
+                <span aria-hidden="true" className="hidden sm:inline text-outline">·</span>
+                <span className="text-[11px] sm:text-xs text-on-surface-variant italic">
                   {fulfilmentInfo.pendingNote}
                 </span>
               </div>
@@ -561,7 +561,7 @@ export function OrdersClient() {
             <Link
               href={`/account/orders/${order._id}#tracking`}
               aria-label={`Track order #${order.orderNumber}`}
-              className="inline-flex items-center gap-1.5 text-neutral-900 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 text-on-surface hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
             >
               <span>Track your order</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -579,7 +579,7 @@ export function OrdersClient() {
             <Link
               href={`/account/orders/${order._id}`}
               aria-label={`View details for order #${order.orderNumber}`}
-              className="inline-flex items-center gap-1.5 text-neutral-700 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 text-on-surface-variant hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
             >
               <span>View order details</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -776,13 +776,13 @@ export function OrdersClient() {
                   setVisibleCount(INITIAL_VISIBLE_COUNT);
                 }}
                 placeholder="Search order # or item name..."
-                className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-neutral-500 focus:outline-none focus:border-brand focus:bg-white transition-colors"
+                className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-brand focus:bg-white transition-colors"
               />
-              <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-outline absolute left-3 top-2.5 pointer-events-none" />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-2.5 text-neutral-400 hover:text-neutral-700 p-0.5"
+                  className="absolute right-2.5 top-2.5 text-outline hover:text-on-surface p-0.5 cursor-pointer"
                   aria-label="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -792,7 +792,7 @@ export function OrdersClient() {
           </div>
 
           {/* Clean Order View Count */}
-          <div className="flex items-center justify-between text-xs font-mono text-neutral-500 pt-1">
+          <div className="flex items-center justify-between text-xs font-mono text-on-surface-variant pt-1">
             <div>
               <span>
                 Showing {Math.min(visibleOrders.length, primaryOrders.length)} of {primaryOrders.length} {primaryOrders.length === 1 ? "order" : "orders"}
@@ -802,7 +802,7 @@ export function OrdersClient() {
             {isInfiniteMode && (
               <button
                 onClick={handleCollapseClick}
-                className="inline-flex items-center gap-1 text-neutral-700 hover:text-brand font-bold uppercase tracking-wider hover:underline"
+                className="inline-flex items-center gap-1 text-on-surface-variant hover:text-brand font-bold uppercase tracking-wider hover:underline cursor-pointer"
               >
                 <ChevronUp className="w-3.5 h-3.5" />
                 <span>Show Recent 5</span>
