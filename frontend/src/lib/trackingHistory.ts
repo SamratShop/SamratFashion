@@ -138,6 +138,21 @@ export function formatTrackingIstDateLabel(value: unknown): string {
 }
 
 /**
+ * Formats a timestamp in IST (e.g. "2 Dec 2026, 7:24 pm") or returns "" when invalid.
+ */
+export function formatTrackingIstDateTime(value: unknown): string {
+  if (value == null || value === "") return "";
+  const date =
+    value instanceof Date ? value : new Date(value as string | number);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+/**
  * Groups an already-sorted slice of tracking events by IST calendar date while
  * preserving exact input order (newest-first overall and within each group).
  */

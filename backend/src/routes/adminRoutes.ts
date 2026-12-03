@@ -11,6 +11,7 @@ import {
   getOrders,
   bulkUpdateOrderStatus,
   bulkArchiveOrders,
+  archiveAllExpiredOrders,
   getOrderById,
   addOrderStaffNote,
   updateOrderStatus,
@@ -93,6 +94,7 @@ router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrde
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
 router.patch('/orders/bulk-status', requirePermission('orders', 'manage'), bulkUpdateOrderStatus);
 router.patch('/orders/bulk-archive', requirePermission('orders', 'manage'), bulkArchiveOrders);
+router.patch('/orders/archive-expired', requirePermission('orders', 'manage'), archiveAllExpiredOrders);
 router.get('/orders/:id', requirePermission('orders', 'view'), getOrderById);
 router.post('/orders/:id/staff-notes', requirePermission('orders', 'manage'), addOrderStaffNote);
 router.patch('/orders/:id/status', requirePermission('orders', 'manage'), updateOrderStatus);

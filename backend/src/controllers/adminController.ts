@@ -18,6 +18,12 @@ import { isOrderArchivable } from '../utils/orderArchive';
 
 const OPEN_RETURN_STATUSES = ['REQUESTED', 'APPROVED', 'RECEIVED', 'INSPECTING'] as const;
 const IN_PROGRESS_RETURN_STATUSES = ['APPROVED', 'RECEIVED', 'INSPECTING'] as const;
+const ARCHIVABLE_FAILED_EXPIRED_FILTER: Record<string, unknown> = {
+  isArchived: { $ne: true },
+  paymentStatus: { $nin: ['PAID', 'REFUNDED'] },
+  status: { $nin: ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'] },
+  $or: [{ status: 'EXPIRED' }, { paymentStatus: 'FAILED' }],
+};
 
 interface AdminSeenTimestamps {
   orders?: Date;
@@ -1296,7 +1302,7 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const [orders, total, summaryAgg, archivedOrdersCount] = await Promise.all([
+    const [orders, total, summaryAgg, archivedOrdersCount, archivableOrdersCount] = await Promise.all([
       Order.find(query)
         .sort({ [finalSortField]: sortOrder })
         .skip(skip)
@@ -1340,7 +1346,8 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
           }
         }
       ]),
-      Order.countDocuments({ isArchived: true })
+      Order.countDocuments({ isArchived: true }),
+      Order.countDocuments(ARCHIVABLE_FAILED_EXPIRED_FILTER)
     ]);
 
     const firstFacet = summaryAgg?.[0];
@@ -1354,6 +1361,7 @@ export const getOrders = async (req: AuthRequest, res: Response) => {
       cancelledOrders: firstFacet?.cancelledOrders?.[0]?.count || 0,
       expiredOrders: firstFacet?.expiredOrders?.[0]?.count || 0,
       archivedOrders: archivedOrdersCount || 0,
+      archivableOrders: archivableOrdersCount || 0,
     };
 
     // Enrich the 10 fetched orders with authoritative financial payment and refund records
@@ -1768,6 +1776,70 @@ export const bulkArchiveOrders = async (req: AuthRequest, res: Response) => {
         updated: successes,
         failures,
       },
+    });
+  } catch (error: unknown) {
+    handleControllerError(res, error);
+  }
+};
+
+export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) throw new AppError('Unauthorized', 401);
+
+    const actorObjectId = mongoose.Types.ObjectId.isValid(req.user.id)
+      ? new mongoose.Types.ObjectId(req.user.id)
+      : undefined;
+
+    const matchingOrders = await Order.find(ARCHIVABLE_FAILED_EXPIRED_FILTER)
+      .select('_id orderNumber')
+      .lean();
+
+    if (matchingOrders.length === 0) {
+      res.status(200).json({
+        success: true,
+        message: 'No failed or expired orders to archive.',
+        data: { archivedCount: 0 },
+      });
+      return;
+    }
+
+    const matchingIds = matchingOrders.map((o) => o._id);
+    const updateResult = await Order.updateMany(
+      {
+        _id: { $in: matchingIds },
+        isArchived: { $ne: true },
+      },
+      {
+        $set: {
+          isArchived: true,
+          archivedAt: new Date(),
+          ...(actorObjectId ? { archivedBy: actorObjectId } : {}),
+        },
+      }
+    );
+
+    const archivedCount = updateResult.modifiedCount || 0;
+
+    try {
+      await AuditLog.create({
+        actorId: req.user.id,
+        actorRole: req.user.role || 'ADMIN',
+        action: 'ADMIN_ORDERS_ARCHIVE_EXPIRED_BATCH',
+        entityType: 'ORDER',
+        entityId: matchingOrders[0]._id,
+        metadata: {
+          archivedCount,
+          orderNumbers: matchingOrders.slice(0, 100).map((o) => o.orderNumber),
+        },
+      });
+    } catch (auditErr) {
+      console.error('[ARCHIVE-ALL-EXPIRED] Failed to write audit log:', auditErr);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Moved ${archivedCount} failed/expired order(s) to Archived.`,
+      data: { archivedCount },
     });
   } catch (error: unknown) {
     handleControllerError(res, error);

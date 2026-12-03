@@ -6,6 +6,7 @@ import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import {
   getOrderStatusBadges,
   getCustomerOrderPresentation,
+  isExpiredUnpaidOrder,
   ORDER_STATUS_TONE_CLASSES,
   type OrderDisplayStatusKey,
 } from "@/lib/orderStatus";
@@ -78,6 +79,7 @@ export function OrdersClient() {
   // Filter & Search State
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [showExpiredAttempts, setShowExpiredAttempts] = useState(false);
 
   // Pagination & Lazy Load State
   const [isInfiniteMode, setIsInfiniteMode] = useState(false);
@@ -132,21 +134,38 @@ export function OrdersClient() {
     return counts;
   }, [orders]);
 
+  // Split expired unpaid checkout attempts out of the main ALL view unless searching/filtering specifically
+  const isSplittingExpired = statusFilter === "ALL" && !searchQuery.trim();
+  const primaryOrders = useMemo(
+    () =>
+      isSplittingExpired
+        ? filteredOrders.filter((o) => !isExpiredUnpaidOrder(o))
+        : filteredOrders,
+    [filteredOrders, isSplittingExpired]
+  );
+  const expiredAttempts = useMemo(
+    () =>
+      isSplittingExpired
+        ? filteredOrders.filter((o) => isExpiredUnpaidOrder(o))
+        : [],
+    [filteredOrders, isSplittingExpired]
+  );
+
   // Slice visible orders
   const visibleOrders = useMemo(() => {
     if (!isInfiniteMode) {
-      return filteredOrders.slice(0, INITIAL_VISIBLE_COUNT);
+      return primaryOrders.slice(0, INITIAL_VISIBLE_COUNT);
     }
-    return filteredOrders.slice(0, visibleCount);
-  }, [filteredOrders, isInfiniteMode, visibleCount]);
+    return primaryOrders.slice(0, visibleCount);
+  }, [primaryOrders, isInfiniteMode, visibleCount]);
 
-  const hasMoreOrders = isInfiniteMode && visibleCount < filteredOrders.length;
-  const canExpandToAll = !isInfiniteMode && filteredOrders.length > INITIAL_VISIBLE_COUNT;
+  const hasMoreOrders = isInfiniteMode && visibleCount < primaryOrders.length;
+  const canExpandToAll = !isInfiniteMode && primaryOrders.length > INITIAL_VISIBLE_COUNT;
 
   // Handle "View All Orders" Click
   const handleViewAllClick = () => {
     setIsInfiniteMode(true);
-    setVisibleCount(Math.min(INITIAL_VISIBLE_COUNT + LAZY_LOAD_BATCH_SIZE, filteredOrders.length));
+    setVisibleCount(Math.min(INITIAL_VISIBLE_COUNT + LAZY_LOAD_BATCH_SIZE, primaryOrders.length));
   };
 
   // Handle "Collapse to Recent 5" Click
@@ -162,10 +181,10 @@ export function OrdersClient() {
 
     setIsLoadingMore(true);
     setTimeout(() => {
-      setVisibleCount((prev) => Math.min(prev + LAZY_LOAD_BATCH_SIZE, filteredOrders.length));
+      setVisibleCount((prev) => Math.min(prev + LAZY_LOAD_BATCH_SIZE, primaryOrders.length));
       setIsLoadingMore(false);
     }, 450);
-  }, [isLoadingMore, hasMoreOrders, filteredOrders.length]);
+  }, [isLoadingMore, hasMoreOrders, primaryOrders.length]);
 
   useEffect(() => {
     if (!isInfiniteMode || !hasMoreOrders) return;
@@ -324,6 +343,253 @@ export function OrdersClient() {
     };
   };
 
+  const activeOrderCount = useMemo(
+    () => orders.filter((o) => !isExpiredUnpaidOrder(o)).length,
+    [orders]
+  );
+
+  const renderOrderCard = (order: Order, index: number) => {
+    const itemCount = order.items.reduce((acc, item) => acc + (item.quantity || 1), 0);
+    const statusBadges = getOrderStatusBadges(order);
+    const primaryStatus = statusBadges[0];
+    const StatusIcon = getStatusIcon(primaryStatus.key);
+    const fulfilmentInfo = getFulfilmentInfo(order, primaryStatus.key);
+    const presentation = getCustomerOrderPresentation(order);
+
+    return (
+      <div
+        key={order._id || index}
+        className="bg-surface-container-lowest border border-outline-variant/60 rounded-2xl overflow-hidden shadow-xs hover:border-neutral-900 transition-[border-color,box-shadow] duration-200 streetwear-card"
+      >
+        {/* Order Summary Top Bar */}
+        <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs">
+            <span className="font-bold text-neutral-950 text-sm tracking-tight whitespace-nowrap">
+              #{order.orderNumber}
+            </span>
+            <span aria-hidden="true" className="text-neutral-500">·</span>
+            <span className="text-neutral-600 whitespace-nowrap">
+              {new Date(order.createdAt).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+            </span>
+            <span aria-hidden="true" className="text-neutral-500">·</span>
+            <span className="font-bold text-neutral-950 whitespace-nowrap tabular-nums">
+              <span className="text-neutral-500 font-normal mr-1">{presentation.topAmountLabel}</span>
+              ₹{order.total.toLocaleString("en-IN")}
+            </span>
+            <span className="text-neutral-500 text-[11px] whitespace-nowrap tabular-nums">
+              ({itemCount} {itemCount === 1 ? "item" : "items"})
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-outline-variant/30">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {order.status === "CONFIRMED" ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-brand/10 text-brand border border-brand/20">
+                  <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Packed &amp; ready to ship</span>
+                </span>
+              ) : (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[primaryStatus.tone]}`}
+                >
+                  <StatusIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{primaryStatus.label}</span>
+                </span>
+              )}
+              {statusBadges.slice(1).map((badge) => (
+                <span
+                  key={badge.key}
+                  className={`inline-flex items-center px-2 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[badge.tone]}`}
+                >
+                  {badge.label}
+                </span>
+              ))}
+            </div>
+
+            <button
+              onClick={() => router.push(`/account/orders/${order._id}`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] shrink-0 min-h-[36px] cursor-pointer"
+              aria-label={`View details for order ${order.orderNumber}`}
+            >
+              <span>{presentation.detailsCtaLabel}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Items Preview List */}
+        <div className="p-4 sm:p-5 divide-y divide-outline-variant/20">
+          {order.items.map((item, idx) => (
+            <div
+              key={idx}
+              className="flex items-start sm:items-center gap-4 py-3.5 first:pt-0 last:pb-0"
+            >
+              {/* Product Thumbnail */}
+              <div className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container-high rounded-xl overflow-hidden relative shrink-0 border border-outline-variant/30">
+                <Image
+                  src={item.productImage || "/placeholder.png"}
+                  alt={item.productName}
+                  fill
+                  sizes="(max-width: 640px) 64px, 80px"
+                  className="object-cover"
+                />
+              </div>
+
+              {/* Product Metadata — Wrap title naturally, never truncate */}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-4">
+                  <h3 className="font-headline-sm font-bold text-sm sm:text-base text-on-surface leading-snug break-words">
+                    {item.productName}
+                  </h3>
+                  <div className="flex items-baseline gap-1.5 shrink-0 sm:pt-0.5">
+                    <span className="font-mono text-xs sm:text-sm font-bold text-neutral-950 tabular-nums">
+                      ₹{item.lineTotal.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 font-mono text-xs text-neutral-500 mt-2 flex-wrap">
+                  {item.selectedSize && (
+                    <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-neutral-800">
+                      Size: {item.selectedSize}
+                    </span>
+                  )}
+                  {item.selectedColor && (
+                    <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-neutral-800">
+                      Color: {item.selectedColor}
+                    </span>
+                  )}
+                  <span aria-hidden="true" className="text-neutral-500">·</span>
+                  <span>
+                    Qty: <strong className="text-on-surface">{item.quantity}</strong>
+                  </span>
+                </div>
+
+                {item.isCustomized && (
+                  <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand/10 text-brand font-mono text-[10px] uppercase font-bold border border-brand/20">
+                    <Sparkles className="w-3 h-3 text-brand" />
+                    <span>Custom Graphic Print</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Price Breakdown: Reconciles Item Price with Order Total / Total Paid */}
+        <div className="px-4 sm:px-5 py-3 bg-surface-container-low/35 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-x-6 gap-y-1.5 text-xs font-mono">
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-neutral-600 tabular-nums">
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-500">Item total:</span>
+              <span className="font-semibold text-neutral-800">
+                ₹{order.subtotal.toLocaleString("en-IN")}
+              </span>
+            </div>
+
+            {order.discount > 0 && (
+              <div className="flex items-center gap-1.5 text-brand font-medium">
+                <span>Discount{order.couponCode ? ` (${order.couponCode})` : ""}:</span>
+                <span className="font-semibold">
+                  -₹{order.discount.toLocaleString("en-IN")}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-500">Delivery:</span>
+              <span
+                className={
+                  order.shipping === 0
+                    ? "text-emerald-700 font-bold uppercase text-[11px]"
+                    : "font-semibold text-neutral-800"
+                }
+              >
+                {order.shipping > 0 ? `₹${order.shipping.toLocaleString("en-IN")}` : "FREE"}
+              </span>
+            </div>
+
+            {order.tax > 0 && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-neutral-500">Taxes:</span>
+                <span className="font-semibold text-neutral-800">
+                  ₹{order.tax.toLocaleString("en-IN")}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 sm:pl-3 sm:border-l sm:border-outline-variant/40 font-bold text-neutral-950">
+              <span className="text-neutral-600">{presentation.summaryTotalLabel}</span>
+              <span className="text-sm font-bold text-neutral-950">
+                ₹{order.total.toLocaleString("en-IN")}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card Footer Logistics & Fulfilment State */}
+        <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-mono">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 text-neutral-900 font-semibold min-w-0">
+              {primaryStatus.key === "PAYMENT_FAILED" || primaryStatus.key === "CANCELLED" ? (
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              ) : primaryStatus.key === "EXPIRED" || primaryStatus.key === "PENDING" ? (
+                <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
+              ) : primaryStatus.key === "SHIPPED" ? (
+                <Truck className="w-4 h-4 text-blue-600 shrink-0" />
+              ) : primaryStatus.key === "DELIVERED" ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <PackageCheck className="w-4 h-4 text-brand shrink-0" />
+              )}
+              <span>{fulfilmentInfo.description}</span>
+            </div>
+            {fulfilmentInfo.pendingNote && !fulfilmentInfo.isShipped && (
+              <div className="flex items-center gap-2 text-neutral-500">
+                <span aria-hidden="true" className="hidden sm:inline text-neutral-500">·</span>
+                <span className="text-[11px] sm:text-xs text-neutral-500 italic">
+                  {fulfilmentInfo.pendingNote}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {presentation.canTrackOrder ? (
+            <Link
+              href={`/account/orders/${order._id}#tracking`}
+              aria-label={`Track order #${order.orderNumber}`}
+              className="inline-flex items-center gap-1.5 text-neutral-900 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
+            >
+              <span>Track your order</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          ) : presentation.canRetryPayment ? (
+            <Link
+              href={`/account/orders/${order._id}`}
+              aria-label={`Retry payment for order #${order.orderNumber}`}
+              className="inline-flex items-center gap-1.5 text-brand hover:underline font-bold uppercase transition-colors shrink-0 text-xs self-start sm:self-auto"
+            >
+              <span>Retry payment</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          ) : (
+            <Link
+              href={`/account/orders/${order._id}`}
+              aria-label={`View details for order #${order.orderNumber}`}
+              className="inline-flex items-center gap-1.5 text-neutral-700 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
+            >
+              <span>View order details</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   if (authLoading) {
     return (
       <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[720px]">
@@ -427,10 +693,10 @@ export function OrdersClient() {
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
                 {isActive && (
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block ${
-                    orders.length > 0 ? "bg-white/20 text-white" : "bg-transparent text-transparent"
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block tabular-nums ${
+                    activeOrderCount > 0 ? "bg-white/20 text-white" : "bg-transparent text-transparent"
                   }`}>
-                    {orders.length > 0 ? orders.length : ""}
+                    {activeOrderCount > 0 ? activeOrderCount : ""}
                   </span>
                 )}
               </Link>
@@ -451,9 +717,9 @@ export function OrdersClient() {
             <span className="inline-flex items-center min-h-[22px]">
               {isLoading ? (
                 <span className="h-5 w-20 bg-surface-container rounded-md inline-block animate-pulse" />
-              ) : orders.length > 0 ? (
+              ) : activeOrderCount > 0 ? (
                 <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
-                  {orders.length} {orders.length === 1 ? "Order" : "Orders"}
+                  {activeOrderCount} {activeOrderCount === 1 ? "Order" : "Orders"}
                 </span>
               ) : null}
             </span>
@@ -529,7 +795,7 @@ export function OrdersClient() {
           <div className="flex items-center justify-between text-xs font-mono text-neutral-500 pt-1">
             <div>
               <span>
-                Showing {Math.min(visibleOrders.length, filteredOrders.length)} of {filteredOrders.length} {filteredOrders.length === 1 ? "order" : "orders"}
+                Showing {Math.min(visibleOrders.length, primaryOrders.length)} of {primaryOrders.length} {primaryOrders.length === 1 ? "order" : "orders"}
               </span>
             </div>
 
@@ -658,247 +924,27 @@ export function OrdersClient() {
         /* Orders List */
         <div className="space-y-6">
           <h2 className="sr-only">Your Orders</h2>
-          {visibleOrders.map((order, index) => {
-            const itemCount = order.items.reduce((acc, item) => acc + (item.quantity || 1), 0);
-            const statusBadges = getOrderStatusBadges(order);
-            const primaryStatus = statusBadges[0];
-            const StatusIcon = getStatusIcon(primaryStatus.key);
-            const fulfilmentInfo = getFulfilmentInfo(order, primaryStatus.key);
-            const presentation = getCustomerOrderPresentation(order);
-
-            return (
-              <div
-                key={order._id || index}
-                className="bg-surface-container-lowest border border-outline-variant/60 rounded-2xl overflow-hidden shadow-xs hover:border-neutral-900 transition-[border-color,box-shadow] duration-200 streetwear-card"
-              >
-                {/* Order Summary Top Bar */}
-                <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs">
-                    <span className="font-bold text-neutral-950 text-sm tracking-tight whitespace-nowrap">
-                      #{order.orderNumber}
-                    </span>
-                    <span aria-hidden="true" className="text-neutral-500">·</span>
-                    <span className="text-neutral-600 whitespace-nowrap">
-                      {new Date(order.createdAt).toLocaleDateString("en-IN", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </span>
-                    <span aria-hidden="true" className="text-neutral-500">·</span>
-                    <span className="font-bold text-neutral-950 whitespace-nowrap tabular-nums">
-                      <span className="text-neutral-500 font-normal mr-1">{presentation.topAmountLabel}</span>
-                      ₹{order.total.toLocaleString("en-IN")}
-                    </span>
-                    <span className="text-neutral-500 text-[11px] whitespace-nowrap tabular-nums">
-                      ({itemCount} {itemCount === 1 ? "item" : "items"})
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-outline-variant/30">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {order.status === "CONFIRMED" ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-brand/10 text-brand border border-brand/20">
-                          <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                          <span>Packed &amp; ready to ship</span>
-                        </span>
-                      ) : (
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[primaryStatus.tone]}`}
-                        >
-                          <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-                          <span>{primaryStatus.label}</span>
-                        </span>
-                      )}
-                      {statusBadges.slice(1).map((badge) => (
-                        <span
-                          key={badge.key}
-                          className={`inline-flex items-center px-2 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[badge.tone]}`}
-                        >
-                          {badge.label}
-                        </span>
-                      ))}
-                    </div>
-
-                    <button
-                      onClick={() => router.push(`/account/orders/${order._id}`)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] shrink-0 min-h-[36px] cursor-pointer"
-                      aria-label={`View details for order ${order.orderNumber}`}
-                    >
-                      <span>{presentation.detailsCtaLabel}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Items Preview List */}
-                <div className="p-4 sm:p-5 divide-y divide-outline-variant/20">
-                  {order.items.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-start sm:items-center gap-4 py-3.5 first:pt-0 last:pb-0"
-                    >
-                      {/* Product Thumbnail */}
-                      <div className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container-high rounded-xl overflow-hidden relative shrink-0 border border-outline-variant/30">
-                        <Image
-                          src={item.productImage || "/placeholder.png"}
-                          alt={item.productName}
-                          fill
-                          sizes="(max-width: 640px) 64px, 80px"
-                          className="object-cover"
-                        />
-                      </div>
-
-                      {/* Product Metadata — Wrap title naturally, never truncate */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-4">
-                          <h3 className="font-headline-sm font-bold text-sm sm:text-base text-on-surface leading-snug break-words">
-                            {item.productName}
-                          </h3>
-                          <div className="flex items-baseline gap-1.5 shrink-0 sm:pt-0.5">
-                            <span className="font-mono text-xs sm:text-sm font-bold text-neutral-950">
-                              ₹{item.lineTotal.toLocaleString("en-IN")}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 font-mono text-xs text-neutral-500 mt-2 flex-wrap">
-                          {item.selectedSize && (
-                            <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-neutral-800">
-                              Size: {item.selectedSize}
-                            </span>
-                          )}
-                          {item.selectedColor && (
-                            <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-neutral-800">
-                              Color: {item.selectedColor}
-                            </span>
-                          )}
-                          <span aria-hidden="true" className="text-neutral-500">·</span>
-                          <span>
-                            Qty: <strong className="text-on-surface">{item.quantity}</strong>
-                          </span>
-                        </div>
-
-                        {item.isCustomized && (
-                          <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand/10 text-brand font-mono text-[10px] uppercase font-bold border border-brand/20">
-                            <Sparkles className="w-3 h-3 text-brand" />
-                            <span>Custom Graphic Print</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Price Breakdown: Reconciles Item Price with Order Total / Total Paid */}
-                <div className="px-4 sm:px-5 py-3 bg-surface-container-low/35 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-x-6 gap-y-1.5 text-xs font-mono">
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-neutral-600 tabular-nums">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-neutral-500">Item total:</span>
-                      <span className="font-semibold text-neutral-800">
-                        ₹{order.subtotal.toLocaleString("en-IN")}
-                      </span>
-                    </div>
-
-                    {order.discount > 0 && (
-                      <div className="flex items-center gap-1.5 text-brand font-medium">
-                        <span>Discount{order.couponCode ? ` (${order.couponCode})` : ""}:</span>
-                        <span className="font-semibold">
-                          -₹{order.discount.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-neutral-500">Delivery:</span>
-                      <span
-                        className={
-                          order.shipping === 0
-                            ? "text-emerald-700 font-bold uppercase text-[11px]"
-                            : "font-semibold text-neutral-800"
-                        }
-                      >
-                        {order.shipping > 0 ? `₹${order.shipping.toLocaleString("en-IN")}` : "FREE"}
-                      </span>
-                    </div>
-
-                    {order.tax > 0 && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-neutral-500">Taxes:</span>
-                        <span className="font-semibold text-neutral-800">
-                          ₹{order.tax.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5 sm:pl-3 sm:border-l sm:border-outline-variant/40 font-bold text-neutral-950">
-                      <span className="text-neutral-600">{presentation.summaryTotalLabel}</span>
-                      <span className="text-sm font-bold text-neutral-950">
-                        ₹{order.total.toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Card Footer Logistics & Fulfilment State */}
-                <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-mono">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
-                    <div className="flex items-center gap-2 text-neutral-900 font-semibold min-w-0">
-                      {primaryStatus.key === "PAYMENT_FAILED" || primaryStatus.key === "CANCELLED" ? (
-                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                      ) : primaryStatus.key === "EXPIRED" || primaryStatus.key === "PENDING" ? (
-                        <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
-                      ) : primaryStatus.key === "SHIPPED" ? (
-                        <Truck className="w-4 h-4 text-blue-600 shrink-0" />
-                      ) : primaryStatus.key === "DELIVERED" ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      ) : (
-                        <PackageCheck className="w-4 h-4 text-brand shrink-0" />
-                      )}
-                      <span>{fulfilmentInfo.description}</span>
-                    </div>
-                    {fulfilmentInfo.pendingNote && !fulfilmentInfo.isShipped && (
-                      <div className="flex items-center gap-2 text-neutral-500">
-                        <span aria-hidden="true" className="hidden sm:inline text-neutral-500">·</span>
-                        <span className="text-[11px] sm:text-xs text-neutral-500 italic">
-                          {fulfilmentInfo.pendingNote}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {presentation.canTrackOrder ? (
-                    <Link
-                      href={`/account/orders/${order._id}#tracking`}
-                      aria-label={`Track order #${order.orderNumber}`}
-                      className="inline-flex items-center gap-1.5 text-neutral-900 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
-                    >
-                      <span>Track your order</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  ) : presentation.canRetryPayment ? (
-                    <Link
-                      href={`/account/orders/${order._id}`}
-                      aria-label={`Retry payment for order #${order.orderNumber}`}
-                      className="inline-flex items-center gap-1.5 text-brand hover:underline font-bold uppercase transition-colors shrink-0 text-xs self-start sm:self-auto"
-                    >
-                      <span>Retry payment</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  ) : (
-                    <Link
-                      href={`/account/orders/${order._id}`}
-                      aria-label={`View details for order #${order.orderNumber}`}
-                      className="inline-flex items-center gap-1.5 text-neutral-700 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
-                    >
-                      <span>View order details</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  )}
-                </div>
+          {visibleOrders.length === 0 && expiredAttempts.length > 0 ? (
+            <div className="p-6 sm:p-8 bg-surface-container-lowest border border-outline-variant/50 rounded-2xl text-center space-y-3">
+              <p className="font-headline-sm text-base font-bold text-on-surface uppercase tracking-tight">
+                No completed orders yet
+              </p>
+              <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-md mx-auto">
+                Your confirmed and delivered orders will appear here. Expired checkout attempts are collapsed below to keep your order history clean.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/shop"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
+                >
+                  <span>Browse Shop</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
-            );
-          })}
+            </div>
+          ) : (
+            visibleOrders.map((order, index) => renderOrderCard(order, index))
+          )}
 
           {/* VIEW ALL ORDERS BANNER (Visible only when orders > 5 and not in infinite mode) */}
           {canExpandToAll && orders.length > 5 && (
@@ -910,7 +956,7 @@ export function OrdersClient() {
               <div className="space-y-1">
                 <div className="flex items-center justify-center sm:justify-start gap-2">
                   <span className="font-headline-sm text-base sm:text-lg font-black text-on-surface uppercase tracking-tight">
-                    Showing 5 of {filteredOrders.length} orders
+                    Showing 5 of {primaryOrders.length} orders
                   </span>
                 </div>
                 <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-md">
@@ -922,7 +968,7 @@ export function OrdersClient() {
                 onClick={handleViewAllClick}
                 className="w-full sm:w-auto px-6 py-3.5 bg-neutral-950 hover:bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-xl transition-all shadow-sm active:scale-98 flex items-center justify-center gap-2 min-h-[44px] shrink-0"
               >
-                <span>View All Orders ({filteredOrders.length})</span>
+                <span>View All Orders ({primaryOrders.length})</span>
                 <ChevronDown className="w-4 h-4" />
               </button>
             </motion.div>
@@ -936,7 +982,7 @@ export function OrdersClient() {
                 <div className="p-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xs flex items-center justify-center gap-3 text-neutral-700 animate-pulse">
                   <Loader2 className="w-5 h-5 animate-spin text-neutral-900" />
                   <span className="font-mono text-xs font-bold uppercase tracking-wider">
-                    Loading more orders ({visibleOrders.length} of {filteredOrders.length})...
+                    Loading more orders ({visibleOrders.length} of {primaryOrders.length})...
                   </span>
                 </div>
               ) : hasMoreOrders ? (
@@ -951,7 +997,7 @@ export function OrdersClient() {
                 <div className="p-6 bg-surface-container-low/70 border border-outline-variant/30 rounded-2xl text-center space-y-2">
                   <div className="inline-flex items-center gap-1.5 text-emerald-700 font-mono text-xs font-bold uppercase tracking-wider">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>All {filteredOrders.length} Orders Loaded</span>
+                    <span>All {primaryOrders.length} Orders Loaded</span>
                   </div>
                   <p className="font-body-md text-xs text-on-surface-variant">
                     You have reached the end of your order history.
@@ -965,6 +1011,42 @@ export function OrdersClient() {
                       <span>Collapse to Recent 5</span>
                     </button>
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Collapsible Expired Payment Attempts */}
+          {expiredAttempts.length > 0 && (
+            <div className="pt-2 border-t border-outline-variant/30 space-y-4">
+              <button
+                type="button"
+                onClick={() => setShowExpiredAttempts((prev) => !prev)}
+                aria-expanded={showExpiredAttempts}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-surface-container-low border border-outline-variant/40 rounded-xl text-left hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.99] cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
+                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-on-surface">
+                    Expired Payment Attempts
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-mono text-[10px] font-bold tabular-nums">
+                    {expiredAttempts.length}
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-on-surface-variant shrink-0">
+                  <span>{showExpiredAttempts ? "Hide" : "Show"}</span>
+                  {showExpiredAttempts ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+
+              {showExpiredAttempts && (
+                <div className="space-y-4">
+                  {expiredAttempts.map((order, index) => renderOrderCard(order, index))}
                 </div>
               )}
             </div>

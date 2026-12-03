@@ -95,6 +95,7 @@ interface OrdersSummary {
   cancelledOrders: number;
   expiredOrders: number;
   archivedOrders: number;
+  archivableOrders: number;
 }
 
 const STATUS_OPTIONS = ["", "PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED", "EXPIRED", "RETURN_REQUESTED", "RETURNED"];
@@ -409,6 +410,7 @@ function AdminOrdersContent() {
     cancelledOrders: 0,
     expiredOrders: 0,
     archivedOrders: 0,
+    archivableOrders: 0,
   });
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [bulkUpdating, setBulkUpdating] = useState(false);
@@ -500,6 +502,7 @@ function AdminOrdersContent() {
           cancelledOrders: s.cancelledOrders ?? 0,
           expiredOrders: s.expiredOrders ?? 0,
           archivedOrders: s.archivedOrders ?? 0,
+          archivableOrders: s.archivableOrders ?? 0,
         });
       }
     } catch (err: unknown) {
@@ -641,6 +644,28 @@ function AdminOrdersContent() {
           archived ? "Failed to archive selected orders" : "Failed to restore selected orders"
         )
       );
+    } finally {
+      setArchivingBusy(false);
+    }
+  }, [fetchOrders]);
+
+  const handleArchiveAllExpired = useCallback(async () => {
+    try {
+      setArchivingBusy(true);
+      setError("");
+      setBulkFailures([]);
+      const res = await api.patch("/admin/orders/archive-expired");
+      const archivedCount = res.data?.data?.archivedCount ?? 0;
+      if (archivedCount > 0) {
+        setBulkSuccessMsg(`Moved ${archivedCount} failed/expired order(s) to Archived.`);
+      } else {
+        setBulkSuccessMsg("No failed or expired orders to archive.");
+      }
+      setSelectedOrderIds([]);
+      await fetchOrders();
+      setTimeout(() => setBulkSuccessMsg(""), 5000);
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, "Failed to archive failed/expired orders"));
     } finally {
       setArchivingBusy(false);
     }
@@ -1475,8 +1500,19 @@ function AdminOrdersContent() {
             )}
           </div>
 
-          {/* Quick 1-click Archive Failed button when archivable orders are visible */}
-          {!archivedOnly && archivableOnPage.length > 0 && (
+          {/* Quick 1-click Archive Failed/Expired button across all pages or current page */}
+          {!archivedOnly && summary.archivableOrders > archivableOnPage.length ? (
+            <button
+              type="button"
+              disabled={archivingBusy}
+              onClick={handleArchiveAllExpired}
+              title={`Move all ${summary.archivableOrders} failed/expired orders across all pages to Archived`}
+              className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-lg text-xs font-bold text-on-surface hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] whitespace-nowrap disabled:opacity-50 cursor-pointer tabular-nums"
+            >
+              <span className="material-symbols-outlined text-[16px] text-on-surface-variant">archive</span>
+              <span>Archive All Failed ({summary.archivableOrders})</span>
+            </button>
+          ) : !archivedOnly && archivableOnPage.length > 0 ? (
             <button
               type="button"
               disabled={archivingBusy}
@@ -1487,7 +1523,7 @@ function AdminOrdersContent() {
               <span className="material-symbols-outlined text-[16px] text-on-surface-variant">archive</span>
               <span>Archive Failed ({archivableOnPage.length})</span>
             </button>
-          )}
+          ) : null}
 
           {/* Clear Filters Button */}
           {(statusFilter || paymentFilter || search || archivedOnly) && (

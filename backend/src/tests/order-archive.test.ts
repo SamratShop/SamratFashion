@@ -5,7 +5,7 @@ import { connectSafeTestDb } from "./testHelpers";
 import { Order } from "../models/Order";
 import { User, UserRole, UserStatus } from "../models/User";
 import { AuditLog } from "../models/AuditLog";
-import { getOrders, bulkArchiveOrders } from "../controllers/adminController";
+import { getOrders, bulkArchiveOrders, archiveAllExpiredOrders } from "../controllers/adminController";
 
 function createMockRes() {
   const res: {
@@ -193,6 +193,23 @@ async function runOrderArchiveTests(): Promise<void> {
     });
     assert.equal(auditCount, 2);
     console.log("PASS: bulkArchiveOrders restores archived order and writes audit logs");
+
+    // 4. archiveAllExpiredOrders archives restored failedOrder but never touches paidOrder
+    const batchRes = createMockRes();
+    await archiveAllExpiredOrders(
+      {
+        user: { id: adminId.toString(), role: UserRole.SUPER_ADMIN },
+      } as any,
+      batchRes as any
+    );
+    assert.equal(batchRes.statusCode, 200);
+    assert.ok((batchRes.body?.data?.archivedCount ?? 0) >= 1);
+
+    const afterBatchFailed = await Order.findById(failedOrder._id).lean();
+    const afterBatchPaid = await Order.findById(paidOrder._id).lean();
+    assert.equal(afterBatchFailed?.isArchived, true);
+    assert.equal(afterBatchPaid?.isArchived, false);
+    console.log("PASS: archiveAllExpiredOrders archives failed/expired orders without touching paid orders");
   } finally {
     await AuditLog.deleteMany({ entityId: { $in: createdOrderIds } });
     await Order.deleteMany({ _id: { $in: createdOrderIds } });

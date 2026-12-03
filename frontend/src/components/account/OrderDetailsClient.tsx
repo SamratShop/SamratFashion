@@ -13,6 +13,12 @@ import {
   ORDER_STATUS_TONE_CLASSES,
 } from "@/lib/orderStatus";
 import {
+  sortTrackingHistoryNewestFirst,
+  getTrackingEventStatusVisual,
+  groupTrackingEventsByIstDate,
+  formatTrackingIstDateTime,
+} from "@/lib/trackingHistory";
+import {
   CheckCircle2,
   Package,
   Truck,
@@ -603,23 +609,78 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                 )}
               </div>
 
-              {order.shipment.trackingHistory && order.shipment.trackingHistory.length > 0 && (
-                <div className="space-y-3 pt-2">
-                  <h4 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-on-surface-variant">Tracking History</h4>
-                  <div className="space-y-3 border-l-2 border-primary/30 pl-3 sm:pl-4 text-xs">
-                    {order.shipment.trackingHistory.map((evt: any, idx: number) => (
-                      <div key={idx} className="relative pb-1">
-                        <div className="font-bold text-on-surface flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span>{evt.status.replace(/_/g, ' ')}</span>
-                          {evt.location && <span className="text-on-surface-variant font-normal">({evt.location})</span>}
+              {order.shipment.trackingHistory && order.shipment.trackingHistory.length > 0 && (() => {
+                const sortedHistory = sortTrackingHistoryNewestFirst<any>(order.shipment.trackingHistory);
+                const groupedHistory = groupTrackingEventsByIstDate(sortedHistory);
+                return (
+                  <div className="space-y-3 pt-2">
+                    <h4 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+                      Tracking History ({sortedHistory.length})
+                    </h4>
+                    <div className="space-y-4 max-h-72 overflow-y-auto pr-1">
+                      {groupedHistory.map((group) => (
+                        <div key={group.dateLabel}>
+                          <p className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                            {group.dateLabel}
+                          </p>
+                          <ol className="mt-2 space-y-3 border-l-2 border-outline-variant/30 pl-3 sm:pl-4 ml-1.5 text-xs">
+                            {group.items.map(({ event: evt, index }) => {
+                              const isLatest = index === 0;
+                              const visual = getTrackingEventStatusVisual(evt.status);
+                              const istTimestamp = formatTrackingIstDateTime(evt.timestamp);
+                              return (
+                                <li
+                                  key={evt.providerEventId || `${evt.status}-${index}`}
+                                  className="relative"
+                                >
+                                  <span
+                                    className={`absolute rounded-full ${visual.dotClass} ${
+                                      isLatest
+                                        ? "-left-[19px] sm:-left-[23px] top-1.5 w-3 h-3"
+                                        : "-left-[17px] sm:-left-[21px] top-1 w-2 h-2"
+                                    }`}
+                                  />
+                                  <div
+                                    className={
+                                      isLatest
+                                        ? "bg-surface-container-low rounded-lg px-2.5 py-1.5 -mx-2"
+                                        : undefined
+                                    }
+                                  >
+                                    <div className="font-bold flex flex-wrap items-center gap-1.5">
+                                      <span className={visual.textClass}>
+                                        {String(evt.status || "").replace(/_/g, " ")}
+                                      </span>
+                                      {isLatest && (
+                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] font-bold uppercase tracking-wider leading-none">
+                                          Latest
+                                        </span>
+                                      )}
+                                      {evt.location && (
+                                        <span className="text-on-surface-variant font-normal">
+                                          ({evt.location})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-on-surface-variant mt-0.5 leading-relaxed">
+                                      {evt.description}
+                                    </p>
+                                    {istTimestamp && (
+                                      <span className="text-[10px] font-mono text-outline tabular-nums">
+                                        {istTimestamp} IST
+                                      </span>
+                                    )}
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ol>
                         </div>
-                        <p className="text-on-surface-variant mt-0.5 leading-relaxed">{evt.description}</p>
-                        <span className="text-[10px] text-outline">{new Date(evt.timestamp).toLocaleString()}</span>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           ) : (
             <div className="mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-container/40 p-3.5 sm:p-4 rounded-xl">

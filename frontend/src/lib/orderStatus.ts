@@ -269,3 +269,18 @@ export function getCustomerOrderPresentation(
       : "View Details",
   };
 }
+
+/**
+ * Returns true for expired checkout attempts where payment was never completed.
+ */
+export function isExpiredUnpaidOrder(
+  order: Pick<OrderStatusSource, "status" | "paymentStatus">
+): boolean {
+  const status = String(order.status || "").toUpperCase();
+  const paymentStatus = String(order.paymentStatus || "").toUpperCase();
+  return (
+    status === "EXPIRED" &&
+    paymentStatus !== "PAID" &&
+    paymentStatus !== "REFUNDED"
+  );
+}
