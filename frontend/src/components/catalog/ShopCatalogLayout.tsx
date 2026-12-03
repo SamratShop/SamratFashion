@@ -666,9 +666,9 @@ export function ShopCatalogLayout({
           </button>
 
           {/* Results Count + Sort Dropdown */}
-          <div className="flex items-center gap-3 sm:gap-4 justify-between lg:justify-end w-full lg:w-auto">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-body-sm text-xs text-on-surface-variant whitespace-nowrap tabular-nums">
+          <div className="flex items-center gap-2.5 sm:gap-4 justify-between lg:justify-end w-full lg:w-auto min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1 lg:flex-initial">
+              <span className="font-body-sm text-xs text-on-surface-variant leading-snug sm:whitespace-nowrap tabular-nums">
                 {`Showing ${total} ${total === 1 ? "product" : "products"}${products.length > total ? ` (${products.length} colourways)` : ""}`}
               </span>
               {isPending && (
