@@ -7,6 +7,7 @@ import clsx from "clsx";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
+import { completeGoogleSignInWithSessionCheck } from "@/lib/googleAuthSession";
 declare global {
   interface Window {
     google?: {
@@ -119,22 +120,27 @@ export function GoogleAuthButton({
     async (payload: { credential?: string; mockUser?: { email: string; name: string; avatar?: string } }) => {
       try {
         setIsLoading(true);
-        const response = await api.post("/auth/google", {
-          ...payload,
-          captchaToken: captchaToken || undefined,
-        });
-
-        if (response.data.success) {
-          const loggedUser = response.data.data?.user;
-          if (loggedUser) {
-            setUser(loggedUser);
-          }
-          const target =
+        const result = await completeGoogleSignInWithSessionCheck({
+          postGoogleAuth: () =>
+            api.post("/auth/google", {
+              ...payload,
+              captchaToken: captchaToken || undefined,
+            }),
+          fetchSessionUser: () =>
+            api.get("/auth/me", {
+              headers: { "x-skip-auth-expired": "true" },
+            }),
+          setUser,
+          navigate: (target) => router.push(target),
+          resolveRedirect: (loggedUser: any) =>
             (loggedUser?.role === "ADMIN" || loggedUser?.role === "SUPER_ADMIN") &&
             redirectTo === "/account"
               ? "/admin"
-              : redirectTo;
-          router.push(target);
+              : redirectTo,
+        });
+
+        if (!result.ok && result.reason === "COOKIE_BLOCKED" && result.message) {
+          onErrorRef.current?.(result.message);
         }
       } catch (err: unknown) {
         const respData = (err as { response?: { data?: { code?: string } } })?.response?.data;
@@ -235,26 +241,33 @@ export function GoogleAuthButton({
     try {
       setIsLinking(true);
       setAdminLinkError("");
-      const response = await api.post("/auth/google", {
-        ...pendingPayload,
-        adminPassword: adminPassword.trim(),
-        captchaToken: captchaToken || undefined,
-      });
-
-      if (response.data.success) {
-        const loggedUser = response.data.data?.user;
-        if (loggedUser) {
-          setUser(loggedUser);
-        }
-        setShowAdminLinkModal(false);
-        setPendingPayload(null);
-        setAdminPassword("");
-        const target =
+      const result = await completeGoogleSignInWithSessionCheck({
+        postGoogleAuth: () =>
+          api.post("/auth/google", {
+            ...pendingPayload,
+            adminPassword: adminPassword.trim(),
+            captchaToken: captchaToken || undefined,
+          }),
+        fetchSessionUser: () =>
+          api.get("/auth/me", {
+            headers: { "x-skip-auth-expired": "true" },
+          }),
+        setUser,
+        navigate: (target) => {
+          setShowAdminLinkModal(false);
+          setPendingPayload(null);
+          setAdminPassword("");
+          router.push(target);
+        },
+        resolveRedirect: (loggedUser: any) =>
           (loggedUser?.role === "ADMIN" || loggedUser?.role === "SUPER_ADMIN") &&
           redirectTo === "/account"
             ? "/admin"
-            : redirectTo;
-        router.push(target);
+            : redirectTo,
+      });
+
+      if (!result.ok && result.reason === "COOKIE_BLOCKED" && result.message) {
+        setAdminLinkError(result.message);
       }
     } catch (linkErr: unknown) {
       setAdminLinkError(

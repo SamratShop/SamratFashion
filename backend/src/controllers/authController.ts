@@ -48,7 +48,7 @@ const isMockEmailAllowed = (): boolean =>
 export const accessTokenCookieOptions = {
   httpOnly: true,
   secure: isProd,
-  sameSite: (isProd ? "none" : "lax") as "none" | "lax",
+  sameSite: "lax" as const,
   path: "/",
   maxAge: 24 * 60 * 60 * 1000, // 24 hours
 };
@@ -56,7 +56,7 @@ export const accessTokenCookieOptions = {
 export const refreshTokenCookieOptions = {
   httpOnly: true,
   secure: isProd,
-  sameSite: (isProd ? "none" : "lax") as "none" | "lax",
+  sameSite: "lax" as const,
   path: "/",
   maxAge: REFRESH_TOKEN_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000,
 };
@@ -64,7 +64,7 @@ export const refreshTokenCookieOptions = {
 export const clearCookieOptions = {
   httpOnly: true,
   secure: isProd,
-  sameSite: (isProd ? "none" : "lax") as "none" | "lax",
+  sameSite: "lax" as const,
   path: "/",
 };
 

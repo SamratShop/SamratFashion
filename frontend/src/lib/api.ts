@@ -7,16 +7,34 @@ export function normalizeApiBaseUrl(baseUrl: string): string {
     : `${normalizedBaseUrl}/api`;
 }
 
-const defaultBaseUrl = normalizeApiBaseUrl(
-  process.env.NEXT_PUBLIC_API_URL ||
-    (process.env.NODE_ENV === "production"
-      ? "https://samratfashion-tbec.onrender.com/api"
-      : "http://localhost:5000/api")
-);
-const serverBaseUrl =
-  typeof window === "undefined" && !defaultBaseUrl.includes("onrender.com")
-    ? defaultBaseUrl.replace("localhost", "127.0.0.1")
-    : defaultBaseUrl;
+export function resolveApiBaseUrl(options: {
+  isBrowser: boolean;
+  nodeEnv?: string;
+  configuredApiUrl?: string;
+}): string {
+  // In production browsers, route API requests through the storefront's
+  // same-origin /api proxy so httpOnly session cookies are first-party and
+  // survive browsers that block third-party cookies.
+  if (options.isBrowser && options.nodeEnv === "production") {
+    return "/api";
+  }
+
+  const normalized = normalizeApiBaseUrl(
+    options.configuredApiUrl ||
+      (options.nodeEnv === "production"
+        ? "https://samratfashion-tbec.onrender.com/api"
+        : "http://localhost:5000/api")
+  );
+  return !options.isBrowser && !normalized.includes("onrender.com")
+    ? normalized.replace("localhost", "127.0.0.1")
+    : normalized;
+}
+
+const serverBaseUrl = resolveApiBaseUrl({
+  isBrowser: typeof window !== "undefined",
+  nodeEnv: process.env.NODE_ENV,
+  configuredApiUrl: process.env.NEXT_PUBLIC_API_URL,
+});
 
 export const api = axios.create({
   baseURL: serverBaseUrl,
