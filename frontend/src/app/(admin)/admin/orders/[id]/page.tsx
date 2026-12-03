@@ -10,6 +10,7 @@ import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
 import { NimbusPostCourierComparison } from "@/components/admin/NimbusPostCourierComparison";
 import { toast } from "sonner";
 import { appConfirm, appPrompt } from "@/lib/dialog";
+import { sortTrackingHistoryNewestFirst } from "@/lib/trackingHistory";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -903,9 +904,9 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const canCancelShipment = Boolean(
     shipment && !["DELIVERED", "CANCELLED", "RTO"].includes(shipment.status)
   );
-  const trackingHistory = Array.isArray(shipment?.trackingHistory)
-    ? shipment.trackingHistory
-    : [];
+  const trackingHistory = sortTrackingHistoryNewestFirst<any>(
+    shipment?.trackingHistory
+  );
 
   return (
     <div className="flex flex-col gap-element-gap md:gap-gutter pb-16 relative">
@@ -1726,19 +1727,19 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                         <div className="flex items-center gap-2 truncate">
                           <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
                           <span className="font-bold text-on-surface truncate">
-                            {formatStatusLabel(trackingHistory[trackingHistory.length - 1]?.status)}:
+                            {formatStatusLabel(trackingHistory[0]?.status)}:
                           </span>
-                          <span className="truncate">{trackingHistory[trackingHistory.length - 1]?.description}</span>
+                          <span className="truncate">{trackingHistory[0]?.description}</span>
                         </div>
                         <span className="text-[10px] text-outline shrink-0 ml-2">
-                          {formatIstDateTime(trackingHistory[trackingHistory.length - 1]?.timestamp)} IST
+                          {formatIstDateTime(trackingHistory[0]?.timestamp)} IST
                         </span>
                       </div>
                     )}
 
                     {showTrackingHistory && (
                       <ol className="mt-3 space-y-3 border-l-2 border-outline-variant/30 pl-3 max-h-64 overflow-y-auto">
-                        {trackingHistory.slice(-10).reverse().map((event: any, index: number) => (
+                        {trackingHistory.slice(0, 10).map((event: any, index: number) => (
                           <li key={event.providerEventId || `${event.status}-${index}`} className="relative font-mono text-[11px]">
                             <span className="absolute -left-[17px] top-1 w-2 h-2 rounded-full bg-primary" />
                             <p className="font-bold text-on-surface">{formatStatusLabel(event.status)}</p>
