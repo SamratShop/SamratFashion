@@ -42,7 +42,18 @@ test("ordersPageUx: OrdersClient source verifies all P0/P1/P2 fixes", () => {
   assert.match(source, /Item total:/i, "Price breakdown must show Item total");
   assert.match(source, /Discount/i, "Price breakdown must show Discount row");
   assert.match(source, /Delivery:/i, "Price breakdown must show Delivery row");
-  assert.match(source, /Total Paid:/i, "Price breakdown must show Total Paid");
+  assert.match(
+    source,
+    /presentation\.summaryTotalLabel/,
+    "Price breakdown must render dynamic summaryTotalLabel (Total Paid vs Order Total)"
+  );
+  const orderStatusPath = path.resolve(
+    import.meta.dirname,
+    "../lib/orderStatus.ts"
+  );
+  const orderStatusSource = fs.readFileSync(orderStatusPath, "utf-8");
+  assert.match(orderStatusSource, /Total Paid:/i, "Paid orders must show Total Paid");
+  assert.match(orderStatusSource, /Order Total:/i, "Unpaid/failed orders must show Order Total");
 
   // P0 Fix 3: Real fulfilment state and Track your order
   assert.match(source, /Packed & ready to ship/i, "Must show real fulfillment state");

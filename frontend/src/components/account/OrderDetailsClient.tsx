@@ -7,7 +7,11 @@ import { ReturnRequestModal } from "./ReturnRequestModal";
 import { useOrderStore, OrderItemSnapshot } from "@/store/useOrderStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
-import { getOrderStatusBadges, ORDER_STATUS_TONE_CLASSES } from "@/lib/orderStatus";
+import {
+  getOrderStatusBadges,
+  getCustomerOrderPresentation,
+  ORDER_STATUS_TONE_CLASSES,
+} from "@/lib/orderStatus";
 import {
   CheckCircle2,
   Package,
@@ -359,6 +363,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
   const isCancelledOrExpired = order.status === 'CANCELLED' || order.status === 'EXPIRED';
   const isCancellable = !['SHIPPED', 'DELIVERED', 'CANCELLED', 'EXPIRED'].includes(order.status) && !isHandedOff;
   const canShareTracking = !isCancelledOrExpired && order.status !== 'PENDING';
+  const orderPresentation = getCustomerOrderPresentation(order);
 
   const handleDownloadInvoice = async () => {
     setIsDownloadingInvoice(true);
@@ -897,8 +902,10 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                   </div>
                 ) : (
                   <div className="pt-4 mt-auto border-t border-outline-variant/20 flex justify-between items-center gap-3">
-                    <span className="font-headline-sm text-sm sm:text-headline-sm">Total Paid</span>
-                    <span className="font-price-lg text-price-lg text-primary text-lg sm:text-xl font-bold shrink-0">₹{order.total}</span>
+                    <span className="font-headline-sm text-sm sm:text-headline-sm">
+                      {orderPresentation.isPaid ? 'Total Paid' : 'Order Total'}
+                    </span>
+                    <span className="font-price-lg text-price-lg text-primary text-lg sm:text-xl font-bold shrink-0 tabular-nums">₹{order.total}</span>
                   </div>
                 )}
                 {isPaymentStatusUncertain && (
@@ -920,7 +927,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                     </button>
                   </div>
                 )}
-                {hasLoadedPaymentAttemptState && !isPaymentStatusUncertain && (order.paymentStatus === 'FAILED' || order.paymentStatus === 'PENDING') && (
+                {hasLoadedPaymentAttemptState && !isPaymentStatusUncertain && orderPresentation.canRetryPayment && (
                   <button 
                     onClick={handleRetryPayment}
                     disabled={isRetrying}

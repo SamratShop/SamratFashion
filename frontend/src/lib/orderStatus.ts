@@ -226,3 +226,46 @@ export function getPrimaryOrderStatus(
 ): OrderStatusBadge {
   return getOrderStatusBadges(order)[0];
 }
+
+export interface CustomerOrderPresentation {
+  isPaid: boolean;
+  canDownloadInvoice: boolean;
+  canRetryPayment: boolean;
+  canTrackOrder: boolean;
+  topAmountLabel: "Paid:" | "Total:";
+  summaryTotalLabel: "Total Paid:" | "Order Total:";
+  detailsCtaLabel: "Details & Invoice" | "Retry Payment" | "View Details";
+}
+
+/**
+ * Derives consistent customer-facing labels and action visibility for an order
+ * across both the Order History list and Order Details view.
+ */
+export function getCustomerOrderPresentation(
+  order: Pick<OrderStatusSource, "status" | "paymentStatus">
+): CustomerOrderPresentation {
+  const status = String(order.status || "").toUpperCase();
+  const paymentStatus = String(order.paymentStatus || "").toUpperCase();
+
+  const isPaid = paymentStatus === "PAID" || paymentStatus === "REFUNDED";
+  const isTerminalUnpaid = status === "EXPIRED" || status === "CANCELLED";
+  const canRetryPayment =
+    !isTerminalUnpaid &&
+    (paymentStatus === "FAILED" || paymentStatus === "PENDING");
+  const canTrackOrder =
+    !isTerminalUnpaid && paymentStatus !== "FAILED" && status !== "PENDING";
+
+  return {
+    isPaid,
+    canDownloadInvoice: isPaid,
+    canRetryPayment,
+    canTrackOrder,
+    topAmountLabel: isPaid ? "Paid:" : "Total:",
+    summaryTotalLabel: isPaid ? "Total Paid:" : "Order Total:",
+    detailsCtaLabel: isPaid
+      ? "Details & Invoice"
+      : canRetryPayment
+      ? "Retry Payment"
+      : "View Details",
+  };
+}

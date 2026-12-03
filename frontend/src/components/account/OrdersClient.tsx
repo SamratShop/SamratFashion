@@ -3,7 +3,12 @@
 import { useOrderStore, type Order } from "@/store/useOrderStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
-import { getOrderStatusBadges, ORDER_STATUS_TONE_CLASSES, type OrderDisplayStatusKey } from "@/lib/orderStatus";
+import {
+  getOrderStatusBadges,
+  getCustomerOrderPresentation,
+  ORDER_STATUS_TONE_CLASSES,
+  type OrderDisplayStatusKey,
+} from "@/lib/orderStatus";
 import { SITE_CONFIG } from "@/lib/seo";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -293,17 +298,20 @@ export function OrdersClient() {
         isShipped: false,
       };
     }
+    if (order.status === "EXPIRED") {
+      return {
+        label: "Expired",
+        description:
+          order.paymentStatus === "FAILED"
+            ? "Payment failed & window expired · Order was not confirmed"
+            : "Payment window expired · Order was not confirmed",
+        isShipped: false,
+      };
+    }
     if (order.paymentStatus === "FAILED") {
       return {
         label: "Payment failed",
         description: "Payment failed · Retry payment from order details",
-        isShipped: false,
-      };
-    }
-    if (order.status === "EXPIRED") {
-      return {
-        label: "Expired",
-        description: "Payment window expired · Order was not confirmed",
         isShipped: false,
       };
     }
@@ -656,20 +664,21 @@ export function OrdersClient() {
             const primaryStatus = statusBadges[0];
             const StatusIcon = getStatusIcon(primaryStatus.key);
             const fulfilmentInfo = getFulfilmentInfo(order, primaryStatus.key);
+            const presentation = getCustomerOrderPresentation(order);
 
             return (
               <div
                 key={order._id || index}
-                className="bg-surface-container-lowest border border-outline-variant/60 rounded-2xl overflow-hidden shadow-xs hover:border-neutral-900 transition-all duration-200 streetwear-card"
+                className="bg-surface-container-lowest border border-outline-variant/60 rounded-2xl overflow-hidden shadow-xs hover:border-neutral-900 transition-[border-color,box-shadow] duration-200 streetwear-card"
               >
                 {/* Order Summary Top Bar */}
                 <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs">
-                    <span className="font-bold text-neutral-950 text-sm tracking-tight">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs">
+                    <span className="font-bold text-neutral-950 text-sm tracking-tight whitespace-nowrap">
                       #{order.orderNumber}
                     </span>
                     <span aria-hidden="true" className="text-neutral-500">·</span>
-                    <span className="text-neutral-600">
+                    <span className="text-neutral-600 whitespace-nowrap">
                       {new Date(order.createdAt).toLocaleDateString("en-IN", {
                         day: "numeric",
                         month: "short",
@@ -677,11 +686,11 @@ export function OrdersClient() {
                       })}
                     </span>
                     <span aria-hidden="true" className="text-neutral-500">·</span>
-                    <span className="font-bold text-neutral-950">
-                      <span className="text-neutral-500 font-normal mr-1">Paid:</span>
+                    <span className="font-bold text-neutral-950 whitespace-nowrap tabular-nums">
+                      <span className="text-neutral-500 font-normal mr-1">{presentation.topAmountLabel}</span>
                       ₹{order.total.toLocaleString("en-IN")}
                     </span>
-                    <span className="text-neutral-500 text-[11px]">
+                    <span className="text-neutral-500 text-[11px] whitespace-nowrap tabular-nums">
                       ({itemCount} {itemCount === 1 ? "item" : "items"})
                     </span>
                   </div>
@@ -713,10 +722,10 @@ export function OrdersClient() {
 
                     <button
                       onClick={() => router.push(`/account/orders/${order._id}`)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand transition-all shrink-0 min-h-[36px]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] shrink-0 min-h-[36px] cursor-pointer"
                       aria-label={`View details for order ${order.orderNumber}`}
                     >
-                      <span>Details &amp; Invoice</span>
+                      <span>{presentation.detailsCtaLabel}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -781,9 +790,9 @@ export function OrdersClient() {
                   ))}
                 </div>
 
-                {/* Price Breakdown: Reconciles Item Price with Total Paid */}
+                {/* Price Breakdown: Reconciles Item Price with Order Total / Total Paid */}
                 <div className="px-4 sm:px-5 py-3 bg-surface-container-low/35 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-x-6 gap-y-1.5 text-xs font-mono">
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-neutral-600">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-neutral-600 tabular-nums">
                     <div className="flex items-center gap-1.5">
                       <span className="text-neutral-500">Item total:</span>
                       <span className="font-semibold text-neutral-800">
@@ -822,8 +831,8 @@ export function OrdersClient() {
                       </div>
                     )}
 
-                    <div className="flex items-center gap-1.5 pl-2 sm:border-l sm:border-outline-variant/40 font-bold text-neutral-950">
-                      <span className="text-neutral-600">Total Paid:</span>
+                    <div className="flex items-center gap-1.5 sm:pl-3 sm:border-l sm:border-outline-variant/40 font-bold text-neutral-950">
+                      <span className="text-neutral-600">{presentation.summaryTotalLabel}</span>
                       <span className="text-sm font-bold text-neutral-950">
                         ₹{order.total.toLocaleString("en-IN")}
                       </span>
@@ -834,8 +843,18 @@ export function OrdersClient() {
                 {/* Card Footer Logistics & Fulfilment State */}
                 <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-mono">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
-                    <div className="flex items-center gap-2 text-neutral-900 font-semibold shrink-0">
-                      <PackageCheck className="w-4 h-4 text-brand shrink-0" />
+                    <div className="flex items-center gap-2 text-neutral-900 font-semibold min-w-0">
+                      {primaryStatus.key === "PAYMENT_FAILED" || primaryStatus.key === "CANCELLED" ? (
+                        <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                      ) : primaryStatus.key === "EXPIRED" || primaryStatus.key === "PENDING" ? (
+                        <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
+                      ) : primaryStatus.key === "SHIPPED" ? (
+                        <Truck className="w-4 h-4 text-blue-600 shrink-0" />
+                      ) : primaryStatus.key === "DELIVERED" ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      ) : (
+                        <PackageCheck className="w-4 h-4 text-brand shrink-0" />
+                      )}
                       <span>{fulfilmentInfo.description}</span>
                     </div>
                     {fulfilmentInfo.pendingNote && !fulfilmentInfo.isShipped && (
@@ -848,14 +867,34 @@ export function OrdersClient() {
                     )}
                   </div>
 
-                  <Link
-                    href={`/account/orders/${order._id}#tracking`}
-                    aria-label={`Track order #${order.orderNumber}`}
-                    className="inline-flex items-center gap-1.5 text-neutral-900 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
-                  >
-                    <span>Track your order</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
+                  {presentation.canTrackOrder ? (
+                    <Link
+                      href={`/account/orders/${order._id}#tracking`}
+                      aria-label={`Track order #${order.orderNumber}`}
+                      className="inline-flex items-center gap-1.5 text-neutral-900 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
+                    >
+                      <span>Track your order</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  ) : presentation.canRetryPayment ? (
+                    <Link
+                      href={`/account/orders/${order._id}`}
+                      aria-label={`Retry payment for order #${order.orderNumber}`}
+                      className="inline-flex items-center gap-1.5 text-brand hover:underline font-bold uppercase transition-colors shrink-0 text-xs self-start sm:self-auto"
+                    >
+                      <span>Retry payment</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/account/orders/${order._id}`}
+                      aria-label={`View details for order #${order.orderNumber}`}
+                      className="inline-flex items-center gap-1.5 text-neutral-700 hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
+                    >
+                      <span>View order details</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  )}
                 </div>
               </div>
             );

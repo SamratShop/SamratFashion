@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getOrderStatusBadges } from "../lib/orderStatus.ts";
+import {
+  getOrderStatusBadges,
+  getCustomerOrderPresentation,
+} from "../lib/orderStatus.ts";
 
 const baseOrder = {
   status: "PENDING",
@@ -130,4 +133,62 @@ test("orderStatus: rejected or cancelled return requests are ignored", () => {
   });
 
   assert.strictEqual(badges[0].key, "DELIVERED");
+});
+
+test("orderStatus: getCustomerOrderPresentation avoids 'Paid' / 'Invoice' / 'Track' labels on failed or expired orders", () => {
+  // Paid confirmed/shipped order
+  assert.deepStrictEqual(
+    getCustomerOrderPresentation({ status: "SHIPPED", paymentStatus: "PAID" }),
+    {
+      isPaid: true,
+      canDownloadInvoice: true,
+      canRetryPayment: false,
+      canTrackOrder: true,
+      topAmountLabel: "Paid:",
+      summaryTotalLabel: "Total Paid:",
+      detailsCtaLabel: "Details & Invoice",
+    }
+  );
+
+  // Active pending order with failed payment (can retry, cannot track or download invoice)
+  assert.deepStrictEqual(
+    getCustomerOrderPresentation({ status: "PENDING", paymentStatus: "FAILED" }),
+    {
+      isPaid: false,
+      canDownloadInvoice: false,
+      canRetryPayment: true,
+      canTrackOrder: false,
+      topAmountLabel: "Total:",
+      summaryTotalLabel: "Order Total:",
+      detailsCtaLabel: "Retry Payment",
+    }
+  );
+
+  // Expired order with failed payment (terminal — cannot retry, track, or download invoice)
+  assert.deepStrictEqual(
+    getCustomerOrderPresentation({ status: "EXPIRED", paymentStatus: "FAILED" }),
+    {
+      isPaid: false,
+      canDownloadInvoice: false,
+      canRetryPayment: false,
+      canTrackOrder: false,
+      topAmountLabel: "Total:",
+      summaryTotalLabel: "Order Total:",
+      detailsCtaLabel: "View Details",
+    }
+  );
+
+  // Refunded cancelled order
+  assert.deepStrictEqual(
+    getCustomerOrderPresentation({ status: "CANCELLED", paymentStatus: "REFUNDED" }),
+    {
+      isPaid: true,
+      canDownloadInvoice: true,
+      canRetryPayment: false,
+      canTrackOrder: false,
+      topAmountLabel: "Paid:",
+      summaryTotalLabel: "Total Paid:",
+      detailsCtaLabel: "Details & Invoice",
+    }
+  );
 });
