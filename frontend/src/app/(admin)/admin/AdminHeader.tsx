@@ -237,7 +237,7 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
             onChange={(e) => setQuickSearch(e.target.value)}
             placeholder={searchCtx.placeholder}
             aria-label={searchCtx.placeholder}
-            className="w-36 sm:w-52 md:w-64 bg-surface-container-low border border-outline-variant text-on-surface rounded-full py-2 pl-9 sm:pl-10 pr-3 sm:pr-4 font-body-sm text-body-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all placeholder:text-on-surface-variant/70"
+            className="w-28 sm:w-52 md:w-64 bg-surface-container-low border border-outline-variant text-on-surface rounded-full py-2 pl-8 sm:pl-10 pr-2.5 sm:pr-4 font-body-sm text-body-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-on-surface-variant/70"
           />
         </form>
 

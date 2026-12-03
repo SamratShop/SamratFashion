@@ -1099,7 +1099,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
     <form onSubmit={handleSubmit} className="flex flex-col h-full min-h-0 relative pb-36">
       
       {/* Page Header */}
-      <div className="-mx-6 -mt-6 px-6 lg:-mx-margin-desktop lg:-mt-margin-desktop lg:px-margin-desktop py-8 border-b border-outline-variant bg-surface-container-lowest shrink-0 mb-8">
+      <div className="-mx-3.5 -mt-3.5 px-3.5 sm:-mx-4 sm:-mt-4 sm:px-4 md:-mx-6 md:-mt-6 md:px-6 lg:-mx-margin-desktop lg:-mt-margin-desktop lg:px-margin-desktop py-5 sm:py-8 border-b border-outline-variant bg-surface-container-lowest shrink-0 mb-6 sm:mb-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 max-w-container-max mx-auto">
           <div>
             <div className="flex items-center gap-2 text-on-surface-variant font-body-sm text-body-sm mb-1">
@@ -1107,9 +1107,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
               <span className="material-symbols-outlined text-[16px]">chevron_right</span>
               <span className="text-on-surface">{isEditing ? "Edit Product" : "New Product"}</span>
             </div>
-            <h2 className="font-headline-lg text-headline-lg font-bold text-on-surface">{isEditing ? formData.name || "Edit Product" : "Create New Product"}</h2>
+            <h2 className="font-headline-lg text-headline-md sm:text-headline-lg font-bold text-on-surface tracking-[-0.02em]">{isEditing ? formData.name || "Edit Product" : "Create New Product"}</h2>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {isEditing && (
               <button
                 type="button"
@@ -1429,7 +1429,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                     placeholder="https://example.com/product-image.jpg"
                     value={manualUrlInput}
                     onChange={(e) => setManualUrlInput(e.target.value)}
-                    className="flex-1 bg-surface text-on-surface font-body-sm text-sm border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    className="flex-1 min-w-0 bg-surface text-on-surface font-body-sm text-sm border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
                   />
                   <button
                     type="button"
@@ -2135,22 +2135,21 @@ export default function ProductForm({ productId }: { productId?: string }) {
                         </div>
 
                         {/* â”€â”€ Sizes Table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
-                        <div className="px-5 py-4 space-y-2">
+                        <div className="px-3.5 sm:px-5 py-4 space-y-2.5 md:space-y-2">
                           <div className="flex items-center justify-between mb-3">
                             <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">Sizes & Inventory</span>
                             <button
                               type="button"
                               onClick={() => addSizeToGroup(group)}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-container-low transition-colors cursor-pointer"
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-container-low transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer"
                             >
                               <span className="material-symbols-outlined text-[15px]">add</span>
                               Add Size
                             </button>
                           </div>
 
-                          {/* Column headers */}
-                          <div className="grid gap-2 px-2 pb-1.5 border-b border-outline-variant/40"
-                            style={{ gridTemplateColumns: "80px 1fr 90px 100px 90px 36px" }}>
+                          {/* Column headers (desktop) */}
+                          <div className="hidden md:grid gap-2 px-2 pb-1.5 border-b border-outline-variant/40 md:grid-cols-[80px_1fr_90px_100px_90px_36px]">
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase">Size</span>
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase">SKU *</span>
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase">Stock</span>
@@ -2165,52 +2164,77 @@ export default function ProductForm({ productId }: { productId?: string }) {
                             return (
                               <div
                                 key={variantIdx}
-                                className="grid gap-2 items-center px-2 py-1.5 rounded-lg hover:bg-surface-container-low transition-colors group/row"
-                                style={{ gridTemplateColumns: "80px 1fr 90px 100px 90px 36px" }}
+                                className="grid grid-cols-12 md:grid-cols-[80px_1fr_90px_100px_90px_36px] gap-2.5 md:gap-2 items-center p-3 md:px-2 md:py-1.5 rounded-lg border border-outline-variant/40 md:border-transparent bg-surface-container-lowest/60 md:bg-transparent hover:bg-surface-container-low transition-colors group/row"
                               >
                                 {/* Size */}
-                                <input
-                                  type="text"
-                                  className="w-full bg-surface-container-lowest text-on-surface font-body-sm border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm font-bold text-center"
-                                  value={v.size || ""}
-                                  onChange={(e) => updateVariant(variantIdx, "size", e.target.value)}
-                                  placeholder="M"
-                                />
+                                <div className="col-span-3 md:col-span-1 min-w-0">
+                                  <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">Size</span>
+                                  <input
+                                    type="text"
+                                    className="w-full bg-surface-container-lowest text-on-surface font-body-sm border border-outline-variant rounded px-2 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm font-bold text-center"
+                                    value={v.size || ""}
+                                    onChange={(e) => updateVariant(variantIdx, "size", e.target.value)}
+                                    placeholder="M"
+                                  />
+                                </div>
                                 {/* SKU */}
-                                <input
-                                  required
-                                  type="text"
-                                  className="w-full bg-surface-container-lowest text-on-surface font-mono font-body-sm border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-xs"
-                                  value={v.sku || ""}
-                                  onChange={(e) => updateVariant(variantIdx, "sku", e.target.value)}
-                                  placeholder="SKU-XXX-M"
-                                />
-                                {/* Stock */}
-                                {isEditing ? (
-                                  <div className="w-full bg-surface-container-high text-on-surface-variant font-body-sm border border-outline-variant/50 rounded px-2.5 py-1.5 opacity-70 cursor-not-allowed flex items-center justify-between text-sm">
-                                    {v.stock} <span className="material-symbols-outlined text-[13px]">lock</span>
-                                  </div>
-                                ) : (
+                                <div className="col-span-7 md:col-span-1 min-w-0">
+                                  <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">SKU *</span>
                                   <input
                                     required
+                                    type="text"
+                                    className="w-full min-w-0 bg-surface-container-lowest text-on-surface font-mono font-body-sm border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-xs"
+                                    value={v.sku || ""}
+                                    onChange={(e) => updateVariant(variantIdx, "sku", e.target.value)}
+                                    placeholder="SKU-XXX-M"
+                                  />
+                                </div>
+                                {/* Delete row (top-right on mobile, last col on desktop) */}
+                                <div className="col-span-2 md:col-span-1 md:order-last flex items-end md:items-center justify-end md:justify-center self-end md:self-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => removeVariant(variantIdx)}
+                                    className="flex items-center justify-center w-8 h-8 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-lg transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer opacity-100 md:opacity-0 md:group-hover/row:opacity-100"
+                                    title="Remove this size"
+                                    aria-label={`Remove size ${v.size || ""}`}
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">close</span>
+                                  </button>
+                                </div>
+                                {/* Stock */}
+                                <div className="col-span-4 md:col-span-1 min-w-0">
+                                  <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">Stock</span>
+                                  {isEditing ? (
+                                    <div className="w-full bg-surface-container-high text-on-surface-variant font-body-sm tabular-nums border border-outline-variant/50 rounded px-2.5 py-1.5 opacity-70 cursor-not-allowed flex items-center justify-between text-sm">
+                                      <span>{v.stock}</span>
+                                      <span className="material-symbols-outlined text-[13px] shrink-0">lock</span>
+                                    </div>
+                                  ) : (
+                                    <input
+                                      required
+                                      type="number"
+                                      min="0"
+                                      className="w-full bg-surface-container-lowest text-on-surface font-body-sm tabular-nums border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+                                      value={v.stock}
+                                      onChange={(e) => updateVariant(variantIdx, "stock", e.target.value)}
+                                    />
+                                  )}
+                                </div>
+                                {/* Additional Price */}
+                                <div className="col-span-5 md:col-span-1 min-w-0">
+                                  <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">+Price (₹)</span>
+                                  <input
                                     type="number"
                                     min="0"
-                                    className="w-full bg-surface-container-lowest text-on-surface font-body-sm border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm"
-                                    value={v.stock}
-                                    onChange={(e) => updateVariant(variantIdx, "stock", e.target.value)}
+                                    className="w-full bg-surface-container-lowest text-on-surface font-body-sm tabular-nums border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+                                    value={v.additionalPrice || 0}
+                                    onChange={(e) => updateVariant(variantIdx, "additionalPrice", e.target.value)}
                                   />
-                                )}
-                                {/* Additional Price */}
-                                <input
-                                  type="number"
-                                  min="0"
-                                  className="w-full bg-surface-container-lowest text-on-surface font-body-sm border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm"
-                                  value={v.additionalPrice || 0}
-                                  onChange={(e) => updateVariant(variantIdx, "additionalPrice", e.target.value)}
-                                />
+                                </div>
                                 {/* Available checkbox */}
-                                <div className="flex items-center justify-center">
-                                  <label className="relative flex items-center justify-center w-5 h-5 border border-outline-variant rounded cursor-pointer hover:border-primary transition-colors">
+                                <div className="col-span-3 md:col-span-1 flex flex-col md:flex-row items-center justify-center">
+                                  <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1.5">Avail.</span>
+                                  <label className="relative flex items-center justify-center w-6 h-6 md:w-5 md:h-5 border border-outline-variant rounded cursor-pointer hover:border-primary transition-colors">
                                     <input
                                       type="checkbox"
                                       className="opacity-0 absolute w-full h-full cursor-pointer"
@@ -2222,22 +2246,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                     )}
                                   </label>
                                 </div>
-                                {/* Delete row */}
-                                <button
-                                  type="button"
-                                  onClick={() => removeVariant(variantIdx)}
-                                  className="flex items-center justify-center w-8 h-8 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-lg transition-colors cursor-pointer opacity-0 group-hover/row:opacity-100"
-                                  title="Remove this size"
-                                >
-                                  <span className="material-symbols-outlined text-[16px]">close</span>
-                                </button>
                               </div>
                             );
                           })}
                         </div>
 
                         {/* â”€â”€ Color-Specific Images (shared for this color) â”€â”€â”€â”€ */}
-                        <div className="px-5 pb-5 pt-1 border-t border-outline-variant/40 space-y-3">
+                        <div className="px-3.5 sm:px-5 pb-5 pt-2 border-t border-outline-variant/40 space-y-3">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3">
                             <label className="block font-label-caps text-[10px] text-on-surface-variant uppercase font-bold">
                               Color-Specific Images
@@ -2265,10 +2280,10 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                 disabled={vState.uploading}
                               />
                             </label>
-                            <div className="flex flex-1 min-w-[280px] gap-2">
+                            <div className="flex w-full sm:w-auto sm:flex-1 min-w-0 gap-2">
                               <input
                                 type="text"
-                                className="flex-1 bg-surface-container-lowest text-on-surface font-body-sm border border-outline-variant rounded px-3 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary"
+                                className="flex-1 min-w-0 bg-surface-container-lowest text-on-surface font-body-sm border border-outline-variant rounded px-3 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary"
                                 value={vState.manualUrl || ""}
                                 onChange={(e) =>
                                   setVariantUploadState((prev) => ({
@@ -2289,7 +2304,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                     [firstIdx]: { ...(prev[firstIdx] || { uploading: false, error: "", progress: "" }), manualUrl: "" },
                                   }));
                                 }}
-                                className="px-3 py-1.5 bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label-caps text-xs rounded transition-colors"
+                                className="px-3 py-1.5 shrink-0 whitespace-nowrap bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label-caps text-xs rounded transition-[border-color,transform] duration-150 ease-out active:scale-[0.97]"
                               >
                                 Add URL
                               </button>
@@ -3050,32 +3065,32 @@ export default function ProductForm({ productId }: { productId?: string }) {
       </div>
 
       {/* Floating Bottom Sticky Action Bar */}
-      <div className="fixed bottom-0 left-0 lg:left-64 right-0 z-40 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant py-3.5 px-6 md:px-8 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-        <div className="max-w-container-max mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="fixed bottom-0 left-0 lg:left-64 right-0 z-40 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant py-2.5 sm:py-3.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5 px-3.5 sm:px-6 md:px-8 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+        <div className="max-w-container-max mx-auto flex items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${formData.status === 'ACTIVE' ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-amber-500'}`} />
-            <div className="truncate">
+            <div className="truncate min-w-0">
               <span className="font-bold text-xs text-on-surface truncate block">
                 {formData.name || (isEditing ? "Edit Product" : "New Garment Product")}
               </span>
-              <span className="font-mono text-[11px] text-on-surface-variant truncate block">
+              <span className="font-mono text-[10px] sm:text-[11px] text-on-surface-variant tabular-nums truncate block">
                 {formData.status} • {formData.variants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0)} units in stock • {formData.variants.length} sizes in {new Set(formData.variants.map((v) => v.color?.trim() || v.hexCode)).size} colors
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => router.back()}
-              className="px-4 py-2 rounded-lg border border-outline text-on-surface font-body-sm text-xs font-semibold hover:bg-surface-container-low transition-colors cursor-pointer"
+              className="px-2.5 sm:px-4 py-2 rounded-lg border border-outline text-on-surface font-body-sm text-xs font-semibold hover:bg-surface-container-low transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer"
             >
               Discard
             </button>
             <button
               type="submit"
               disabled={saving || deleting}
-              className="px-5 py-2 rounded-lg bg-primary text-on-primary font-body-sm text-xs font-bold hover:bg-primary-fixed-variant transition-colors flex items-center gap-1.5 disabled:opacity-50 shadow-sm cursor-pointer"
+              className="px-3 sm:px-5 py-2 rounded-lg bg-primary text-on-primary font-body-sm text-xs font-bold hover:bg-primary-fixed-variant transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 shadow-sm cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]">save</span>
               <span>{saving ? "Saving..." : isEditing ? "Save Changes" : "Create Product"}</span>
