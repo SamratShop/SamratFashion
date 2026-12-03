@@ -5,6 +5,7 @@ import axios from "axios";
 import { Share2, Copy, Check, MessageCircle, X, ShieldAlert, RefreshCw, ExternalLink, Lock, Clock } from "lucide-react";
 import { api } from "@/lib/api";
 import { appConfirm } from "@/lib/dialog";
+import { openShareTarget } from "@/lib/shareUtils";
 
 interface ShareTrackingModalProps {
   orderId: string;
@@ -123,7 +124,7 @@ export function ShareTrackingModal({
   const handleWhatsAppShare = () => {
     if (!shareUrl) return;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
-    window.open(waUrl, "_blank", "noopener,noreferrer");
+    openShareTarget(waUrl);
   };
 
   const handleRevoke = async () => {
