@@ -16,6 +16,7 @@ import {
   groupTrackingEventsByIstDate,
 } from "@/lib/trackingHistory";
 import { isOrderArchivable } from "@/lib/orderArchive";
+import { buildAdminOrderWhatsAppMessage, type WhatsAppOrderItem } from "@/lib/whatsappOrderMessage";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -87,10 +88,27 @@ function getPhoneLinks(phone?: string): { telDigits: string; waDigits: string } 
   return { telDigits: national, waDigits };
 }
 
-function PhoneActionLinks({ phone, orderNumber }: { phone?: string; orderNumber: string }) {
+function PhoneActionLinks({
+  phone,
+  orderId,
+  orderNumber,
+  customerName,
+  items,
+}: {
+  phone?: string;
+  orderId?: string;
+  orderNumber: string;
+  customerName?: string;
+  items?: WhatsAppOrderItem[];
+}) {
   const links = getPhoneLinks(phone);
   if (!links) return null;
-  const waMessage = `Hello, this is regarding your order #${orderNumber} from Virasat Club.`;
+  const waMessage = buildAdminOrderWhatsAppMessage({
+    orderId,
+    orderNumber,
+    customerName,
+    items,
+  });
   return (
     <span className="inline-flex items-center gap-1.5">
       <a
@@ -2000,7 +2018,10 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   <span>{formatPhoneNumber(order.shippingAddress?.phone || order.userId?.phone)}</span>
                   <PhoneActionLinks
                     phone={order.shippingAddress?.phone || order.userId?.phone}
+                    orderId={order._id}
                     orderNumber={order.orderNumber}
+                    customerName={order.shippingAddress?.fullName || order.userId?.name}
+                    items={order.items}
                   />
                 </div>
               )}
@@ -2022,7 +2043,10 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   <span>{formatPhoneNumber(order.shippingAddress.phone)}</span>
                   <PhoneActionLinks
                     phone={order.shippingAddress.phone}
+                    orderId={order._id}
                     orderNumber={order.orderNumber}
+                    customerName={order.shippingAddress?.fullName || order.userId?.name}
+                    items={order.items}
                   />
                 </div>
               )}
@@ -2032,7 +2056,10 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   <span>Alt Phone: {formatPhoneNumber(order.shippingAddress.alternatePhone)}</span>
                   <PhoneActionLinks
                     phone={order.shippingAddress.alternatePhone}
+                    orderId={order._id}
                     orderNumber={order.orderNumber}
+                    customerName={order.shippingAddress?.fullName || order.userId?.name}
+                    items={order.items}
                   />
                 </div>
               )}

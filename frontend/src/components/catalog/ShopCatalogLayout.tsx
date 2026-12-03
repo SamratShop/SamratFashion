@@ -8,6 +8,8 @@ import {
   SlidersHorizontal,
   X,
   ChevronDown,
+  Check,
+  ArrowUpDown,
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
@@ -42,6 +44,13 @@ const STORAGE_KEY_WIDTH = "threadvibe_shop_sidebar_width";
 const STORAGE_KEY_COLLAPSED = "threadvibe_shop_sidebar_collapsed";
 
 const SIZES = ["S", "M", "L", "XL", "2XL"];
+
+const SORT_OPTIONS = [
+  { value: "", label: "Featured" },
+  { value: "-createdAt", label: "Newest First" },
+  { value: "basePrice", label: "Price: Low to High" },
+  { value: "-basePrice", label: "Price: High to Low" },
+] as const;
 
 interface ShopCatalogLayoutProps {
   products?: ProductCardProps[];
@@ -96,6 +105,28 @@ export function ShopCatalogLayout({
 
   // Mobile / Tablet drawer state (<1024px)
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
+
+  // Custom Sort dropdown state & outside-click/Escape dismissal
+  const [sortOpen, setSortOpen] = useState<boolean>(false);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!sortOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setSortOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSortOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [sortOpen]);
 
   // Price slider / number input local state
   const currentMaxPrice = searchParams.get("maxPrice") || "";
@@ -278,8 +309,8 @@ export function ShopCatalogLayout({
     });
   };
 
-  const handleSortChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const val = e.target.value;
+  const handleSortChange = (val: string) => {
+    setSortOpen(false);
     setOptimisticSort(val || null);
     setPendingAction({ key: "sort", value: val });
 
@@ -666,9 +697,9 @@ export function ShopCatalogLayout({
           </button>
 
           {/* Results Count + Sort Dropdown */}
-          <div className="flex items-center gap-3 sm:gap-4 justify-between lg:justify-end w-full lg:w-auto">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-body-sm text-xs text-on-surface-variant whitespace-nowrap tabular-nums">
+          <div className="flex items-center gap-2.5 sm:gap-4 justify-between lg:justify-end w-full lg:w-auto min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1 lg:flex-initial">
+              <span className="font-body-sm text-xs text-on-surface-variant leading-snug sm:whitespace-nowrap tabular-nums">
                 {`Showing ${total} ${total === 1 ? "product" : "products"}${products.length > total ? ` (${products.length} colourways)` : ""}`}
               </span>
               {isPending && (
@@ -679,21 +710,58 @@ export function ShopCatalogLayout({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0" ref={sortMenuRef}>
               <span className="font-mono text-xs text-on-surface-variant uppercase hidden sm:inline">Sort:</span>
               <div className="relative">
-                <select
-                  value={optimisticSort ?? currentSort}
-                  onChange={handleSortChange}
+                <button
+                  type="button"
+                  onClick={() => setSortOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={sortOpen}
                   aria-label="Sort products by"
-                  className="appearance-none bg-surface-container-low border border-outline-variant/40 rounded-lg pl-3 pr-8 py-2 min-h-[44px] text-xs font-mono text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+                  className="flex items-center gap-2 bg-surface-container-lowest border border-outline-variant/50 hover:border-neutral-900/40 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-[44px] text-xs font-mono font-semibold text-on-surface transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer shadow-2xs"
                 >
-                  <option value="">Featured</option>
-                  <option value="-createdAt">Newest First</option>
-                  <option value="basePrice">Price: Low to High</option>
-                  <option value="-basePrice">Price: High to Low</option>
-                </select>
-                <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-on-surface-variant pointer-events-none" />
+                  <ArrowUpDown className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
+                  <span className="truncate max-w-[125px] sm:max-w-none">
+                    {SORT_OPTIONS.find((opt) => opt.value === (optimisticSort ?? currentSort))?.label || "Featured"}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-on-surface-variant shrink-0 transition-transform duration-150 ease-out ${
+                      sortOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {sortOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Sort products"
+                    style={{ transformOrigin: "top right" }}
+                    className="absolute right-0 top-full mt-1.5 w-52 bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-[0_12px_36px_rgba(15,23,42,0.12)] z-30 p-1.5 transition-[opacity,transform] duration-150 ease-out"
+                  >
+                    {SORT_OPTIONS.map((option) => {
+                      const activeSort = optimisticSort ?? currentSort;
+                      const isSelected = activeSort === option.value;
+                      return (
+                        <button
+                          key={option.value || "featured"}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => handleSortChange(option.value)}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-mono transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer text-left ${
+                            isSelected
+                              ? "bg-neutral-950 text-white font-bold"
+                              : "text-on-surface hover:bg-surface-container font-medium"
+                          }`}
+                        >
+                          <span>{option.label}</span>
+                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>

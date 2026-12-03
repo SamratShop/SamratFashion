@@ -640,7 +640,7 @@ export function PDPClient({
         />
       )}
 
-    <div className="flex flex-col lg:flex-row gap-8 lg:gap-10 max-w-container-max mx-auto w-full pb-20 lg:pb-12 items-start">
+    <div className="flex flex-col lg:flex-row gap-8 lg:gap-10 max-w-container-max mx-auto w-full pb-6 sm:pb-8 lg:pb-10 items-start">
 
       {/* ─── Image Gallery & Craftsmanship Column ─── */}
       <div className="w-full lg:w-[52%] flex flex-col gap-4 lg:sticky lg:top-24 self-start">
@@ -1316,7 +1316,7 @@ export function PDPClient({
     <ProductReviewsSection productId={product._id} />
 
     {/* ─── Frequently Asked Questions Section ─── */}
-    <section className="w-full mt-12 sm:mt-16 pt-10 sm:pt-14 border-t border-outline-variant/40 max-w-container-max mx-auto">
+    <section className="w-full mt-8 sm:mt-12 pt-8 sm:pt-12 border-t border-outline-variant/40 max-w-container-max mx-auto">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
         {/* Left Column: Heading & Eyebrow */}
         <div className="lg:col-span-4 space-y-6">

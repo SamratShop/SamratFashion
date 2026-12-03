@@ -75,7 +75,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
     return (
       <section
         id="reviews"
-        className="w-full mt-12 sm:mt-16 pt-10 sm:pt-14 border-t border-outline-variant/40 max-w-container-max mx-auto"
+        className="w-full mt-2 sm:mt-4 pt-8 sm:pt-12 border-t border-outline-variant/40 max-w-container-max mx-auto"
       >
         <div className="animate-pulse space-y-6">
           <div className="h-6 bg-surface-container rounded-md w-48" />
@@ -90,7 +90,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
   return (
     <section
       id="reviews"
-      className="w-full mt-12 sm:mt-16 pt-10 sm:pt-14 border-t border-outline-variant/40 max-w-container-max mx-auto"
+      className="w-full mt-2 sm:mt-4 pt-8 sm:pt-12 border-t border-outline-variant/40 max-w-container-max mx-auto"
     >
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">

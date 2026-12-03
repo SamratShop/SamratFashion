@@ -925,7 +925,7 @@ function AdminOrdersContent() {
             Manage customer orders, track payments, update fulfillment stages, and monitor delivery logistics.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 flex-wrap justify-end">
+        <div className="flex items-center gap-2.5 flex-wrap justify-start md:justify-end">
           {/* Export Dropdown */}
           <div className="relative" ref={exportMenuRef}>
             <button
@@ -940,7 +940,7 @@ function AdminOrdersContent() {
                 setPaymentOpen(false);
               }}
               disabled={!!exportingRange}
-              className="flex items-center gap-1.5 px-3.5 py-2 border border-outline-variant/60 text-on-surface text-xs font-bold rounded-lg hover:bg-surface-container transition-colors disabled:opacity-60 disabled:cursor-not-allowed shadow-xs"
+              className="flex items-center gap-1.5 px-3.5 py-2 border border-outline-variant/60 text-on-surface text-xs font-bold rounded-lg hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-60 disabled:cursor-not-allowed shadow-xs cursor-pointer"
               aria-haspopup="menu"
               aria-expanded={exportOpen}
             >
@@ -951,8 +951,7 @@ function AdminOrdersContent() {
 
             {exportOpen && (
               <div
-                style={{ transformOrigin: "top right" }}
-                className="absolute right-0 top-full mt-1.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-[0_12px_40px_rgba(15,23,42,0.12)] z-30 w-[280px] overflow-hidden p-1 transition-[opacity,transform] duration-150 ease-out"
+                className="absolute left-0 md:left-auto md:right-0 top-full mt-1.5 bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-[0_12px_40px_rgba(15,23,42,0.12)] z-30 w-[calc(100vw-1.75rem)] max-w-[300px] sm:w-[280px] max-h-[75vh] overflow-y-auto sm:max-h-none p-1 origin-top-left md:origin-top-right transition-[opacity,transform] duration-150 ease-out"
                 role="menu"
               >
                 <div className="p-2.5 border-b border-outline-variant/20 space-y-2">
@@ -1041,7 +1040,7 @@ function AdminOrdersContent() {
 
           <button
             onClick={() => fetchOrders()}
-            className="flex items-center gap-1.5 px-3.5 py-2 border border-outline-variant/60 text-on-surface text-xs font-bold rounded-lg hover:bg-surface-container transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 border border-outline-variant/60 text-on-surface text-xs font-bold rounded-lg hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] shadow-xs cursor-pointer"
           >
             <span className="material-symbols-outlined text-[17px] text-on-surface-variant">refresh</span>
             Refresh

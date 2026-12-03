@@ -24,7 +24,7 @@ export function PDPRecommendations({
   return (
     <section
       aria-label="Complete The Look recommendations"
-      className="max-w-container-max mx-auto w-full pt-12 pb-16 border-t border-outline-variant/30"
+      className="max-w-container-max mx-auto w-full mt-8 sm:mt-12 pt-8 sm:pt-12 pb-0 border-t border-outline-variant/30"
     >
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8">
         <div>

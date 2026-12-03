@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { Check, Copy, Link2, Mail, Share2, X } from "lucide-react";
+import { openShareTarget } from "@/lib/shareUtils";
 
 interface ProductShareModalProps {
   isOpen: boolean;
@@ -86,10 +87,14 @@ export function ProductShareModal({
     };
   }, [isOpen, onClose]);
 
-  const openShareWindow = useCallback((url: string) => {
-    if (!url) return;
-    window.open(url, "_blank", "noopener,noreferrer");
-  }, []);
+  const openShareWindow = useCallback(
+    (url: string) => {
+      if (!url) return;
+      openShareTarget(url);
+      onClose();
+    },
+    [onClose]
+  );
 
   const copyLink = useCallback(async () => {
     if (!productUrl) return;
