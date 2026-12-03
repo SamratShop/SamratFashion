@@ -5,7 +5,7 @@ import { useCartStore } from "@/store/useCartStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Circle, Plus, X, BadgeCheck, MapPin, Truck, Lock } from "lucide-react";
 import Image from "next/image";
@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
 import { resolveCheckoutVerificationRoute } from "@/lib/checkoutRouting";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import { toast } from "sonner";
 
 function loadRazorpayScript(): Promise<boolean> {
@@ -160,6 +161,20 @@ export function CheckoutClient() {
   });
   const [newAddrErrors, setNewAddrErrors] = useState<Record<string, string>>({});
   const [isSavingAddr, setIsSavingAddr] = useState(false);
+  const hasRestoredAddrDraftRef = useRef(false);
+
+  useEffect(() => {
+    const draft = loadFormDraft<typeof newAddrForm>("checkout_new_address");
+    if (draft) {
+      setNewAddrForm((prev) => ({ ...prev, ...draft }));
+    }
+    hasRestoredAddrDraftRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!hasRestoredAddrDraftRef.current) return;
+    saveFormDraft("checkout_new_address", newAddrForm);
+  }, [newAddrForm]);
 
   const handleSaveNewAddress = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -207,6 +222,7 @@ export function CheckoutClient() {
       if (saved?._id) {
         setSelectedAddressId(saved._id);
       }
+      clearFormDraft("checkout_new_address");
       setIsAddAddressOpen(false);
       setNewAddrForm({
         fullName: "",

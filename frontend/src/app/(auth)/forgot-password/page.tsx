@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { api } from "@/lib/api";
+import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 
 const forgotPasswordSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -29,10 +30,30 @@ export default function ForgotPasswordPage() {
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<ForgotPasswordFormValues>({
     resolver: zodResolver(forgotPasswordSchema),
   });
+
+  const hasRestoredDraftRef = useRef(false);
+
+  useEffect(() => {
+    const draft = loadFormDraft<{ email?: string }>("auth_forgot_password");
+    if (draft?.email) {
+      setValue("email", draft.email);
+    }
+    hasRestoredDraftRef.current = true;
+  }, [setValue]);
+
+  useEffect(() => {
+    const subscription = watch((values) => {
+      if (!hasRestoredDraftRef.current) return;
+      saveFormDraft("auth_forgot_password", { email: values.email || "" });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch]);
 
   const onSubmit = async (data: ForgotPasswordFormValues) => {
     if (captchaRequired && !captchaToken) {
@@ -52,6 +73,7 @@ export default function ForgotPasswordPage() {
       });
       
       if (response.data.success) {
+        clearFormDraft("auth_forgot_password");
         setSuccessMessage(response.data.message);
         const resetToken = response.data.data?.resetToken;
         if (typeof resetToken === "string" && resetToken) {
