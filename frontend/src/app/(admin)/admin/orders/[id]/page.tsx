@@ -15,6 +15,7 @@ import {
   getTrackingEventStatusVisual,
   groupTrackingEventsByIstDate,
 } from "@/lib/trackingHistory";
+import { isOrderArchivable } from "@/lib/orderArchive";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -416,6 +417,28 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       await fetchOrder(); // Reload
     } catch (err: any) {
       setActionError(err.response?.data?.message || "Failed to update status");
+    } finally {
+      setStatusLoading(false);
+      setOperationAction(null);
+    }
+  };
+
+  const handleToggleArchive = async (archived: boolean) => {
+    setOperationAction(archived ? "archive_order" : "restore_order");
+    setStatusLoading(true);
+    setActionError("");
+    try {
+      await api.patch("/admin/orders/bulk-archive", {
+        orderIds: [orderId],
+        archived,
+      });
+      toast.success(archived ? "Order moved to Archived" : "Order restored from Archived");
+      await fetchOrder();
+    } catch (err: any) {
+      setActionError(
+        err.response?.data?.message ||
+          (archived ? "Failed to archive order" : "Failed to restore order")
+      );
     } finally {
       setStatusLoading(false);
       setOperationAction(null);
@@ -951,6 +974,12 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 Partially Cancelled
               </span>
             )}
+            {order.isArchived && (
+              <span className="px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold uppercase tracking-wider bg-neutral-200 text-neutral-800 border border-neutral-300 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[12px]">inventory_2</span>
+                Archived
+              </span>
+            )}
             <span className={`px-2.5 py-0.5 border rounded-full font-label-caps text-[10px] font-bold flex items-center gap-1 ${getStatusBadgeClass(order.status)}`}>
               {formatStatusLabel(order.status)}
             </span>
@@ -991,6 +1020,34 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
             </span>
             <span>{downloadingInvoice ? "Generating..." : "Tax Invoice"}</span>
           </button>
+
+          {order.isArchived ? (
+            <button
+              type="button"
+              onClick={() => handleToggleArchive(false)}
+              disabled={statusLoading}
+              className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-surface-container-high border border-outline-variant/40 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
+              title="Restore order back to active Orders list"
+            >
+              <span className={`material-symbols-outlined text-[18px] ${operationAction === "restore_order" ? "animate-spin" : ""}`}>
+                {operationAction === "restore_order" ? "sync" : "unarchive"}
+              </span>
+              <span>{operationAction === "restore_order" ? "Restoring..." : "Restore Order"}</span>
+            </button>
+          ) : isOrderArchivable(order) ? (
+            <button
+              type="button"
+              onClick={() => handleToggleArchive(true)}
+              disabled={statusLoading}
+              className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-surface-container-high border border-outline-variant/40 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
+              title="Move failed/expired order to Archived"
+            >
+              <span className={`material-symbols-outlined text-[18px] ${operationAction === "archive_order" ? "animate-spin" : ""}`}>
+                {operationAction === "archive_order" ? "sync" : "archive"}
+              </span>
+              <span>{operationAction === "archive_order" ? "Archiving..." : "Archive Order"}</span>
+            </button>
+          ) : null}
 
           {/* Routine Workflow Progress Actions */}
           {order.status === 'CONFIRMED' && (

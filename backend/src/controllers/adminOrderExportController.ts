@@ -123,6 +123,14 @@ function escapeRegex(value: string): string {
 function buildQuery(req: Request, dateRange: DateRange): Record<string, unknown> {
   const query: Record<string, unknown> = {};
 
+  const archivedParam =
+    typeof req.query.archived === 'string' ? req.query.archived.trim().toLowerCase() : '';
+  if (archivedParam === 'true') {
+    query.isArchived = true;
+  } else if (archivedParam !== 'all') {
+    query.isArchived = { $ne: true };
+  }
+
   if (typeof req.query.status === 'string' && req.query.status.trim()) {
     query.status = req.query.status.trim().toUpperCase();
   }
