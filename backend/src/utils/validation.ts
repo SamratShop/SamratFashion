@@ -1,5 +1,6 @@
 import { z } from "zod";
 import crypto from "crypto";
+import { normalizeIndianPhone } from "./phone";
 
 const COMMON_PASSWORDS = new Set([
   "password", "password123", "password1", "password12", "pass1234",
@@ -49,7 +50,6 @@ export async function checkPwnedPassword(password: string): Promise<boolean> {
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters long")
   .max(72, "Password must be at most 72 characters long") // bcrypt truncates past 72 bytes
-  .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
   .regex(/[a-z]/, "Password must contain at least one lowercase letter")
   .regex(/[0-9]/, "Password must contain at least one number")
   .refine((val) => !isCommonPassword(val), {
@@ -59,13 +59,54 @@ const passwordSchema = z.string().min(8, "Password must be at least 8 characters
 export const registerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   email: z.string().email("Invalid email address"),
-  phone: z.string().optional(),
+  phone: z
+    .string()
+    .optional()
+    .refine((val) => !val || Boolean(normalizeIndianPhone(val)), {
+      message: "Please enter a valid 10-digit Indian mobile number",
+    }),
   password: passwordSchema,
 });
 
 export const loginSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  identifier: z.string().trim().min(1).optional(),
+  email: z.string().trim().min(1).optional(),
   password: z.string().min(1, "Password is required"),
+}).refine((data) => Boolean(data.identifier || data.email), {
+  message: "Email or mobile number is required",
+  path: ["identifier"],
+});
+
+const indianPhoneField = z
+  .string()
+  .trim()
+  .refine((val) => Boolean(normalizeIndianPhone(val)), {
+    message: "Please enter a valid 10-digit Indian mobile number",
+  });
+
+const sixDigitOtpField = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, "Please enter a valid 6-digit OTP");
+
+export const sendPhoneOtpSchema = z.object({
+  phone: indianPhoneField,
+});
+
+export const verifyPhoneOtpSchema = z.object({
+  phone: indianPhoneField,
+  otp: sixDigitOtpField,
+});
+
+export const loginOtpSchema = z.object({
+  phone: indianPhoneField,
+  otp: sixDigitOtpField,
+});
+
+export const phoneResetPasswordSchema = z.object({
+  phone: indianPhoneField,
+  otp: sixDigitOtpField,
+  newPassword: passwordSchema,
 });
 
 export const forgotPasswordSchema = z.object({

@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2, MessageCircle, RotateCw, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
@@ -15,9 +15,9 @@ import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { sanitizeLoginRedirect } from "@/lib/authRedirect";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
+import { normalizeIndianPhone, extractApiError } from "@/lib/phone";
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters long")
-  .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
   .regex(/[a-z]/, "Password must contain at least one lowercase letter")
   .regex(/[0-9]/, "Password must contain at least one number");
 
@@ -27,7 +27,7 @@ const registerSchema = z.object({
   phone: z
     .string()
     .optional()
-    .refine((val) => !val || /^[6-9]\d{9}$/.test(val.replace(/\s+/g, "").replace(/^\+91/, "")), {
+    .refine((val) => !val || Boolean(normalizeIndianPhone(val)), {
       message: "Please enter a valid 10-digit Indian mobile number",
     }),
   password: passwordSchema,
@@ -54,6 +54,21 @@ function RegisterForm() {
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+
+  // Post-registration phone OTP verification state (only when a phone was entered)
+  const [phoneVerifyStep, setPhoneVerifyStep] = useState<{ email: string; phone: string } | null>(null);
+  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [phoneResendCooldown, setPhoneResendCooldown] = useState(0);
+  const [phoneVerifySuccess, setPhoneVerifySuccess] = useState(false);
+
+  useEffect(() => {
+    if (phoneResendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setPhoneResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [phoneResendCooldown]);
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -118,10 +133,11 @@ function RegisterForm() {
       setIsLoading(true);
       setApiError("");
 
+      const normalizedPhone = data.phone ? normalizeIndianPhone(data.phone) || undefined : undefined;
       const payload = {
         name: data.name,
         email: data.email,
-        phone: data.phone || undefined,
+        phone: normalizedPhone,
         password: data.password,
         captchaToken: captchaToken || undefined,
       };
@@ -133,25 +149,81 @@ function RegisterForm() {
         if (response.data.data?.user) {
           setUser(response.data.data.user);
         }
-        router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
+        if (normalizedPhone) {
+          setCaptchaToken("");
+          setCaptchaResetKey((key) => key + 1);
+          setPhoneVerifyStep({ email: data.email, phone: normalizedPhone });
+        } else {
+          router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
+        }
       }
     } catch (error: unknown) {
       // Turnstile tokens are single-use; request a fresh one after any failure.
       setCaptchaToken("");
       setCaptchaResetKey((key) => key + 1);
-      let msg = "An unexpected error occurred. Please try again.";
-      if (error && typeof error === "object" && "response" in error) {
-        const resp = error.response;
-        if (resp && typeof resp === "object" && "data" in resp) {
-          const data = resp.data;
-          if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
-            msg = data.message;
-          }
-        }
-      } else if (error instanceof Error) {
-        msg = error.message;
+      setApiError(extractApiError(error));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSendPhoneOtp = async () => {
+    if (!phoneVerifyStep || phoneResendCooldown > 0) return;
+    if (captchaRequired && !captchaToken) {
+      setApiError("Please complete the CAPTCHA verification and try again.");
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      setApiError("");
+      await api.post("/auth/phone/send-otp", {
+        phone: phoneVerifyStep.phone,
+        captchaToken: captchaToken || undefined,
+      });
+      setPhoneOtpSent(true);
+      setPhoneResendCooldown(60);
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
+    } catch (error: unknown) {
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
+      setApiError(extractApiError(error, "Failed to send WhatsApp OTP. Please try again."));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!phoneVerifyStep) return;
+    if (!/^\d{6}$/.test(phoneOtp.trim())) {
+      setApiError("Please enter the 6-digit OTP sent to your WhatsApp.");
+      return;
+    }
+    if (captchaRequired && !captchaToken) {
+      setApiError("Please complete the CAPTCHA verification and try again.");
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      setApiError("");
+      const res = await api.post("/auth/phone/verify-otp", {
+        phone: phoneVerifyStep.phone,
+        otp: phoneOtp.trim(),
+        captchaToken: captchaToken || undefined,
+      });
+      if (res.data.success) {
+        setPhoneVerifySuccess(true);
+        setTimeout(() => {
+          router.push(`/verify-email?email=${encodeURIComponent(phoneVerifyStep.email)}`);
+        }, 1200);
       }
-      setApiError(msg);
+    } catch (error: unknown) {
+      setCaptchaToken("");
+      setCaptchaResetKey((key) => key + 1);
+      setApiError(extractApiError(error, "Invalid or expired OTP. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -165,6 +237,128 @@ function RegisterForm() {
           <p className="text-sm text-on-surface-variant">
             {isAuthenticated ? "You are already signed in. Redirecting…" : "Checking your session…"}
           </p>
+        </div>
+      </AuthPageShell>
+    );
+  }
+
+  if (phoneVerifyStep) {
+    return (
+      <AuthPageShell backHref="/" backLabel="Back to store">
+        <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-5 sm:p-6 space-y-5">
+            <div className="text-center space-y-2">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">
+                VIRASAT CLUB // WHATSAPP OTP
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
+                VERIFY PHONE
+              </h1>
+              <p className="text-xs font-mono text-on-surface-variant">
+                VERIFY +91 {phoneVerifyStep.phone} TO ENABLE PHONE LOGIN
+              </p>
+            </div>
+
+            {apiError && (
+              <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
+                {apiError}
+              </div>
+            )}
+
+            {phoneVerifySuccess ? (
+              <div className="p-4 bg-green-50 text-green-700 border border-green-200 rounded-md text-sm flex items-center justify-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
+                <span>Phone verified! Continuing to email verification...</span>
+              </div>
+            ) : !phoneOtpSent ? (
+              <div className="space-y-4">
+                <TurnstileWidget
+                  action="phone_send_otp"
+                  resetKey={captchaResetKey}
+                  onToken={setCaptchaToken}
+                  onExpire={() => setCaptchaToken("")}
+                  onError={(message) => setApiError(message)}
+                />
+                <Button
+                  type="button"
+                  onClick={handleSendPhoneOtp}
+                  className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs active:scale-[0.98] transition-[transform,background-color] duration-150"
+                  disabled={isLoading}
+                >
+                  {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <MessageCircle className="h-4 w-4 mr-2" />}
+                  Send WhatsApp OTP
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/verify-email?email=${encodeURIComponent(phoneVerifyStep.email)}`)}
+                  className="w-full text-center text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline py-1"
+                >
+                  Skip for now &amp; verify email
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleVerifyPhoneOtp} className="space-y-4">
+                <div className="p-3 bg-green-50/80 border border-green-200 rounded-md text-xs text-green-800 flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4 shrink-0 text-green-700" />
+                  <span>WhatsApp par OTP bheja gaya hai, WhatsApp check karo</span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium" htmlFor="register-phone-otp">
+                    6-Digit OTP
+                  </label>
+                  <input
+                    id="register-phone-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={phoneOtp}
+                    onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, ""))}
+                    placeholder="123456"
+                    className="flex h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-center text-xl font-mono tracking-[0.45em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    autoFocus
+                  />
+                </div>
+
+                <TurnstileWidget
+                  action="phone_verify_otp"
+                  resetKey={captchaResetKey}
+                  onToken={setCaptchaToken}
+                  onExpire={() => setCaptchaToken("")}
+                  onError={(message) => setApiError(message)}
+                />
+
+                <Button
+                  type="submit"
+                  className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs active:scale-[0.98] transition-[transform,background-color] duration-150"
+                  disabled={isLoading || phoneOtp.length < 6}
+                >
+                  {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Verify Phone &amp; Continue
+                </Button>
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSendPhoneOtp}
+                    disabled={phoneResendCooldown > 0 || isLoading}
+                    className="font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline flex items-center gap-1 tabular-nums"
+                  >
+                    <RotateCw className="h-3 w-3" />
+                    {phoneResendCooldown > 0 ? `Resend in ${phoneResendCooldown}s` : "Resend OTP"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/verify-email?email=${encodeURIComponent(phoneVerifyStep.email)}`)}
+                    className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+                  >
+                    Skip to email verification
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       </AuthPageShell>
     );
@@ -273,7 +467,7 @@ function RegisterForm() {
                 </button>
               </div>
               <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                Must be at least 8 characters with 1 uppercase letter, 1 lowercase letter, and 1 number.
+                Must be at least 8 characters with 1 lowercase letter and 1 number.
               </p>
               {errors.password && <p className="text-xs text-red-500">{errors.password.message}</p>}
             </div>

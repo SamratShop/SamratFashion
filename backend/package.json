@@ -17,6 +17,7 @@
     "seed": "ts-node src/seeder.ts",
     "test:guard": "tsc && node dist/tests/test-db-guard.test.js",
     "test:auth-verification": "tsc && node dist/tests/auth-email-verification-and-reset.test.js",
+    "test:phone-otp": "tsc && node dist/tests/auth-phone-otp.test.js",
     "test:auth-rate-limit": "tsc && node dist/tests/auth-rate-limit.test.js",
     "test:captcha": "tsc && node dist/tests/turnstile-captcha.test.js",
     "test:google-auth": "tsc && node dist/tests/google-auth.test.js",

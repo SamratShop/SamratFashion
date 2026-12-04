@@ -11,6 +11,10 @@ import {
   verifyEmail,
   resendVerification,
   googleAuth,
+  sendPhoneOtp,
+  verifyPhoneOtp,
+  loginWithOtp,
+  resetPasswordWithPhoneOtp,
 } from "../controllers/authController";
 import { requireAuth } from "../middleware/auth";
 import { requireTurnstile } from "../middleware/turnstile";
@@ -24,6 +28,9 @@ import {
   resetPasswordLimiter,
   refreshLimiter,
   logoutLimiter,
+  phoneOtpSendLimiter,
+  phoneOtpSendAccountLimiter,
+  verifyPhoneAccountLimiter,
 } from "../middleware/rateLimiters";
 import { cookieOriginGuard } from "../middleware/cookieOriginGuard";
 
@@ -79,6 +86,38 @@ router.post(
   loginLimiter,
   requireTurnstile("google", { skipIf: (req) => Boolean(req.body?.credential) }),
   googleAuth
+);
+router.post(
+  "/phone/send-otp",
+  cookieOriginGuard,
+  phoneOtpSendLimiter,
+  phoneOtpSendAccountLimiter,
+  requireTurnstile("phone_send_otp"),
+  sendPhoneOtp
+);
+router.post(
+  "/phone/verify-otp",
+  cookieOriginGuard,
+  verifyLimiter,
+  verifyPhoneAccountLimiter,
+  requireTurnstile("phone_verify_otp"),
+  verifyPhoneOtp
+);
+router.post(
+  "/login-otp",
+  cookieOriginGuard,
+  loginLimiter,
+  loginAccountLimiter,
+  requireTurnstile("login_otp"),
+  loginWithOtp
+);
+router.post(
+  "/phone/reset-password",
+  cookieOriginGuard,
+  resetPasswordLimiter,
+  verifyPhoneAccountLimiter,
+  requireTurnstile("phone_reset_password"),
+  resetPasswordWithPhoneOtp
 );
 
 export default router;
