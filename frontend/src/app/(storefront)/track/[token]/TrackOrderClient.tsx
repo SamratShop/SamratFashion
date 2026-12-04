@@ -144,7 +144,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
         <div className="w-12 h-12 rounded-full bg-surface-container-high border border-outline-variant/40 flex items-center justify-center mb-4">
           <RefreshCw className="w-6 h-6 text-primary animate-spin" />
         </div>
-        <h1 className="font-headline-sm text-xl font-black uppercase tracking-tight text-on-surface">
+        <h1 className="font-headline-sm text-xl font-bold uppercase tracking-tight text-on-surface">
           Verifying Tracking Link...
         </h1>
         <p className="font-body-md text-xs sm:text-sm text-neutral-500 mt-1">
@@ -174,7 +174,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
           </div>
 
           <div className="space-y-2">
-            <h1 className="font-headline-sm text-2xl font-black uppercase tracking-tight text-on-surface">
+            <h1 className="font-headline-sm text-2xl font-bold uppercase tracking-tight text-on-surface">
               {errorCode === "REVOKED"
                 ? "Tracking Access Revoked"
                 : errorCode === "EXPIRED"
@@ -231,7 +231,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
             <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-widest text-neutral-500 font-bold block mb-1">
               Live Order Tracking
             </span>
-            <h1 className="font-headline-lg text-2xl sm:text-3xl font-black uppercase tracking-tight text-on-surface">
+            <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold uppercase tracking-tight text-on-surface">
               Order #{data.orderNumber}
             </h1>
           </div>
@@ -272,7 +272,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
       {/* Delivery Progress Timeline */}
       {!isCancelled && (
         <section className="bg-surface border border-outline-variant/30 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <h2 className="font-headline-sm text-base font-black uppercase tracking-tight text-on-surface mb-6">
+          <h2 className="font-headline-sm text-base font-bold uppercase tracking-tight text-on-surface mb-6">
             Delivery Lifecycle
           </h2>
 
@@ -327,7 +327,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
               <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 font-bold block mb-1">
                 Logistics Partner
               </span>
-              <h3 className="font-headline-sm text-lg font-black uppercase text-on-surface">
+              <h3 className="font-headline-sm text-lg font-bold uppercase text-on-surface">
                 {data.shipment.carrier}
               </h3>
               <p className="font-mono text-xs text-neutral-600 mt-0.5">
@@ -398,7 +398,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
       {/* Package Contents */}
       <section className="bg-surface border border-outline-variant/30 rounded-2xl overflow-hidden shadow-sm">
         <div className="px-6 py-4 bg-surface-container-low border-b border-outline-variant/30">
-          <h2 className="font-headline-sm text-base font-black uppercase tracking-tight text-on-surface">
+          <h2 className="font-headline-sm text-base font-bold uppercase tracking-tight text-on-surface">
             Items in This Package ({data.items.length})
           </h2>
         </div>

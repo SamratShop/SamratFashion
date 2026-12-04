@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { Download, Search, FileText, ChevronLeft, ChevronRight } from "lucide-react";
 import { downloadOrViewInvoicePdf } from "@/lib/invoiceHelper";
 import { toast } from "sonner";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 interface InvoiceItem {
   _id: string;
@@ -102,25 +103,13 @@ export default function AdminInvoicesPage() {
     }
   };
 
-  const getStatusBadge = (st: string) => {
-    switch (st) {
-      case "ISSUED":
-        return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400";
-      case "REFUNDED":
-        return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400";
-      case "VOID":
-        return "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400";
-      default:
-        return "bg-surface-container text-on-surface border-outline-variant/40";
-    }
-  };
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Tax Invoice Register
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -244,14 +233,11 @@ export default function AdminInvoicesPage() {
             <div className="py-12 text-center text-xs font-mono text-neutral-500 uppercase font-bold">No invoices found</div>
           ) : (
             invoices.map((inv) => {
-              const badgeClass = getStatusBadge(inv.status);
               return (
                 <div key={inv._id} className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-primary">#{inv.invoiceNumber}</span>
-                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${badgeClass}`}>
-                      {inv.status}
-                    </span>
+                    <AdminStatusBadge status={inv.status} />
                   </div>
 
                   <div className="flex items-start justify-between gap-2 text-xs">
@@ -356,9 +342,7 @@ export default function AdminInvoicesPage() {
                       ) : null}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${getStatusBadge(inv.status)}`}>
-                        {inv.status}
-                      </span>
+                      <AdminStatusBadge status={inv.status} />
                     </td>
                     <td className="py-3.5 px-4 font-mono text-neutral-500 text-[11px] uppercase whitespace-nowrap">
                       {inv.paymentSnapshot?.provider || "ONLINE"}

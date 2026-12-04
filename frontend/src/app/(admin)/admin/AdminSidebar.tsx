@@ -248,7 +248,7 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
         {/* Header */}
         <div className="px-6 pb-4 border-b border-outline-variant/40 mb-3 flex flex-col gap-1">
           <div className="flex items-center justify-between">
-            <h1 className="font-headline-sm text-base font-black text-on-surface tracking-tight uppercase">
+            <h1 className="font-headline-sm text-base font-bold text-on-surface tracking-tight uppercase">
               Operations Hub
             </h1>
             {/* Mobile close button */}

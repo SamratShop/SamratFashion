@@ -165,7 +165,7 @@ export default function AccountHubClient() {
               {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="font-headline-lg text-xl sm:text-2xl md:text-3xl font-extrabold text-on-surface [overflow-wrap:anywhere]">
+              <h1 className="font-headline-lg text-xl sm:text-2xl md:text-3xl font-bold text-on-surface [overflow-wrap:anywhere]">
                 Welcome back, {user?.name || "Customer"}!
               </h1>
               <div className="text-xs text-on-surface-variant font-label-caps mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[40px]">
@@ -240,7 +240,7 @@ export default function AccountHubClient() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <Link href="/account/orders" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Orders</p>
-            <div className="text-2xl font-extrabold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <div className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
               {isDataLoading ? (
                 <span className="inline-block h-7 w-10 rounded bg-surface-container-high animate-pulse align-middle" aria-label="Loading orders count" />
               ) : (
@@ -251,21 +251,21 @@ export default function AccountHubClient() {
 
           <Link href="/account/addresses" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Addresses</p>
-            <p className="text-2xl font-extrabold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <p className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
               {addresses.length}
             </p>
           </Link>
 
           <Link href="/account/wishlist" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Wishlist</p>
-            <p className="text-2xl font-extrabold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <p className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
               {wishlistItems.length}
             </p>
           </Link>
 
           <Link href="/account/reviews" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Reviews</p>
-            <div className="text-2xl font-extrabold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <div className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
               {isDataLoading ? (
                 <span className="inline-block h-7 w-10 rounded bg-surface-container-high animate-pulse align-middle" aria-label="Loading reviews count" />
               ) : (

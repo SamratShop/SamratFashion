@@ -34,7 +34,7 @@ export function PDPRecommendations({
               Curated Pairing
             </span>
           </div>
-          <h2 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             {recommendationTitle || "Complete The Look"}
           </h2>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl mt-1">

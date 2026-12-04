@@ -473,7 +473,7 @@ export default function AdminTeamPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-outline-variant/40">
         <div>
-          <h1 className="font-headline-sm text-xl sm:text-2xl font-black text-on-surface tracking-tight uppercase flex items-center gap-2">
+          <h1 className="font-headline-sm text-xl sm:text-2xl font-bold text-on-surface tracking-tight uppercase flex items-center gap-2">
             <Shield className="w-5 h-5 sm:w-6 sm:h-6 text-primary shrink-0" />
             <span>Team &amp; Access Control</span>
           </h1>

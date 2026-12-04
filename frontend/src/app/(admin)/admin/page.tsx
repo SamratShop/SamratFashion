@@ -604,28 +604,41 @@ export default function AdminDashboard() {
   }, [salesPreset, fetchSalesRange, refreshKey]);
 
   const getPaymentBadge = (status: string) => {
-    switch (status) {
-      case "PAID": return "bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold";
-      case "FAILED": return "bg-red-50 text-red-700 border border-red-300 font-bold";
-      default: return "bg-neutral-100 text-neutral-800 border border-neutral-300 font-medium";
+    switch (status?.toUpperCase()) {
+      case "PAID":
+        return "bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold";
+      case "FAILED":
+        return "bg-rose-50 text-rose-700 border border-rose-200 font-semibold";
+      case "PENDING":
+        return "bg-amber-50 text-amber-800 border border-amber-200 font-semibold";
+      case "REFUNDED":
+        return "bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold";
+      default:
+        return "bg-slate-100 text-slate-700 border border-slate-300 font-semibold";
     }
   };
 
   const getOrderBadge = (status: string) => {
     switch (status?.toUpperCase()) {
       case "DELIVERED":
-        return "bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold";
+        return "bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold";
       case "SHIPPED":
+        return "bg-blue-50 text-blue-700 border border-blue-200 font-semibold";
       case "CONFIRMED":
+        return "bg-sky-50 text-sky-700 border border-sky-200 font-semibold";
       case "PROCESSING":
-        return "bg-blue-50 text-blue-800 border border-blue-300 font-bold";
+        return "bg-violet-50 text-violet-700 border border-violet-200 font-semibold";
       case "PENDING":
-        return "bg-amber-50 text-amber-800 border border-amber-300 font-medium";
+        return "bg-amber-50 text-amber-800 border border-amber-200 font-semibold";
+      case "RETURN_REQUESTED":
+        return "bg-orange-50 text-orange-700 border border-orange-200 font-semibold";
+      case "RETURNED":
+        return "bg-cyan-50 text-cyan-700 border border-cyan-200 font-semibold";
       case "CANCELLED":
       case "EXPIRED":
-        return "bg-red-50 text-red-700 border border-red-300 font-bold";
+        return "bg-rose-50 text-rose-700 border border-rose-200 font-semibold";
       default:
-        return "bg-neutral-100 text-neutral-800 border border-neutral-300 font-medium";
+        return "bg-slate-100 text-slate-700 border border-slate-300 font-semibold";
     }
   };
 
@@ -702,27 +715,42 @@ export default function AdminDashboard() {
       case "REQUESTED":
         return {
           label: "New Request",
-          cls: "bg-amber-50 text-amber-900 border border-amber-300 font-bold",
+          cls: "bg-amber-50 text-amber-800 border border-amber-200 font-semibold",
         };
       case "APPROVED":
         return {
           label: "Approved · Pickup",
-          cls: "bg-blue-50 text-blue-800 border border-blue-300 font-semibold",
+          cls: "bg-sky-50 text-sky-700 border border-sky-200 font-semibold",
         };
       case "RECEIVED":
         return {
           label: "Received",
-          cls: "bg-indigo-50 text-indigo-800 border border-indigo-300 font-semibold",
+          cls: "bg-blue-50 text-blue-700 border border-blue-200 font-semibold",
         };
       case "INSPECTING":
         return {
           label: "Inspecting",
-          cls: "bg-violet-50 text-violet-800 border border-violet-300 font-semibold",
+          cls: "bg-violet-50 text-violet-700 border border-violet-200 font-semibold",
+        };
+      case "ACCEPTED":
+        return {
+          label: "Accepted",
+          cls: "bg-teal-50 text-teal-700 border border-teal-200 font-semibold",
+        };
+      case "COMPLETED":
+        return {
+          label: "Completed",
+          cls: "bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold",
+        };
+      case "REJECTED":
+        return {
+          label: "Rejected",
+          cls: "bg-rose-50 text-rose-700 border border-rose-200 font-semibold",
         };
       default:
         return {
           label: status,
-          cls: "bg-neutral-100 text-neutral-800 border border-neutral-300 font-medium",
+          cls: "bg-slate-100 text-slate-700 border border-slate-300 font-semibold",
         };
     }
   };
@@ -1111,7 +1139,7 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-8 pt-1">
           <div className="flex flex-col gap-1 p-4 rounded-xl bg-surface-container-low border border-outline-variant/40">
             <span className="text-xs font-medium text-on-surface-variant">Today&apos;s Revenue (Paid)</span>
-            <div className="text-3xl sm:text-4xl font-black text-on-surface tracking-[-0.02em] tabular-nums">
+            <div className="text-3xl sm:text-4xl font-bold text-on-surface tracking-[-0.02em] tabular-nums">
               ₹{(metrics.todayRevenue ?? 0).toLocaleString("en-IN")}
             </div>
             <p className={`text-xs sm:text-sm font-medium mt-1 tabular-nums ${
@@ -1123,7 +1151,7 @@ export default function AdminDashboard() {
 
           <div className="flex flex-col gap-1 p-4 rounded-xl bg-surface-container-low border border-outline-variant/40">
             <span className="text-xs font-medium text-on-surface-variant">Today&apos;s Orders</span>
-            <div className="text-3xl sm:text-4xl font-black text-on-surface tracking-[-0.02em] tabular-nums">
+            <div className="text-3xl sm:text-4xl font-bold text-on-surface tracking-[-0.02em] tabular-nums">
               {(metrics.todayOrders ?? 0).toLocaleString()}
             </div>
             <p className="text-xs sm:text-sm text-on-surface-variant mt-1 tabular-nums">
@@ -1796,13 +1824,13 @@ export default function AdminDashboard() {
               <div className="absolute left-8 right-0 top-3/4 h-px bg-outline-variant/30"></div>
               <div className="ml-10 w-full flex justify-between items-end h-full px-2 gap-1 group">
                 {[
-                  { label: "Pending", value: chartSource.pendingOrders, color: "bg-secondary/40 hover:bg-secondary" },
-                  { label: "Confirmed", value: chartSource.confirmedOrders, color: "bg-primary/30 hover:bg-primary/60" },
-                  { label: "Processing", value: chartSource.processingOrders, color: "bg-primary/50 hover:bg-primary/80" },
-                  { label: "Shipped", value: chartSource.shippedOrders, color: "bg-primary/70 hover:bg-primary" },
-                  { label: "Delivered", value: chartSource.deliveredOrders, color: "bg-primary hover:bg-primary/80" },
-                  { label: "Cancelled", value: chartSource.cancelledOrders, color: "bg-error/40 hover:bg-error" },
-                  { label: "Failed Pay", value: chartSource.failedPayments, color: "bg-error-container hover:bg-error/30" },
+                  { label: "Pending", value: chartSource.pendingOrders, color: "bg-amber-500/85 hover:bg-amber-600" },
+                  { label: "Confirmed", value: chartSource.confirmedOrders, color: "bg-sky-500/85 hover:bg-sky-600" },
+                  { label: "Processing", value: chartSource.processingOrders, color: "bg-violet-500/85 hover:bg-violet-600" },
+                  { label: "Shipped", value: chartSource.shippedOrders, color: "bg-blue-600/85 hover:bg-blue-700" },
+                  { label: "Delivered", value: chartSource.deliveredOrders, color: "bg-emerald-600/90 hover:bg-emerald-700" },
+                  { label: "Cancelled", value: chartSource.cancelledOrders, color: "bg-slate-500/80 hover:bg-slate-600" },
+                  { label: "Failed Pay", value: chartSource.failedPayments, color: "bg-rose-600/85 hover:bg-rose-700" },
                 ].map((bar, i) => (
                   <div
                     key={i}

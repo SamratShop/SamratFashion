@@ -402,7 +402,7 @@ export default function AdminBannersClient() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Banner Management
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -422,14 +422,14 @@ export default function AdminBannersClient() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mb-6">
         <div className="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-xs">
           <p className="text-[11px] font-label-caps uppercase text-on-surface-variant font-bold">Total Banners</p>
-          <p className="text-2xl font-black text-on-surface mt-1">{banners.length}</p>
+          <p className="text-2xl font-bold text-on-surface mt-1">{banners.length}</p>
         </div>
         <div className="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-xs">
           <p className="text-[11px] font-label-caps uppercase text-on-surface-variant font-bold flex items-center gap-1">
             <Eye className="w-3.5 h-3.5 text-primary" />
             <span>Storefront Views</span>
           </p>
-          <p className="text-2xl font-black text-on-surface mt-1">
+          <p className="text-2xl font-bold text-on-surface mt-1">
             {banners.reduce((acc, b) => acc + (b.impressions || 0), 0).toLocaleString()}
           </p>
         </div>
@@ -438,7 +438,7 @@ export default function AdminBannersClient() {
             <MousePointerClick className="w-3.5 h-3.5 text-emerald-600" />
             <span>Total Clicks</span>
           </p>
-          <p className="text-2xl font-black text-on-surface mt-1">
+          <p className="text-2xl font-bold text-on-surface mt-1">
             {banners.reduce((acc, b) => acc + (b.clicks || 0), 0).toLocaleString()}
           </p>
         </div>
@@ -447,7 +447,7 @@ export default function AdminBannersClient() {
             <TrendingUp className="w-3.5 h-3.5 text-amber-500" />
             <span>Average CTR</span>
           </p>
-          <p className="text-2xl font-black text-on-surface mt-1">
+          <p className="text-2xl font-bold text-on-surface mt-1">
             {(() => {
               const views = banners.reduce((acc, b) => acc + (b.impressions || 0), 0);
               const clicks = banners.reduce((acc, b) => acc + (b.clicks || 0), 0);
@@ -1284,7 +1284,7 @@ export default function AdminBannersClient() {
                       )}
                     </div>
 
-                    <h4 className="font-headline-sm text-lg sm:text-xl font-black uppercase tracking-tight line-clamp-2">
+                    <h4 className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight line-clamp-2">
                       {title || "YOUR HEADLINE HERE"}
                     </h4>
 
@@ -1298,7 +1298,7 @@ export default function AdminBannersClient() {
                       <div className="pt-2">
                         <span className={`inline-flex items-center gap-1 px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider shadow-sm ${textColor === "DARK" ? "bg-black text-white" : "bg-white text-black"}`}>
                           <span>{ctaLabel}</span>
-                          <span className="text-sm font-black">&rarr;</span>
+                          <span className="text-sm font-bold">&rarr;</span>
                         </span>
                       </div>
                     )}

@@ -281,7 +281,7 @@ export default function CustomerSupportClient() {
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 border-b border-outline-variant/30 pb-6">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl md:text-4xl font-black text-on-surface uppercase tracking-tight mb-1.5">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl md:text-4xl font-bold text-on-surface uppercase tracking-tight mb-1.5">
             HELP &amp; SUPPORT CENTER
           </h1>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl leading-relaxed">

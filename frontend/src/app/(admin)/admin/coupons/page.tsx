@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 function AdminCouponsContent() {
   const searchParams = useSearchParams();
@@ -64,7 +65,7 @@ function AdminCouponsContent() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-background mb-1">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-background mb-1">
             Coupons &amp; Discounts
           </h1>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-2xl">
@@ -164,19 +165,7 @@ function AdminCouponsContent() {
                       </p>
                     )}
                   </div>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase shrink-0 ${
-                      displayStatus === "ACTIVE"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : displayStatus === "EXPIRED" || displayStatus === "EXHAUSTED"
-                        ? "bg-red-100 text-red-700"
-                        : displayStatus === "SCHEDULED"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-neutral-100 text-neutral-600"
-                    }`}
-                  >
-                    {displayStatus}
-                  </span>
+                  <AdminStatusBadge status={displayStatus} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs font-mono text-neutral-600 pt-2 border-t border-outline-variant/20">
@@ -282,19 +271,7 @@ function AdminCouponsContent() {
                       {c.usedCount} {c.usageLimit ? `/ ${c.usageLimit}` : "(Unlimited)"}
                     </td>
                     <td className="p-4">
-                      <span
-                        className={`px-2.5 py-1 rounded-full font-label-caps text-[10px] ${
-                          displayStatus === "ACTIVE"
-                            ? "bg-primary-fixed text-on-primary-fixed-variant border border-primary/20"
-                            : displayStatus === "EXPIRED" || displayStatus === "EXHAUSTED"
-                            ? "bg-red-50 text-red-700 border border-red-200"
-                            : displayStatus === "SCHEDULED"
-                            ? "bg-amber-50 text-amber-800 border border-amber-200"
-                            : "bg-surface-container-high text-on-surface-variant border border-outline/20"
-                        }`}
-                      >
-                        {displayStatus}
-                      </span>
+                      <AdminStatusBadge status={displayStatus} />
                     </td>
                     <td className={`p-4 font-body-sm whitespace-nowrap ${isExpired ? "text-red-600 font-semibold" : "text-on-surface-variant"}`}>
                       {c.expiresAt

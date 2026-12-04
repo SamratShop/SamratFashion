@@ -101,7 +101,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
               VERIFIED BUYER FEEDBACK
             </span>
           </div>
-          <h2 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Customer Reviews &amp; Ratings
           </h2>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl mt-1">
@@ -125,7 +125,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 mb-10 bg-surface-container-lowest p-6 md:p-8 rounded-2xl border border-outline-variant/20 shadow-xs">
           {/* Left Rating Overview */}
           <div className="md:col-span-4 flex flex-col justify-center items-center text-center border-b md:border-b-0 md:border-r border-outline-variant/20 pb-6 md:pb-0 md:pr-6">
-            <span className="font-display-lg text-5xl sm:text-6xl font-black text-on-surface tracking-tight">
+            <span className="font-display-lg text-5xl sm:text-6xl font-bold text-on-surface tracking-tight">
               {averageRating > 0 ? averageRating.toFixed(1) : "0.0"}
             </span>
             <div className="flex items-center gap-1 my-2.5">

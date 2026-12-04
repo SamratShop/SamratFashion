@@ -10,6 +10,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { PDFDocument } from "pdf-lib";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { isOrderArchivable } from "@/lib/orderArchive";
 
 interface OrderItem {
@@ -893,19 +894,6 @@ function AdminOrdersContent() {
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "DELIVERED": return "bg-emerald-50 text-emerald-700 border border-emerald-200";
-      case "CANCELLED": return "bg-rose-50 text-rose-700 border border-rose-200";
-      case "PENDING": return "bg-amber-50 text-amber-700 border border-amber-200";
-      case "SHIPPED": return "bg-blue-50 text-blue-700 border border-blue-200";
-      case "PROCESSING": return "bg-purple-50 text-purple-700 border border-purple-200";
-      case "CONFIRMED": return "bg-sky-50 text-sky-700 border border-sky-200";
-      case "RETURN_REQUESTED": return "bg-orange-50 text-orange-700 border border-orange-200";
-      case "RETURNED": return "bg-neutral-100 text-neutral-700 border border-neutral-300";
-      default: return "bg-neutral-100 text-neutral-700 border border-neutral-200";
-    }
-  };
 
   const isBulkBusy = bulkUpdating || bulkLogisticsRunning || archivingBusy;
   const exceedsBulkLimit = selectedOrderIds.length > MAX_BULK_LIMIT;
@@ -1609,9 +1597,7 @@ function AdminOrdersContent() {
                           PARTIAL
                         </span>
                       )}
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${getStatusColor(order.status)}`}>
-                        {order.status}
-                      </span>
+                      <AdminStatusBadge status={order.status} />
                     </div>
                   </div>
 
@@ -1895,9 +1881,7 @@ function AdminOrdersContent() {
 
                       {/* Order Status Badge */}
                       <td className="py-3 px-4 text-center">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${getStatusColor(order.status)}`}>
-                          {order.status}
-                        </span>
+                        <AdminStatusBadge status={order.status} />
                       </td>
 
                       {/* Action Archive / Restore / Chevron */}

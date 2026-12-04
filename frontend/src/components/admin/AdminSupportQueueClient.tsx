@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 interface AdminTicketItem {
   _id: string;
@@ -107,7 +108,7 @@ export default function AdminSupportQueueClient() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Support Queue &amp; Tickets
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -263,22 +264,12 @@ export default function AdminSupportQueueClient() {
                         {t.orderId ? `#${t.orderId.orderNumber}` : "None"}
                       </td>
                       <td className="p-4">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider ${
-                            t.status === "RESOLVED" || t.status === "CLOSED"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : t.status === "WAITING_FOR_CUSTOMER"
-                              ? "bg-blue-100 text-blue-800"
-                              : "bg-amber-100 text-amber-800"
-                          }`}
-                        >
-                          {t.status}
-                        </span>
+                        <AdminStatusBadge status={t.status} label={t.status.replace(/_/g, " ")} />
                       </td>
                       <td className="p-4">
                         <span
                           className={`text-xs font-bold ${
-                            t.priority === "HIGH" ? "text-red-600 font-extrabold" : "text-on-surface-variant"
+                            t.priority === "HIGH" ? "text-red-600 font-bold" : "text-on-surface-variant"
                           }`}
                         >
                           {t.priority}

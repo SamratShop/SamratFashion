@@ -709,7 +709,7 @@ export function OrdersClient() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
         <div>
           <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
-            <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
+            <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-on-surface uppercase tracking-tight">
               ORDER HISTORY
             </h1>
             <span className="inline-flex items-center min-h-[22px]">
@@ -953,7 +953,7 @@ export function OrdersClient() {
             >
               <div className="space-y-1">
                 <div className="flex items-center justify-center sm:justify-start gap-2">
-                  <span className="font-headline-sm text-base sm:text-lg font-black text-on-surface uppercase tracking-tight">
+                  <span className="font-headline-sm text-base sm:text-lg font-bold text-on-surface uppercase tracking-tight">
                     Showing 5 of {primaryOrders.length} orders
                   </span>
                 </div>

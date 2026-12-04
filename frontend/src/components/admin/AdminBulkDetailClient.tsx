@@ -359,7 +359,7 @@ export default function AdminBulkDetailClient({ requestId }: { requestId: string
           <span className="text-[10px] font-bold text-primary font-mono uppercase bg-primary/10 px-2.5 py-0.5 rounded-full">
             Inquiry Ref #{request.quoteNumber}
           </span>
-          <h1 className="text-2xl md:text-3xl font-black text-on-surface mt-1">
+          <h1 className="text-2xl md:text-3xl font-bold text-on-surface mt-1">
             {request.organizationName}
           </h1>
           <p className="text-xs text-on-surface-variant mt-1">
@@ -416,7 +416,7 @@ export default function AdminBulkDetailClient({ requestId }: { requestId: string
               </div>
               <div>
                 <p className="text-on-surface-variant text-[11px] uppercase font-bold">Quantity & Configured MOQ</p>
-                <p className="font-black text-primary text-base font-mono">
+                <p className="font-bold text-primary text-base font-mono">
                   {request.totalQuantity} units{" "}
                   <span className="text-xs text-on-surface-variant font-normal">
                     (MOQ: {request.catalogItemId?.minOrderQuantity || 10} pcs)
@@ -802,7 +802,7 @@ export default function AdminBulkDetailClient({ requestId }: { requestId: string
                 <span>Freight:</span>
                 <span className="font-mono font-bold text-on-surface">₹{shippingRupees.toLocaleString()}</span>
               </div>
-              <div className="flex justify-between text-sm font-black text-on-surface border-t border-outline-variant/20 pt-2">
+              <div className="flex justify-between text-sm font-bold text-on-surface border-t border-outline-variant/20 pt-2">
                 <span>Total Quotation Payable:</span>
                 <span className="font-mono text-primary text-base">₹{total.toLocaleString()}</span>
               </div>
@@ -812,7 +812,7 @@ export default function AdminBulkDetailClient({ requestId }: { requestId: string
               type="button"
               onClick={handleIssueQuote}
               disabled={isSubmittingQuote || total <= 0}
-              className="w-full rounded-2xl bg-primary py-3 text-xs font-black text-on-primary hover:bg-primary/90 transition-colors shadow-md disabled:opacity-50 uppercase tracking-wider"
+              className="w-full rounded-2xl bg-primary py-3 text-xs font-bold text-on-primary hover:bg-primary/90 transition-colors shadow-md disabled:opacity-50 uppercase tracking-wider"
             >
               {isSubmittingQuote ? "Issuing..." : existingQuote ? "Update & Re-send Quotation" : "Issue Formal B2B Quotation"}
             </button>

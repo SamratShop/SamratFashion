@@ -812,7 +812,7 @@ export function CheckoutClient() {
 
             <div className="flex justify-between items-end border-t border-outline-variant/20 pt-4 mb-4">
               <span className="font-headline-sm text-headline-sm">Total</span>
-              <span className="font-price-lg text-price-lg font-black text-2xl text-on-surface tabular-nums">
+              <span className="font-price-lg text-price-lg font-bold text-2xl text-on-surface tabular-nums">
                 ₹{finalPayableTotal.toLocaleString("en-IN")}
               </span>
             </div>
@@ -849,7 +849,7 @@ export function CheckoutClient() {
             <p className="font-mono text-[10px] text-neutral-500 uppercase">
               {selectedAddressId ? "Total to Pay" : "Select Address"}
             </p>
-            <p className="font-price-lg text-lg font-black text-on-surface tabular-nums">
+            <p className="font-price-lg text-lg font-bold text-on-surface tabular-nums">
               ₹{finalPayableTotal.toLocaleString("en-IN")}
             </p>
           </div>
@@ -869,7 +869,7 @@ export function CheckoutClient() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-lg bg-surface border border-outline-variant/40 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-outline-variant/20 pb-4">
-              <h3 className="font-headline-sm text-lg font-black uppercase text-on-surface">
+              <h3 className="font-headline-sm text-lg font-bold uppercase text-on-surface">
                 Add Delivery Address
               </h3>
               <button

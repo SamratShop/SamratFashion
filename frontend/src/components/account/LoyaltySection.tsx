@@ -95,7 +95,7 @@ export function LoyaltySection() {
                 Reward Points Balance
               </p>
               <div className="flex items-baseline gap-2 mt-0.5">
-                <span className="text-2xl sm:text-3xl font-extrabold text-on-surface tabular-nums">
+                <span className="text-2xl sm:text-3xl font-bold text-on-surface tabular-nums">
                   {loyalty.balance.toLocaleString("en-IN")} pts
                 </span>
                 <span className="text-xs text-on-surface-variant tabular-nums">
@@ -222,25 +222,25 @@ export function LoyaltySection() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-surface p-3.5 rounded-xl border border-outline-variant/20">
               <p className="text-[11px] font-bold uppercase text-on-surface-variant">Redemptions</p>
-              <p className="text-xl font-extrabold text-on-surface tabular-nums mt-1">
+              <p className="text-xl font-bold text-on-surface tabular-nums mt-1">
                 {influencer.totals.totalRedemptions}
               </p>
             </div>
             <div className="bg-surface p-3.5 rounded-xl border border-outline-variant/20">
               <p className="text-[11px] font-bold uppercase text-on-surface-variant">Sales Value</p>
-              <p className="text-xl font-extrabold text-on-surface tabular-nums mt-1">
+              <p className="text-xl font-bold text-on-surface tabular-nums mt-1">
                 ₹{Math.round(influencer.totals.totalSalesValue).toLocaleString("en-IN")}
               </p>
             </div>
             <div className="bg-surface p-3.5 rounded-xl border border-outline-variant/20">
               <p className="text-[11px] font-bold uppercase text-on-surface-variant">Credited Points</p>
-              <p className="text-xl font-extrabold text-emerald-700 tabular-nums mt-1">
+              <p className="text-xl font-bold text-emerald-700 tabular-nums mt-1">
                 {influencer.totals.creditedPoints.toLocaleString("en-IN")} pts
               </p>
             </div>
             <div className="bg-surface p-3.5 rounded-xl border border-outline-variant/20">
               <p className="text-[11px] font-bold uppercase text-on-surface-variant">Pending Points</p>
-              <p className="text-xl font-extrabold text-amber-700 tabular-nums mt-1">
+              <p className="text-xl font-bold text-amber-700 tabular-nums mt-1">
                 {influencer.totals.pendingPoints.toLocaleString("en-IN")} pts
               </p>
             </div>

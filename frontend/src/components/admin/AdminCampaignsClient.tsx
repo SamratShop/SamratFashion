@@ -210,7 +210,7 @@ export default function AdminCampaignsClient() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Marketing Campaigns
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -230,19 +230,19 @@ export default function AdminCampaignsClient() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 mb-6">
         <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/20 shadow-sm">
           <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Total Campaigns</p>
-          <p className="text-3xl font-extrabold text-on-surface">{campaigns.length}</p>
+          <p className="text-3xl font-bold text-on-surface">{campaigns.length}</p>
         </div>
         <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/20 shadow-sm">
           <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Active</p>
-          <p className="text-3xl font-extrabold text-emerald-600">{activeCount}</p>
+          <p className="text-3xl font-bold text-emerald-600">{activeCount}</p>
         </div>
         <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/20 shadow-sm">
           <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Scheduled</p>
-          <p className="text-3xl font-extrabold text-amber-600">{scheduledCount}</p>
+          <p className="text-3xl font-bold text-amber-600">{scheduledCount}</p>
         </div>
         <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/20 shadow-sm">
           <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Drafts</p>
-          <p className="text-3xl font-extrabold text-on-surface-variant">{draftCount}</p>
+          <p className="text-3xl font-bold text-on-surface-variant">{draftCount}</p>
         </div>
       </div>
 

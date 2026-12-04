@@ -339,7 +339,7 @@ export function AddressBookClient() {
         <div key="addresses-header" className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 pb-6 border-b border-outline-variant/40">
           <div>
             <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
-              <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
+              <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-on-surface uppercase tracking-tight">
                 SAVED ADDRESSES
               </h1>
               <span className="inline-flex items-center min-h-[22px]">
@@ -433,7 +433,7 @@ export function AddressBookClient() {
         <div key="addresses-header" className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 pb-6 border-b border-outline-variant/40">
         <div>
           <div className="flex items-center gap-3 mb-1.5 min-h-[36px]">
-            <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
+            <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-on-surface uppercase tracking-tight">
               SAVED ADDRESSES
             </h1>
             <span className="inline-flex items-center min-h-[22px]">
@@ -678,7 +678,7 @@ export function AddressBookClient() {
                 <div>
                   <h2
                     id="drawer-title"
-                    className="font-headline-lg text-lg sm:text-xl font-black text-on-surface tracking-tight uppercase"
+                    className="font-headline-lg text-lg sm:text-xl font-bold text-on-surface tracking-tight uppercase"
                   >
                     {editingAddress ? "EDIT ADDRESS" : "ADD NEW ADDRESS"}
                   </h2>

@@ -43,7 +43,7 @@ export function TabbedDropsSection({
         {/* Section Header with Tabs */}
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 sm:mb-10 gap-4">
           <div className="space-y-3">
-            <h2 className="font-headline-lg text-2xl md:text-4xl font-black text-on-surface uppercase tracking-tight">
+            <h2 className="font-headline-lg text-2xl md:text-4xl font-bold text-on-surface uppercase tracking-tight">
               CURATED DROPS
             </h2>
             {/* Tab Switcher */}

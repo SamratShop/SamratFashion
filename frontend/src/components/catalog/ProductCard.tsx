@@ -330,7 +330,7 @@ export function ProductCard({
               : discount || 0;
           return (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-0.5 sm:pt-1 font-mono">
-              <span className="font-black text-on-surface text-sm sm:text-base md:text-lg">₹{displayPrice.toLocaleString('en-IN')}</span>
+              <span className="font-bold text-on-surface text-sm sm:text-base md:text-lg">₹{displayPrice.toLocaleString('en-IN')}</span>
               {displayMrp && displayMrp > displayPrice && (
                 <>
                   <span className="text-on-surface-variant text-[11px] sm:text-xs line-through">₹{displayMrp.toLocaleString('en-IN')}</span>

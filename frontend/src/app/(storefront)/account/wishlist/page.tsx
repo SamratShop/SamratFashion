@@ -77,7 +77,7 @@ export default function WishlistPage() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
           <div>
             <div className="flex items-center gap-3 mb-1.5 flex-wrap">
-              <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface uppercase tracking-tight">
+              <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-on-surface uppercase tracking-tight">
                 MY WISHLIST
               </h1>
               <span className="inline-flex items-center min-h-[22px] min-w-[50px]">
@@ -128,7 +128,7 @@ export default function WishlistPage() {
             <div className="w-20 h-20 bg-surface-container rounded-full flex items-center justify-center mb-5 text-on-surface-variant">
               <HeartCrack className="w-9 h-9" />
             </div>
-            <h2 className="font-headline-lg text-xl sm:text-2xl font-black text-on-surface mb-2 uppercase tracking-tight">
+            <h2 className="font-headline-lg text-xl sm:text-2xl font-bold text-on-surface mb-2 uppercase tracking-tight">
               YOUR WISHLIST IS EMPTY
             </h2>
             <p className="text-on-surface-variant mb-6 text-center text-xs sm:text-sm font-body-sm leading-relaxed max-w-md">

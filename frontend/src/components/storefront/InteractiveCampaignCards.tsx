@@ -52,7 +52,7 @@ export function InteractiveCampaignCards({
             <Tag className="w-3.5 h-3.5 text-neutral-400" />
             <span>LIMITED CAPSULES &amp; VOUCHERS</span>
           </div>
-          <h3 className="font-headline-lg text-2xl md:text-3xl font-black uppercase tracking-tight">
+          <h3 className="font-headline-lg text-2xl md:text-3xl font-bold uppercase tracking-tight">
             SEASON OFFERS &amp; DISCOUNTS
           </h3>
           <p className="text-neutral-300 text-xs sm:text-sm leading-relaxed">
@@ -81,7 +81,7 @@ export function InteractiveCampaignCards({
     <div className={`space-y-6 ${className}`}>
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
         <div>
-          <h3 className="font-headline-lg text-2xl md:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h3 className="font-headline-lg text-2xl md:text-3xl font-bold text-on-surface uppercase tracking-tight">
             ACTIVE OFFERS &amp; PROMOS
           </h3>
         </div>
@@ -106,11 +106,11 @@ export function InteractiveCampaignCards({
             >
               <div className="space-y-3 z-10">
                 {camp.discountTag && (
-                  <span className="inline-block px-3 py-1 rounded-sm bg-neutral-900 border border-neutral-700 text-white font-mono text-xs uppercase font-extrabold tracking-wider">
+                  <span className="inline-block px-3 py-1 rounded-sm bg-neutral-900 border border-neutral-700 text-white font-mono text-xs uppercase font-bold tracking-wider">
                     {camp.discountTag}
                   </span>
                 )}
-                <h4 className="font-headline-lg text-xl sm:text-2xl font-black uppercase text-white tracking-tight">
+                <h4 className="font-headline-lg text-xl sm:text-2xl font-bold uppercase text-white tracking-tight">
                   {camp.name}
                 </h4>
                 {camp.description && (

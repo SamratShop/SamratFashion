@@ -471,7 +471,7 @@ export default function AdminCategoriesPage() {
       {/* ─── 1. Page Header ────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/30 pb-5">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Categories
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -536,7 +536,7 @@ export default function AdminCategoriesPage() {
             <div className="h-8 w-20 bg-surface-container animate-pulse rounded-md" />
           ) : (
             <div className="flex items-baseline justify-between">
-              <span className="font-price-lg text-2xl sm:text-3xl font-black text-on-surface">
+              <span className="font-price-lg text-2xl sm:text-3xl font-bold text-on-surface">
                 {totalCount}
               </span>
               <span className="font-mono text-[11px] text-neutral-400">Taxonomy Nodes</span>
@@ -553,7 +553,7 @@ export default function AdminCategoriesPage() {
             <div className="h-8 w-20 bg-surface-container animate-pulse rounded-md" />
           ) : (
             <div className="flex items-baseline justify-between">
-              <span className="font-price-lg text-2xl sm:text-3xl font-black text-emerald-700 dark:text-emerald-400">
+              <span className="font-price-lg text-2xl sm:text-3xl font-bold text-emerald-700 dark:text-emerald-400">
                 {activeCount}
               </span>
               <span className="font-mono text-[11px] text-neutral-400">Live on Storefront</span>
@@ -570,7 +570,7 @@ export default function AdminCategoriesPage() {
             <div className="h-8 w-20 bg-surface-container animate-pulse rounded-md" />
           ) : (
             <div className="flex items-baseline justify-between">
-              <span className="font-price-lg text-2xl sm:text-3xl font-black text-neutral-600 dark:text-neutral-400">
+              <span className="font-price-lg text-2xl sm:text-3xl font-bold text-neutral-600 dark:text-neutral-400">
                 {inactiveCount}
               </span>
               <span className="font-mono text-[11px] text-neutral-400">Hidden from Store</span>
@@ -806,7 +806,7 @@ export default function AdminCategoriesPage() {
                             )}
                             <span
                               className={`font-semibold text-on-surface text-sm tracking-tight ${
-                                isChild ? "text-neutral-700 dark:text-neutral-200" : "font-black"
+                                isChild ? "text-neutral-700 dark:text-neutral-200" : "font-bold"
                               }`}
                             >
                               {cat.name}

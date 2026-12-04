@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, useCallback, useRef, useMemo } from "rea
 import { api } from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 const STATUS_OPTIONS = ["", "ACTIVE", "SUSPENDED", "DISABLED"];
 
@@ -227,18 +228,6 @@ function AdminCustomersContent() {
     }
   };
 
-  const getStatusBadge = (s: string) => {
-    switch (s) {
-      case "ACTIVE":
-        return "bg-emerald-50 text-emerald-700 border border-emerald-200";
-      case "SUSPENDED":
-        return "bg-rose-50 text-rose-700 border border-rose-200";
-      case "DISABLED":
-        return "bg-neutral-100 text-neutral-600 border border-neutral-300";
-      default:
-        return "bg-neutral-100 text-neutral-700 border border-neutral-200";
-    }
-  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -435,9 +424,7 @@ function AdminCustomersContent() {
                         <p className="text-[11px] text-on-surface-variant font-mono truncate">{c.email || "No email"}</p>
                       </div>
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase shrink-0 ${getStatusBadge(c.status)}`}>
-                      {c.status}
-                    </span>
+                    <AdminStatusBadge status={c.status} />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-outline-variant/15 text-xs font-mono">
@@ -572,9 +559,7 @@ function AdminCustomersContent() {
                       ₹{(c.totalPaidAmount || 0).toLocaleString("en-IN")}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${getStatusBadge(c.status)}`}>
-                        {c.status}
-                      </span>
+                      <AdminStatusBadge status={c.status} />
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px] text-outline whitespace-nowrap">
                       {new Date(c.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}

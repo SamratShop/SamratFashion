@@ -165,7 +165,7 @@ export function ShareTrackingModal({
               <Share2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="share-tracking-title" className="font-headline-sm text-lg font-black uppercase tracking-tight text-on-surface">
+              <h2 id="share-tracking-title" className="font-headline-sm text-lg font-bold uppercase tracking-tight text-on-surface">
                 Share Order Tracking
               </h2>
               <p className="font-mono text-xs text-on-surface-variant font-bold">

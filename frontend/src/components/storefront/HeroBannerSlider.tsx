@@ -249,7 +249,7 @@ export function HeroBannerSlider({
                     {/* Banner Title */}
                     {currentBanner.title && (
                       <h1
-                        className={`font-headline-lg text-3xl sm:text-5xl lg:text-6xl font-black uppercase tracking-[-0.03em] leading-[1.02] drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${
+                        className={`font-headline-lg text-3xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-[-0.03em] leading-[1.02] drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${
                           isDarkText ? "text-neutral-950 drop-shadow-none" : "text-white"
                         }`}
                       >
@@ -354,7 +354,7 @@ export function HeroBannerSlider({
                   {/* Banner Title */}
                   {currentBanner.title && (
                     <h1
-                      className={`font-headline-lg text-3xl sm:text-5xl lg:text-6xl font-black uppercase tracking-[-0.03em] leading-[1.02] drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${
+                      className={`font-headline-lg text-3xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-[-0.03em] leading-[1.02] drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${
                         isDarkText ? "text-neutral-950 drop-shadow-none" : "text-white"
                       }`}
                     >

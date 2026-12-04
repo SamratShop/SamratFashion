@@ -58,7 +58,7 @@ export default function CartPage() {
     return (
       <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 outline-none">
         <div className="flex items-baseline justify-between mb-8 border-b border-outline-variant/30 pb-4">
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
           <div className="h-4 w-16 bg-surface-container rounded animate-pulse" />
         </div>
         <div className="flex flex-col lg:flex-row gap-12">
@@ -103,7 +103,7 @@ export default function CartPage() {
         <div className="w-24 h-24 bg-surface-container rounded-full flex items-center justify-center mb-6 text-on-surface-variant">
           <ShoppingBag className="w-10 h-10" />
         </div>
-        <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface mb-3 uppercase tracking-tight">YOUR BAG IS EMPTY</h1>
+        <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface mb-3 uppercase tracking-tight">YOUR BAG IS EMPTY</h1>
         <p className="text-on-surface-variant mb-8 text-center max-w-md font-body-sm text-sm">
           Looks like you haven&apos;t added any pieces to your bag yet. Discover our tailored Nehru jackets and core menswear collection.
         </p>
@@ -200,7 +200,7 @@ export default function CartPage() {
       className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 outline-none"
     >
       <div className="flex items-baseline justify-between mb-8 border-b border-outline-variant/30 pb-4">
-        <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
+        <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
         <span className="font-mono text-xs text-neutral-500 font-bold uppercase">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
       </div>
       
@@ -414,7 +414,7 @@ export default function CartPage() {
         <div className="flex items-center justify-between gap-4 max-w-md mx-auto">
           <div>
             <p className="font-mono text-[10px] text-neutral-500 uppercase">Subtotal</p>
-            <p className="font-price-lg text-lg font-black text-on-surface">
+            <p className="font-price-lg text-lg font-bold text-on-surface">
               ₹{Math.round(summary.total).toLocaleString("en-IN")}
             </p>
           </div>

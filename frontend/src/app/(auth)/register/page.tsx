@@ -176,7 +176,7 @@ function RegisterForm() {
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB</p>
-            <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
+            <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               CREATE ACCOUNT
             </h1>
             <p className="text-xs font-mono text-on-surface-variant">

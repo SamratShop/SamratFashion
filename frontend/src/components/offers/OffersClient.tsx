@@ -74,7 +74,7 @@ export default function OffersClient({
             <Sparkles className="w-3.5 h-3.5" />
             OFFICIAL VIRASAT CLUB PROMOTIONS
           </div>
-          <h1 className="font-headline-lg text-3xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight text-white">
+          <h1 className="font-headline-lg text-3xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight text-white">
             EXCLUSIVE OFFERS &amp; DEALS
           </h1>
           <p className="font-body-md text-sm sm:text-base text-neutral-400 max-w-2xl mx-auto leading-relaxed">
@@ -88,7 +88,7 @@ export default function OffersClient({
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-outline-variant/30 pb-4">
             <div>
-              <h2 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+              <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                 ACTIVE DISCOUNT CAMPAIGNS
               </h2>
             </div>
@@ -111,7 +111,7 @@ export default function OffersClient({
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         {camp.discountTag ? (
-                          <span className="px-3 py-1 rounded-full bg-primary/10 text-primary font-mono text-xs font-black uppercase tracking-wider">
+                          <span className="px-3 py-1 rounded-full bg-primary/10 text-primary font-mono text-xs font-bold uppercase tracking-wider">
                             {camp.discountTag}
                           </span>
                         ) : (
@@ -124,7 +124,7 @@ export default function OffersClient({
                         </span>
                       </div>
 
-                      <h3 className="font-headline-sm text-xl sm:text-2xl font-black uppercase text-on-surface tracking-tight">
+                      <h3 className="font-headline-sm text-xl sm:text-2xl font-bold uppercase text-on-surface tracking-tight">
                         {camp.name}
                       </h3>
 
@@ -185,7 +185,7 @@ export default function OffersClient({
               <span className="inline-block p-3 rounded-full bg-primary/10 text-primary">
                 <Tag className="w-6 h-6" />
               </span>
-              <h3 className="font-headline-sm text-xl font-black uppercase text-on-surface">
+              <h3 className="font-headline-sm text-xl font-bold uppercase text-on-surface">
                 STANDARD COMPLIMENTARY SHIPPING DROP
               </h3>
               <p className="text-sm text-on-surface-variant max-w-md mx-auto">
@@ -211,7 +211,7 @@ export default function OffersClient({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-outline-variant/30 pb-4">
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">FEATURED DROPS</p>
-                <h2 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+                <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                   PROMOTIONAL SHOWCASE
                 </h2>
               </div>
@@ -236,7 +236,7 @@ export default function OffersClient({
                     <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary font-bold">
                       {b.position || "CURATED DROP"}
                     </span>
-                    <h3 className="font-headline-sm text-xl font-black uppercase text-white tracking-tight">
+                    <h3 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
                       {b.title}
                     </h3>
                     {b.subtitle && (
@@ -258,26 +258,26 @@ export default function OffersClient({
         {/* How to Redeem Offers Guide */}
         {campaigns.some((c) => Boolean(c.couponId?.code)) && (
           <section className="bg-surface-container-lowest border border-outline-variant/30 rounded-2xl p-6 sm:p-10 space-y-6">
-            <h2 className="font-headline-sm text-xl sm:text-2xl font-black uppercase text-on-surface tracking-tight">
+            <h2 className="font-headline-sm text-xl sm:text-2xl font-bold uppercase text-on-surface tracking-tight">
               HOW TO REDEEM DISCOUNT CODES
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
-                <span className="font-mono text-2xl font-black text-primary">01</span>
+                <span className="font-mono text-2xl font-bold text-primary">01</span>
                 <h3 className="font-bold text-sm uppercase text-on-surface">Copy Voucher Code</h3>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Click on the voucher badge above to copy the active discount coupon to your clipboard.
                 </p>
               </div>
               <div className="space-y-2">
-                <span className="font-mono text-2xl font-black text-primary">02</span>
+                <span className="font-mono text-2xl font-bold text-primary">02</span>
                 <h3 className="font-bold text-sm uppercase text-on-surface">Curate Your Bag</h3>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Add tailored Nehru jackets, coti, or menswear pieces meeting the minimum order threshold.
                 </p>
               </div>
               <div className="space-y-2">
-                <span className="font-mono text-2xl font-black text-primary">03</span>
+                <span className="font-mono text-2xl font-bold text-primary">03</span>
                 <h3 className="font-bold text-sm uppercase text-on-surface">Apply at Checkout</h3>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Paste the promo code into the coupon field in your cart or checkout summary for instant deduction.
@@ -293,7 +293,7 @@ export default function OffersClient({
             <div className="flex justify-between items-end border-b border-outline-variant/30 pb-4">
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">ELIGIBLE DROPS</p>
-                <h2 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+                <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                   SHOP BY CAPSULE
                 </h2>
               </div>

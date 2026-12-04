@@ -100,7 +100,7 @@ export default function AdminInfluencersPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-1">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-background mb-1">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-background mb-1">
             Influencers &amp; Leaderboard
           </h1>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-2xl">
@@ -120,25 +120,25 @@ export default function AdminInfluencersPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-4 shadow-sm">
           <p className="text-[11px] font-bold uppercase text-on-surface-variant">Influencers</p>
-          <p className="text-2xl font-extrabold text-on-surface tabular-nums mt-1">
+          <p className="text-2xl font-bold text-on-surface tabular-nums mt-1">
             {data?.summary.totalInfluencers ?? 0}
           </p>
         </div>
         <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-4 shadow-sm">
           <p className="text-[11px] font-bold uppercase text-on-surface-variant">Redemptions</p>
-          <p className="text-2xl font-extrabold text-on-surface tabular-nums mt-1">
+          <p className="text-2xl font-bold text-on-surface tabular-nums mt-1">
             {data?.summary.totalRedemptions ?? 0}
           </p>
         </div>
         <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-4 shadow-sm">
           <p className="text-[11px] font-bold uppercase text-on-surface-variant">Sales Value</p>
-          <p className="text-2xl font-extrabold text-on-surface tabular-nums mt-1">
+          <p className="text-2xl font-bold text-on-surface tabular-nums mt-1">
             ₹{Math.round(data?.summary.totalSalesValue ?? 0).toLocaleString("en-IN")}
           </p>
         </div>
         <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-xl p-4 shadow-sm">
           <p className="text-[11px] font-bold uppercase text-on-surface-variant">Points Credited</p>
-          <p className="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">
+          <p className="text-2xl font-bold text-emerald-700 tabular-nums mt-1">
             {(data?.summary.totalPointsCredited ?? 0).toLocaleString("en-IN")} pts
           </p>
         </div>
@@ -244,7 +244,7 @@ export default function AdminInfluencersPage() {
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-start sm:items-center gap-3">
                     <span
-                      className={`inline-flex items-center justify-center w-9 h-9 rounded-full border text-xs font-extrabold tabular-nums shrink-0 ${rankBadgeClass(
+                      className={`inline-flex items-center justify-center w-9 h-9 rounded-full border text-xs font-bold tabular-nums shrink-0 ${rankBadgeClass(
                         inf.rank
                       )}`}
                     >
@@ -267,19 +267,19 @@ export default function AdminInfluencersPage() {
                   <div className="grid grid-cols-3 gap-4 sm:gap-6 text-left md:text-right pt-2 md:pt-0 border-t md:border-t-0 border-outline-variant/20">
                     <div>
                       <p className="text-[10px] uppercase font-bold text-on-surface-variant">Redemptions</p>
-                      <p className="text-sm sm:text-base font-extrabold text-on-surface tabular-nums">
+                      <p className="text-sm sm:text-base font-bold text-on-surface tabular-nums">
                         {inf.redemptions}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase font-bold text-on-surface-variant">Sales</p>
-                      <p className="text-sm sm:text-base font-extrabold text-on-surface tabular-nums">
+                      <p className="text-sm sm:text-base font-bold text-on-surface tabular-nums">
                         ₹{Math.round(inf.salesValue).toLocaleString("en-IN")}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase font-bold text-on-surface-variant">Credited</p>
-                      <p className="text-sm sm:text-base font-extrabold text-emerald-700 tabular-nums">
+                      <p className="text-sm sm:text-base font-bold text-emerald-700 tabular-nums">
                         {inf.pointsCredited.toLocaleString("en-IN")} pts
                       </p>
                     </div>

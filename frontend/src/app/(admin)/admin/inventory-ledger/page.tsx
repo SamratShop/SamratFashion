@@ -83,7 +83,7 @@ export default function AdminInventoryLedgerPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Inventory Movement Ledger
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -155,7 +155,7 @@ export default function AdminInventoryLedgerPage() {
                       <p className="text-xs text-on-surface-variant font-mono mt-0.5">{tx.reason || "Automatic Inventory Movement"}</p>
                     </div>
                     <div className="text-right shrink-0">
-                      <span className={`font-mono text-sm font-black ${tx.type === "SALE" ? "text-error" : "text-emerald-700"}`}>
+                      <span className={`font-mono text-sm font-bold ${tx.type === "SALE" ? "text-error" : "text-emerald-700"}`}>
                         {tx.type === "SALE" ? `-${tx.quantity}` : `+${tx.quantity}`}
                       </span>
                       <span className="block text-[10px] font-mono text-neutral-400 uppercase">units</span>

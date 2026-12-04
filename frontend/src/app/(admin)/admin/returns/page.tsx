@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import { markAdminSectionSeen } from "@/lib/adminUnread";
 import { useRouter } from "next/navigation";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 const STATUS_OPTIONS = ["", "REQUESTED", "INSPECTING", "APPROVED", "RECEIVED", "ACCEPTED", "REJECTED", "COMPLETED"];
 
@@ -62,36 +63,6 @@ export default function AdminReturnsPage() {
     }
   }, [fetchReturns]);
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "REQUESTED":
-      case "INSPECTING":
-        return "bg-secondary-container/10 text-secondary border border-secondary/20";
-      case "APPROVED":
-      case "RECEIVED":
-        return "bg-primary-container/20 text-primary border border-primary/20";
-      case "ACCEPTED":
-      case "COMPLETED":
-        return "bg-[#eef0ff] text-[#003ea8] border border-[#b4c5ff]";
-      case "REJECTED":
-        return "bg-error-container/20 text-error border border-error/20";
-      default:
-        return "bg-surface-container-high text-on-surface border border-outline-variant/30";
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case "REQUESTED": return "assignment_return";
-      case "INSPECTING": return "search";
-      case "APPROVED": return "check_circle";
-      case "RECEIVED": return "inventory";
-      case "ACCEPTED": return "task_alt";
-      case "REJECTED": return "cancel";
-      case "COMPLETED": return "done_all";
-      default: return "help";
-    }
-  };
 
   const filteredReturns = returns.filter((r) => {
     const matchesSearch =
@@ -254,10 +225,7 @@ export default function AdminReturnsPage() {
                       {ret.requestType === "EXCHANGE" ? "Exchange" : "Return"} #{ret._id?.slice(-8).toUpperCase()}
                     </span>
                   </div>
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase ${getStatusColor(ret.status)}`}>
-                    <span className="material-symbols-outlined text-[13px]">{getStatusIcon(ret.status)}</span>
-                    <span>{ret.status}</span>
-                  </span>
+                  <AdminStatusBadge status={ret.status} />
                 </div>
 
                 <div className="flex items-start justify-between gap-2 text-xs">
@@ -399,14 +367,7 @@ export default function AdminReturnsPage() {
                       {ret.reason || "—"}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-label-caps ${getStatusColor(ret.status)}`}
-                      >
-                        <span className="material-symbols-outlined text-[12px]">
-                          {getStatusIcon(ret.status)}
-                        </span>
-                        {ret.status}
-                      </span>
+                      <AdminStatusBadge status={ret.status} />
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-on-surface-variant">
                       {new Date(ret.createdAt).toLocaleDateString("en-GB", {

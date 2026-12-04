@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { appConfirm } from "@/lib/dialog";
 import { Radio, ChevronLeft, ChevronRight, Search, RotateCw, Loader2, ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 interface WebhookItem {
   _id: string;
@@ -151,25 +152,13 @@ export default function AdminWebhooksPage() {
     fetchWebhooks();
   }, [fetchWebhooks]);
 
-  const getStatusBadge = (st: string) => {
-    switch (st) {
-      case "PROCESSED":
-        return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400";
-      case "FAILED":
-        return "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400";
-      case "IGNORED":
-        return "bg-neutral-100 text-neutral-600 border-neutral-300 dark:bg-neutral-800 dark:text-neutral-400";
-      default:
-        return "bg-surface-container text-on-surface border-outline-variant/40";
-    }
-  };
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Webhook &amp; Logistics Monitor
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -272,9 +261,7 @@ export default function AdminWebhooksPage() {
                         ORPHANED
                       </span>
                     )}
-                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${getStatusBadge(evt.status)}`}>
-                      {evt.status}
-                    </span>
+                    <AdminStatusBadge status={evt.status} />
                   </div>
                 </div>
 
@@ -393,9 +380,7 @@ export default function AdminWebhooksPage() {
                               ORPHANED
                             </span>
                           )}
-                          <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${getStatusBadge(evt.status)}`}>
-                            {evt.status}
-                          </span>
+                          <AdminStatusBadge status={evt.status} />
                         </div>
                         {evt.processingAttempts && evt.processingAttempts > 1 ? (
                           <span className="text-[10px] font-mono text-neutral-500 block mt-0.5">

@@ -111,7 +111,7 @@ function ResetPasswordForm() {
         <div className="p-8 space-y-6">
           <div className="text-center space-y-2">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
-            <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
+            <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               NEW PASSWORD
             </h1>
             <p className="text-xs font-mono text-on-surface-variant">

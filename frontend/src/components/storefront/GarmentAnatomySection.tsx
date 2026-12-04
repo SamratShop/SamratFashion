@@ -77,7 +77,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
               <span className="w-1.5 h-1.5 rounded-full bg-primary-fixed-dim"></span>
               <span>VIRASAT CLUB // GARMENT CRAFT</span>
             </div>
-            <h2 className="font-headline-lg text-3xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight leading-[1.05]">
+            <h2 className="font-headline-lg text-3xl sm:text-4xl lg:text-5xl font-bold uppercase tracking-tight leading-[1.05]">
               TAILORED FIT. CRISP STRUCTURE. MADE TO LAST.
             </h2>
             <p className="text-neutral-400 text-sm sm:text-base leading-relaxed pt-1">
@@ -146,7 +146,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
                   <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-400 font-semibold">
                     {feature.metricLabel}
                   </span>
-                  <span className="font-mono text-2xl font-black text-white">
+                  <span className="font-mono text-2xl font-bold text-white">
                     {feature.metric}
                   </span>
                 </div>

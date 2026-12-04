@@ -257,7 +257,7 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
           <span className="material-symbols-outlined text-[22px]">menu</span>
         </button>
 
-        <h2 className="font-headline-sm text-sm font-black text-on-surface tracking-tight hidden sm:block shrink-0">
+        <h2 className="font-headline-sm text-sm font-bold text-on-surface tracking-tight hidden sm:block shrink-0">
           VIRASAT CLUB OPS
         </h2>
         <div className="h-4 w-px bg-outline-variant/60 mx-1 hidden sm:block shrink-0" />

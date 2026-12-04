@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { Mail, MessageSquare, ChevronLeft, ChevronRight, RotateCw, Loader2 } from "lucide-react";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 interface NotificationLogItem {
   _id: string;
@@ -81,25 +82,13 @@ export default function AdminNotificationsPage() {
     fetchNotifications();
   }, [fetchNotifications]);
 
-  const getStatusBadge = (st: string) => {
-    switch (st) {
-      case "SENT":
-        return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400";
-      case "FAILED":
-        return "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400";
-      case "NOT_CONFIGURED":
-        return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400";
-      default:
-        return "bg-surface-container text-on-surface border-outline-variant/40";
-    }
-  };
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Notification Delivery Center
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -184,9 +173,7 @@ export default function AdminNotificationsPage() {
               return (
                 <div key={log._id} className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-2.5 shadow-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${getStatusBadge(log.status)}`}>
-                      {log.status}
-                    </span>
+                    <AdminStatusBadge status={log.status} />
                     <span className="font-mono text-[11px] text-neutral-500">
                       {new Date(log.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}
                     </span>
@@ -291,9 +278,7 @@ export default function AdminNotificationsPage() {
                       {log.provider}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${getStatusBadge(log.status)}`}>
-                        {log.status}
-                      </span>
+                      <AdminStatusBadge status={log.status} />
                     </td>
                     <td className="py-3.5 px-4 font-mono text-[11px] text-neutral-500 max-w-xs truncate">
                       {log.lastError ? (

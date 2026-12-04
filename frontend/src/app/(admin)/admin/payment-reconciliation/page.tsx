@@ -203,7 +203,7 @@ export default function AdminPaymentReconciliationPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 border-b border-outline-variant/30 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-headline-lg text-2xl font-black uppercase tracking-tight text-on-surface sm:text-3xl">
+          <h1 className="font-headline-lg text-2xl font-bold uppercase tracking-tight text-on-surface sm:text-3xl">
             Payment Reconciliation
           </h1>
           <p className="mt-1 max-w-3xl font-body-sm text-xs text-on-surface-variant">

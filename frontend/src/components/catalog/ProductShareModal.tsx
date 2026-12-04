@@ -214,7 +214,7 @@ export function ProductShareModal({
             <div className="min-w-0">
               <h2
                 id="share-product-title"
-                className="font-headline-sm text-lg font-black uppercase tracking-tight text-on-surface"
+                className="font-headline-sm text-lg font-bold uppercase tracking-tight text-on-surface"
               >
                 Share this product
               </h2>
@@ -249,7 +249,7 @@ export function ProductShareModal({
               <p className="text-xs font-bold text-on-surface line-clamp-2 leading-snug">
                 {productName}
               </p>
-              <p className="font-mono text-sm font-black text-on-surface mt-0.5">
+              <p className="font-mono text-sm font-bold text-on-surface mt-0.5">
                 ₹{formattedPrice}
               </p>
             </div>

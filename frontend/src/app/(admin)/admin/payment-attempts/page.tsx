@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { CreditCard, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 interface PaymentAttemptItem {
   _id: string;
@@ -71,26 +72,13 @@ export default function AdminPaymentAttemptsPage() {
     fetchAttempts();
   }, [fetchAttempts]);
 
-  const getStatusBadge = (st: string) => {
-    switch (st) {
-      case "CAPTURED":
-        return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400";
-      case "FAILED":
-        return "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400";
-      case "PROCESSING":
-      case "AUTHORIZED":
-        return "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400";
-      default:
-        return "bg-surface-container text-on-surface border-outline-variant/40";
-    }
-  };
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
         <div>
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
             Payment Attempt Diagnostics
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
@@ -162,14 +150,11 @@ export default function AdminPaymentAttemptsPage() {
             <div className="py-12 text-center text-xs font-mono text-neutral-500 uppercase font-bold">No payment attempts logged</div>
           ) : (
             attempts.map((att) => {
-              const badgeClass = getStatusBadge(att.status);
               return (
                 <div key={att._id} className="bg-surface border border-outline-variant/30 rounded-xl p-3.5 space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-primary truncate max-w-[180px]">{att.razorpayOrderId}</span>
-                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${badgeClass}`}>
-                      {att.status}
-                    </span>
+                    <AdminStatusBadge status={att.status} />
                   </div>
 
                   <div className="text-[11px] font-mono">
@@ -269,9 +254,7 @@ export default function AdminPaymentAttemptsPage() {
                       ₹{Number(att.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase ${getStatusBadge(att.status)}`}>
-                        {att.status}
-                      </span>
+                      <AdminStatusBadge status={att.status} />
                     </td>
                     <td className="py-3.5 px-4 font-mono text-[11px] text-neutral-500">
                       {att.failureCode ? (

@@ -274,7 +274,7 @@ export default async function Homepage() {
         <div className="w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop">
           <div className="flex flex-col md:flex-row md:items-end justify-between mb-6 sm:mb-10 gap-2 sm:gap-3">
             <div>
-              <h2 className="font-headline-lg text-2xl md:text-4xl font-black text-on-surface uppercase tracking-tight">
+              <h2 className="font-headline-lg text-2xl md:text-4xl font-bold text-on-surface uppercase tracking-tight">
                 COLLECTIONS &amp; CAPSULES
               </h2>
             </div>
@@ -357,7 +357,7 @@ export default async function Homepage() {
         <section className="py-12 md:py-20 bg-neutral-950 text-white w-full flex justify-center border-b border-neutral-800">
           <div className="w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop">
             <div className="max-w-2xl mb-8 sm:mb-12">
-              <h2 className="font-headline-lg text-2xl md:text-4xl font-black uppercase tracking-tight text-white">
+              <h2 className="font-headline-lg text-2xl md:text-4xl font-bold uppercase tracking-tight text-white">
                 THEMATIC CAPSULES
               </h2>
               <p className="text-neutral-400 text-xs sm:text-sm mt-2 leading-relaxed">
@@ -383,7 +383,7 @@ export default async function Homepage() {
                   <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
                     <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400 font-semibold">CAPSULE RELEASE</span>
-                    <h3 className="font-headline-sm text-2xl font-black uppercase text-white tracking-tight">{theme.name}</h3>
+                    <h3 className="font-headline-sm text-2xl font-bold uppercase text-white tracking-tight">{theme.name}</h3>
                     <span className="inline-flex items-center gap-1 font-mono text-xs text-neutral-300 group-hover:text-white transition-colors uppercase pt-1 font-bold">
                       <span>Shop Collection</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -427,7 +427,7 @@ export default async function Homepage() {
                     <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400 font-semibold">
                       FEATURED PROMO
                     </span>
-                    <h4 className="font-headline-sm text-xl font-black uppercase text-white tracking-tight">
+                    <h4 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
                       {b.title}
                     </h4>
                     {b.subtitle && (

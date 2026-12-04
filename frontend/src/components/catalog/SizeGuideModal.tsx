@@ -97,7 +97,7 @@ export default function SizeGuideModal({
       >
         <div className="flex items-center justify-between border-b border-outline-variant/40 pb-4">
           <div>
-            <h2 id="size-guide-title" className="text-xl font-black text-on-surface">
+            <h2 id="size-guide-title" className="text-xl font-bold text-on-surface">
               Garment Size Guide &amp; Measurements
             </h2>
             <p className="text-xs text-on-surface-variant mt-1">
@@ -139,7 +139,7 @@ export default function SizeGuideModal({
         {/* Measurement Table */}
         <div className="overflow-x-auto rounded-2xl border border-outline-variant">
           <table className="w-full text-left text-xs">
-            <thead className="bg-surface-container-low font-extrabold text-on-surface border-b border-outline-variant">
+            <thead className="bg-surface-container-low font-bold text-on-surface border-b border-outline-variant">
               <tr>
                 <th className="py-3 px-4">Size</th>
                 <th className="py-3 px-4">Chest</th>
@@ -151,7 +151,7 @@ export default function SizeGuideModal({
             <tbody className="divide-y divide-outline-variant/40 text-on-surface-variant tabular-nums">
               {displayRows.map((row) => (
                 <tr key={row.size} className="hover:bg-surface-container-low/80 transition-colors">
-                  <td className="py-3 px-4 font-black text-on-surface">{row.size}</td>
+                  <td className="py-3 px-4 font-bold text-on-surface">{row.size}</td>
                   <td className="py-3 px-4">{formatMeasurement(row.chest)}</td>
                   <td className="py-3 px-4">{formatMeasurement(row.length)}</td>
                   <td className="py-3 px-4">{formatMeasurement(row.shoulder)}</td>

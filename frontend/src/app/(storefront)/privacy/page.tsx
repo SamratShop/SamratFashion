@@ -23,7 +23,7 @@ export default function PrivacyPolicyPage() {
       tabIndex={-1}
       className="max-w-4xl mx-auto px-4 py-12 text-on-surface outline-none"
     >
-      <h1 className="text-3xl font-extrabold mb-6">Privacy Policy</h1>
+      <h1 className="text-3xl font-bold mb-6">Privacy Policy</h1>
       <div className="space-y-4 text-on-surface-variant leading-relaxed">
         <p><strong>Effective Date:</strong> August 29, 2026</p>
         <p>At <strong>Virasat Club</strong>, we prioritize the privacy and security of your personal data.</p>

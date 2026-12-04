@@ -504,7 +504,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   onClick={() => setIsMobileDrawerOpen(false)}
                   className="flex flex-col"
                 >
-                  <span className="font-headline-lg text-xl font-black tracking-[-0.03em] text-white uppercase">
+                  <span className="font-headline-lg text-xl font-bold tracking-[-0.03em] text-white uppercase">
                     VIRASAT CLUB
                   </span>
                   <span className="font-mono text-[9px] tracking-[0.25em] text-neutral-400 uppercase">
@@ -530,7 +530,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                     onClick={() => setIsMobileDrawerOpen(false)}
                     className="flex items-center justify-between py-3.5 border-b border-neutral-800 text-white hover:text-neutral-300 transition-colors group"
                   >
-                    <span className="font-headline-sm text-lg sm:text-xl font-black uppercase tracking-tight">
+                    <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                       ALL DROPS
                     </span>
                     <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
@@ -550,7 +550,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                           onClick={() => setIsMobileDrawerOpen(false)}
                           className="flex items-center justify-between py-3.5 border-b border-neutral-800 text-white hover:text-neutral-300 transition-colors group"
                         >
-                          <span className="font-headline-sm text-lg sm:text-xl font-black uppercase tracking-tight">
+                          <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                             {root.name}
                           </span>
                           <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
@@ -565,7 +565,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                           onClick={() => toggleMobileCategory(root._id)}
                           className="w-full flex items-center justify-between py-3.5 text-white hover:text-neutral-300 transition-colors text-left cursor-pointer"
                         >
-                          <span className="font-headline-sm text-lg sm:text-xl font-black uppercase tracking-tight">
+                          <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                             {root.name}
                           </span>
                           <ChevronDown
@@ -615,7 +615,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                     onClick={() => setIsMobileDrawerOpen(false)}
                     className="flex items-center justify-between py-3.5 border-b border-neutral-800 text-white hover:text-neutral-300 transition-colors group"
                   >
-                    <span className="font-headline-sm text-lg sm:text-xl font-black uppercase tracking-tight">
+                    <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                       SPECIAL OFFERS
                     </span>
                     <span className="font-mono text-[9px] uppercase tracking-wider bg-white/10 text-white px-2 py-0.5 rounded font-bold">

@@ -377,7 +377,7 @@ export default function AdminTicketDetailClient({ ticketId }: { ticketId: string
               </span>
             </div>
 
-            <h1 className="font-headline-lg text-lg sm:text-2xl font-black text-on-surface uppercase tracking-tight leading-snug">
+            <h1 className="font-headline-lg text-lg sm:text-2xl font-bold text-on-surface uppercase tracking-tight leading-snug">
               {ticket.subject}
             </h1>
 

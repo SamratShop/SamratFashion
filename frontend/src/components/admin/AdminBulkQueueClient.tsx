@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { ArrowRight, Search } from "lucide-react";
+import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 interface BulkRequestItem {
   _id: string;
@@ -62,36 +63,13 @@ export default function AdminBulkQueueClient() {
     fetchRequests();
   }, [statusFilter, searchQuery, router]);
 
-  function getStatusBadge(status: string) {
-    switch (status) {
-      case "ORDER_CREATED":
-      case "ACCEPTED":
-        return "bg-emerald-100 text-emerald-800 border-emerald-300";
-      case "DESIGN_APPROVED":
-        return "bg-purple-100 text-purple-800 border-purple-300";
-      case "MOCKUP_SHARED":
-        return "bg-sky-100 text-sky-800 border-sky-300";
-      case "REVISION_REQUESTED":
-        return "bg-amber-100 text-amber-800 border-amber-300";
-      case "QUOTED":
-        return "bg-blue-100 text-blue-800 border-blue-300";
-      case "UNDER_REVIEW":
-        return "bg-yellow-100 text-yellow-800 border-yellow-300";
-      case "REJECTED":
-      case "CANCELLED":
-        return "bg-red-100 text-red-800 border-red-300";
-      case "REQUESTED":
-      default:
-        return "bg-zinc-100 text-zinc-800 border-zinc-300";
-    }
-  }
 
   return (
     <div className="flex-1 bg-background text-on-background min-h-screen p-6 md:p-10 font-body-md pb-24">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-3xl font-black text-on-surface tracking-tight">
+          <h1 className="text-3xl font-bold text-on-surface tracking-tight">
             Bulk Order Requests & Quotes
           </h1>
           <p className="text-xs text-on-surface-variant mt-1">
@@ -199,13 +177,7 @@ export default function AdminBulkQueueClient() {
                         <p className="text-xs font-bold text-primary font-mono">{req.totalQuantity} Units</p>
                       </td>
                       <td className="p-4">
-                        <span
-                          className={`inline-block border text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${getStatusBadge(
-                            req.status
-                          )}`}
-                        >
-                          {req.status.replace(/_/g, " ")}
-                        </span>
+                        <AdminStatusBadge status={req.status} label={req.status.replace(/_/g, " ")} />
                       </td>
                       <td className="p-4 text-xs text-on-surface-variant font-mono">
                         {new Date(req.createdAt).toLocaleDateString()}

@@ -947,7 +947,7 @@ export function PDPClient({
 
         {/* Title & Ratings */}
         <div className="space-y-2 border-b border-outline-variant/30 pb-5">
-          <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-black text-on-surface tracking-tight uppercase leading-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-on-surface tracking-tight uppercase leading-tight">
             {product.name}
           </h1>
 
@@ -981,7 +981,7 @@ export function PDPClient({
 
         {/* Price Row */}
         <div className="flex items-baseline gap-3.5 pt-1">
-          <span className="font-mono text-3xl sm:text-4xl font-black text-on-surface tracking-tight">
+          <span className="font-mono text-3xl sm:text-4xl font-bold text-on-surface tracking-tight">
             ₹{currentPrice.toLocaleString('en-IN')}
           </span>
           {displayMrp && displayMrp > currentPrice && (
@@ -1055,7 +1055,7 @@ export function PDPClient({
 
                     {/* Color Details */}
                     <div className="flex-1 min-w-0 pr-1">
-                      <p className={`text-xs font-bold leading-snug break-words ${isSelected ? "text-neutral-950 font-extrabold" : "text-on-surface"}`}>
+                      <p className={`text-xs font-bold leading-snug break-words ${isSelected ? "text-neutral-950 font-bold" : "text-on-surface"}`}>
                         {color}
                       </p>
                       {isSwitching ? (
@@ -1342,7 +1342,7 @@ export function PDPClient({
                 PRODUCT HELP &amp; ADVICE
               </span>
             </div>
-            <h2 className="font-headline-lg text-2xl sm:text-3xl font-black text-on-surface uppercase tracking-tight">
+            <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
               Frequently Asked Questions
             </h2>
             <p className="font-body-md text-xs sm:text-sm text-on-surface-variant mt-2 leading-relaxed">
@@ -1463,7 +1463,7 @@ export function PDPClient({
         {/* Price & Selection summary */}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-1.5 font-mono">
-            <span className="font-black text-on-surface text-base sm:text-lg">
+            <span className="font-bold text-on-surface text-base sm:text-lg">
               ₹{currentPrice.toLocaleString("en-IN")}
             </span>
             {displayMrp && displayMrp > currentPrice && (

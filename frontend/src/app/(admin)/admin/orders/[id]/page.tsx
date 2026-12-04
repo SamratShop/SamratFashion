@@ -986,7 +986,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-surface-container-lowest p-4 sm:p-6 rounded-xl border border-outline-variant/20 shadow-xs">
         <div className="w-full sm:w-auto">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1">
-            <h2 className="font-headline-lg text-xl sm:text-2xl font-black text-on-surface">Order #{order.orderNumber}</h2>
+            <h2 className="font-headline-lg text-xl sm:text-2xl font-bold text-on-surface">Order #{order.orderNumber}</h2>
             {order.partiallyCancelled && (
               <span className="px-2.5 py-0.5 rounded-full font-label-caps text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
                 Partially Cancelled
