@@ -19,6 +19,7 @@ import {
   resetPasswordSchema,
   googleAuthSchema,
   checkPwnedPassword,
+  normalizePhoneInput,
 } from "../utils/validation";
 import { OAuth2Client } from "google-auth-library";
 import { isStrictProductionOrStaging } from "../config/env";
@@ -125,15 +126,20 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
       );
     }
 
+    const normalizedPhone = validatedData.phone
+      ? normalizePhoneInput(validatedData.phone)
+      : undefined;
+
     const existingUser = await User.findOne({ 
       $or: [
         { email: normalizedEmail },
-        ...(validatedData.phone ? [{ phone: validatedData.phone }] : [])
+        ...(normalizedPhone ? [{ phone: normalizedPhone }] : [])
       ]
     });
 
     if (existingUser) {
-      // N-M3: Prevent user enumeration by returning generic success
+      // N-M3 / M-A2: Perform dummy hash work so duplicate registration timing matches new-account creation
+      await bcrypt.hash(validatedData.password, 12);
       return res.status(201).json({
         success: true,
         message: "Registration successful. Please verify your email with the code sent to your inbox.",
@@ -149,7 +155,7 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
     const newUser = await User.create({
       name: validatedData.name,
       email: normalizedEmail,
-      phone: validatedData.phone,
+      phone: normalizedPhone,
       passwordHash,
       role: UserRole.CUSTOMER,
       status: UserStatus.ACTIVE,
@@ -552,6 +558,9 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
 
     user.name = cleanName;
     if (phone !== undefined) {
+      if (cleanPhone !== user.phone) {
+        (user as any).phoneVerified = false;
+      }
       user.phone = cleanPhone;
     }
     await user.save();

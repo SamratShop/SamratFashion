@@ -29,6 +29,10 @@ export const validateAndCalculateCouponDiscount = async (
     throw new AppError("Coupon is no longer active", 400, "COUPON_INACTIVE");
   }
 
+  if (coupon.influencerUserId && coupon.influencerUserId.toString() === userId.toString()) {
+    throw new AppError("You cannot use your own influencer coupon code", 400, "SELF_REFERRAL_NOT_ALLOWED");
+  }
+
   const now = new Date();
   if (coupon.startsAt && now < new Date(coupon.startsAt)) {
     throw new AppError("Coupon is not active yet", 400, "COUPON_NOT_STARTED");

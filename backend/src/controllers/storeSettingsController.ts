@@ -138,6 +138,20 @@ export const updateAdminStoreSettings = async (
     }
 
     const previous = await getAdminStoreSettingsData();
+    const effectiveRewardType =
+      parsed.data.defaultInfluencerRewardType ?? previous.defaultInfluencerRewardType;
+    const effectiveRewardValue =
+      parsed.data.defaultInfluencerRewardValue !== undefined
+        ? Math.round(parsed.data.defaultInfluencerRewardValue * 100) / 100
+        : previous.defaultInfluencerRewardValue;
+
+    if (effectiveRewardType === 'PERCENTAGE' && typeof effectiveRewardValue === 'number' && effectiveRewardValue > 100) {
+      throw new AppError(
+        'Influencer percentage reward cannot exceed 100%',
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
     const thresholdValue =
       parsed.data.freeShippingThreshold !== undefined
         ? Math.round(parsed.data.freeShippingThreshold * 100) / 100

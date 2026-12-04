@@ -151,6 +151,8 @@ function LoginForm() {
           useWishlistStore.getState().fetchWishlist().catch(() => {}),
         ]);
         router.replace(destination);
+      } else {
+        setApiError(response.data?.message || "Invalid email or password.");
       }
     } catch (error: unknown) {
       setCaptchaToken("");

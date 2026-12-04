@@ -56,6 +56,15 @@ const storeSettingsSchema = new Schema<IStoreSettings>(
       required: true,
       min: 0,
       default: 5,
+      validate: {
+        validator: function (this: any, value: number) {
+          if (this?.defaultInfluencerRewardType === 'PERCENTAGE') {
+            return value <= 100;
+          }
+          return true;
+        },
+        message: 'Influencer percentage reward cannot exceed 100%',
+      },
     },
     orderNotificationEmails: {
       type: [String],

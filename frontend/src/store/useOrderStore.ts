@@ -112,7 +112,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await api.get("/orders");
-      set({ orders: res.data.data });
+      set({ orders: res.data?.data ?? [] });
     } catch (error: any) {
       if (error.response?.status !== 401) {
         set({ error: error.response?.data?.message || "Failed to load orders" });
@@ -149,7 +149,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         idempotencyKey,
         ...(options?.useLoyaltyPoints ? { useLoyaltyPoints: true, requestedLoyaltyPoints: options.requestedLoyaltyPoints } : {}),
       });
-      return res.data.data;
+      return res.data?.data;
     } catch (error: any) {
       set({ error: error.response?.data?.message || "Failed to create order" });
       throw error;

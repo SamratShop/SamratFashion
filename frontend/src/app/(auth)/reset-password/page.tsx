@@ -82,6 +82,8 @@ function ResetPasswordForm() {
         setTimeout(() => {
           router.push("/login");
         }, 2500);
+      } else {
+        setApiError(response.data?.message || "Failed to reset password. Please try again.");
       }
     } catch (error: unknown) {
       setCaptchaToken("");

@@ -3,6 +3,7 @@ import { IImageStorageProvider, ImageUploadResult, ImageTransformationOptions } 
 import { CloudinaryImageStorageProvider } from './CloudinaryImageStorageProvider';
 import { LocalImageStorageProvider } from './LocalImageStorageProvider';
 import { isPrivateUploadId, normalizeUploadRelativePath } from '../../utils/uploadPathSecurity';
+import { isStrictProductionOrStaging } from '../../config/env';
 
 export class ImageService {
   private static providerInstance: IImageStorageProvider | null = null;
@@ -39,7 +40,7 @@ export class ImageService {
         tags: ['product', productId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
-      const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+      const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
       if (isStrict || providerType === 'cloudinary') {
         throw err;
@@ -65,7 +66,7 @@ export class ImageService {
         tags: ['custom-artwork', `user_${userId}`],
       });
     } catch (err: unknown) {
-      const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+      const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
       if (isStrict || providerType === 'cloudinary') {
         throw err;
@@ -91,7 +92,7 @@ export class ImageService {
         tags: ['review', reviewId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
-      const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+      const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
       if (isStrict || providerType === 'cloudinary') {
         throw err;
@@ -117,7 +118,7 @@ export class ImageService {
         tags: ['cms', 'banner', bannerId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
-      const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+      const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
       if (isStrict || providerType === 'cloudinary') {
         throw err;

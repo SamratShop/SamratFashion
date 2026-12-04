@@ -292,6 +292,7 @@ process.on("uncaughtException", (err: Error) => {
     event: "UNCAUGHT_EXCEPTION",
     message: err.message
   }));
+  process.exit(1);
 });
 
 process.on("unhandledRejection", (reason: any) => {
@@ -302,6 +303,7 @@ process.on("unhandledRejection", (reason: any) => {
     event: "UNHANDLED_REJECTION",
     reason: typeof reason === "object" ? reason.message || "Unknown error" : String(reason)
   }));
+  process.exit(1);
 });
 
 let isServerShuttingDown = false;

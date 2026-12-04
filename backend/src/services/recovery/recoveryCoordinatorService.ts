@@ -1259,6 +1259,17 @@ export class RecoveryCoordinatorService {
         }
       }
 
+      if (!hasLostLock && (await renewOrAbort('Task G (loyalty reconciliation)'))) {
+        try {
+          const { reconcilePendingLoyaltyBatch } = await import('../loyalty/loyaltyService');
+          await reconcilePendingLoyaltyBatch(25);
+        } catch (loyaltyErr: unknown) {
+          const msg = `Loyalty reconciliation error: ${loyaltyErr instanceof Error ? loyaltyErr.message : String(loyaltyErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
+      }
+
       const durationMs = Date.now() - startTime;
       const finalStatus = hasLostLock
         ? 'ERROR'

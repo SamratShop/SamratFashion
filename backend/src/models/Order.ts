@@ -423,5 +423,8 @@ OrderSchema.index({ status: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
 OrderSchema.index({ isArchived: 1, createdAt: -1 });
 OrderSchema.index({ status: 1, 'expiryCleanup.cleanupRequired': 1 });
+OrderSchema.index({ couponId: 1, createdAt: -1 });
+OrderSchema.index({ deliveredAt: 1 });
+OrderSchema.index({ status: 1, paymentStatus: 1, deliveredAt: 1 });
 
 export const Order = mongoose.model<IOrder>('Order', OrderSchema);

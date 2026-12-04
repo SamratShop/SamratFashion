@@ -5,6 +5,8 @@ import DOMPurify from 'isomorphic-dompurify';
 import { ImageService } from '../services/image/ImageService';
 import { Product } from '../models/Product';
 import { Order } from '../models/Order';
+import { ContentBanner } from '../models/ContentBanner';
+import { resolveEffectivePermissions } from '../middleware/rbac';
 import { isCustomDesignEnabled } from '../config/features';
 import { isPrivateUploadId, normalizeUploadRelativePath } from '../utils/uploadPathSecurity';
 
@@ -93,8 +95,14 @@ export async function uploadImage(req: Request, res: Response): Promise<void> {
 
     // RBAC Authorization Guard
     if (['product', 'banner', 'campaign'].includes(category)) {
-      if (!userRole || !['ADMIN', 'SUPER_ADMIN'].includes(userRole)) {
+      if (!user || !userRole || !['ADMIN', 'SUPER_ADMIN'].includes(userRole)) {
         res.status(403).json({ success: false, message: 'Forbidden: Admin authorization required for catalog assets' });
+        return;
+      }
+      const requiredModule = category === 'product' ? 'products' : category === 'banner' ? 'banners' : 'campaigns';
+      const effective = await resolveEffectivePermissions(user.id || user._id, userRole);
+      if (!effective.isSuperAdmin && effective.permissions?.[requiredModule] !== 'manage') {
+        res.status(403).json({ success: false, message: `Forbidden: '${requiredModule}' manage permission required` });
         return;
       }
     } else {
@@ -220,7 +228,7 @@ export async function uploadImage(req: Request, res: Response): Promise<void> {
     });
   } catch (err: any) {
     console.error('Image upload controller error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Image upload failed. Please try again.' });
+    res.status(500).json({ success: false, message: 'Image upload failed. Please try again.' });
   }
 }
 
@@ -304,6 +312,22 @@ export async function getPrivateArtwork(req: Request, res: Response): Promise<vo
 
 export async function deleteImage(req: Request, res: Response): Promise<void> {
   try {
+    const user = (req as any).user;
+    if (!user || !['ADMIN', 'SUPER_ADMIN'].includes(user.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
+    const effective = await resolveEffectivePermissions(user.id || user._id, user.role);
+    const canDeleteCatalogAsset =
+      effective.isSuperAdmin ||
+      effective.permissions?.products === 'manage' ||
+      effective.permissions?.banners === 'manage' ||
+      effective.permissions?.campaigns === 'manage';
+    if (!canDeleteCatalogAsset) {
+      res.status(403).json({ success: false, message: 'Forbidden: Insufficient permissions to delete catalog assets' });
+      return;
+    }
+
     const { publicId, url } = req.body;
     const target = publicId || url;
     if (!target) {
@@ -311,7 +335,7 @@ export async function deleteImage(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // Safety guard: if this image URL is actively referenced by an existing Product or Order, do not delete it!
+    // Safety guard: if this image URL is actively referenced by an existing Product, Banner, or Order, do not delete it!
     const isReferencedInProduct = await Product.exists({
       $or: [{ images: target }, { 'variants.images': target }],
     });
@@ -319,6 +343,17 @@ export async function deleteImage(req: Request, res: Response): Promise<void> {
       res.status(400).json({
         success: false,
         message: 'Cannot delete image: it is currently referenced by a product in the catalog',
+      });
+      return;
+    }
+
+    const isReferencedInBanner = await ContentBanner.exists({
+      $or: [{ image: target }, { mobileImage: target }],
+    });
+    if (isReferencedInBanner) {
+      res.status(400).json({
+        success: false,
+        message: 'Cannot delete image: it is currently referenced by a content banner',
       });
       return;
     }
@@ -337,6 +372,7 @@ export async function deleteImage(req: Request, res: Response): Promise<void> {
     const success = await ImageService.deleteAsset(target);
     res.status(200).json({ success, message: success ? 'Asset deleted' : 'Failed to delete asset' });
   } catch (err: unknown) {
-    res.status(500).json({ success: false, message: (err as Error).message || 'Asset deletion failed' });
+    console.error('Asset deletion controller error:', err);
+    res.status(500).json({ success: false, message: 'Asset deletion failed' });
   }
 }

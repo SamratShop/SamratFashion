@@ -190,8 +190,8 @@ export function isRouteAllowed(pathname: string, permData: AdminPermissionsData 
   }
 
   if (!targetModule) {
-    // If not a recognized admin module route, allow by default
-    return true;
+    // Fail closed for unrecognized /admin/* routes
+    return false;
   }
 
   const level = permData.permissions[targetModule];

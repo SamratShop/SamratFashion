@@ -15,10 +15,10 @@ import { AppError } from '../utils/AppError';
  */
 export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Response) => {
   const secret = process.env.NIMBUSPOST_WEBHOOK_SECRET || process.env.DELHIVERY_WEBHOOK_SECRET || process.env.LOGISTICS_WEBHOOK_SECRET;
-  if (!secret && (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging')) {
+  if (!secret || !secret.trim()) {
     throw new AppError('Logistics webhook secret is missing in server environment', 500);
   }
-  const effectiveSecret = secret || 'dev_logistics_webhook_secret_key_12345';
+  const effectiveSecret = secret.trim();
   const signature = req.headers['x-nimbus-signature'] || req.headers['x-hmac-sha256'] || req.headers['x-logistics-signature'] || req.headers['x-shipment-signature'] || req.headers['x-delhivery-signature'];
 
   let rawBodyString: string;
@@ -179,25 +179,28 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
       shipment.deliveredAt = shipment.deliveredAt || eventTime;
       const order = await Order.findById(shipment.orderId);
       if (order && order.status !== 'DELIVERED') {
-        order.status = 'DELIVERED';
-        if (!order.deliveredAt) {
-          order.deliveredAt = shipment.deliveredAt || eventTime;
-        }
-        await order.save();
+        if (order.paymentStatus !== 'PAID') {
+          console.warn(`[LOGISTICS WEBHOOK] Skipping DELIVERED transition for unpaid order ${order.orderNumber} (${order.paymentStatus})`);
+        } else {
+          order.status = 'DELIVERED';
+          if (!order.deliveredAt) {
+            order.deliveredAt = shipment.deliveredAt || eventTime;
+          }
+          await order.save();
 
-        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-        await creditLoyaltyForOrder(order._id).catch(() => {});
+          const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+          await creditLoyaltyForOrder(order._id).catch(() => {});
 
-        try {
-          const customer = await User.findById(order.userId).select('name email').lean();
-          const recipientEmail = customer?.email || (order as any).shippingAddress?.email;
-          if (recipientEmail) {
-            notificationService.notify({
-              eventType: 'ORDER_DELIVERED',
-              entityType: 'ORDER',
-              entityId: order._id,
-              recipientEmail,
-              idempotencyKey: `ORDER_DELIVERED:${order._id}`,
+          try {
+            const customer = await User.findById(order.userId).select('name email').lean();
+            const recipientEmail = customer?.email || (order as any).shippingAddress?.email;
+            if (recipientEmail) {
+              notificationService.notify({
+                eventType: 'ORDER_DELIVERED',
+                entityType: 'ORDER',
+                entityId: order._id,
+                recipientEmail,
+                idempotencyKey: `ORDER_DELIVERED:${order._id}`,
               data: {
                 customerName: customer?.name || order.shippingAddress?.fullName || 'Customer',
                 orderNumber: order.orderNumber,
@@ -207,6 +210,7 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
           }
         } catch (notifErr) {
           console.warn('[LogisticsWebhook] Failed to dispatch ORDER_DELIVERED notification:', notifErr);
+        }
         }
       }
     } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(mappedStatus)) {

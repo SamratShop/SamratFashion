@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Product } from "../models/Product";
+import { isStrictProductionOrStaging } from "./env";
 
 export const connectDB = async () => {
   const uri = process.env.MONGODB_URI || process.env.Mongodb_URI;
@@ -32,7 +33,7 @@ export const connectDB = async () => {
       );
     });
 
-    const isStrict = process.env.NODE_ENV === "production" || process.env.NODE_ENV === "staging";
+    const isStrict = isStrictProductionOrStaging();
     if (isStrict) {
       const txSupport = await verifyDatabaseTransactionSupport(conn.connection);
       if (!txSupport.supported) {

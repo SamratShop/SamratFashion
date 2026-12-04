@@ -56,10 +56,24 @@ const passwordSchema = z.string().min(8, "Password must be at least 8 characters
     message: "This password is too common or easily guessable. Please choose a more secure password.",
   });
 
+export function normalizePhoneInput(rawPhone: string): string | undefined {
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return undefined;
+  const sanitized = trimmed.replace(/[^\d+]/g, "");
+  const digitsOnly = sanitized.replace(/\D/g, "");
+  if (digitsOnly.length < 10 || digitsOnly.length > 13) {
+    return undefined;
+  }
+  return sanitized;
+}
+
 export const registerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   email: z.string().email("Invalid email address"),
-  phone: z.string().optional(),
+  phone: z.string().optional().refine((val) => {
+    if (val === undefined || val.trim() === "") return true;
+    return normalizePhoneInput(val) !== undefined;
+  }, { message: "Please provide a valid 10-digit mobile number" }),
   password: passwordSchema,
 });
 

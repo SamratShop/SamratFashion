@@ -33,9 +33,14 @@ export const loginAccountLimiter = rateLimit({
   legacyHeaders: false,
   store: getRateLimitStore("login_account", true),
   keyGenerator: (req) => {
-    const email = normalizeEmailKey((req.body as Record<string, unknown> | undefined)?.email);
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawIdentifier = body?.identifier ?? body?.email;
+    const email = normalizeEmailKey(rawIdentifier);
     if (email) {
       return `login:account:${email}`;
+    }
+    if (typeof rawIdentifier === "string" && rawIdentifier.trim()) {
+      return `login:account:${rawIdentifier.trim().replace(/\s+/g, "").toLowerCase()}`;
     }
     return `login:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },
@@ -76,9 +81,14 @@ export const verifyAccountLimiter = rateLimit({
   legacyHeaders: false,
   store: getRateLimitStore("verify_account", true),
   keyGenerator: (req) => {
-    const email = normalizeEmailKey((req.body as Record<string, unknown> | undefined)?.email);
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawIdentifier = body?.identifier ?? body?.email;
+    const email = normalizeEmailKey(rawIdentifier);
     if (email) {
       return `verify:account:${email}`;
+    }
+    if (typeof rawIdentifier === "string" && rawIdentifier.trim()) {
+      return `verify:account:${rawIdentifier.trim().replace(/\s+/g, "").toLowerCase()}`;
     }
     return `verify:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },

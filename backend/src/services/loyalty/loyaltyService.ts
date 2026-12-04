@@ -57,6 +57,9 @@ export async function getLedgerBalance(
   ]).session(session || null);
 
   const total = agg[0]?.total ?? 0;
+  if (total < 0) {
+    console.error(`[LOYALTY CRITICAL] Negative ledger balance (${total}) detected for user ${userObjId}`);
+  }
   return Math.max(0, Math.floor(total));
 }
 
@@ -112,20 +115,16 @@ export async function reserveLoyaltyPointsForOrder(params: {
       { returnDocument: "after", session: session || undefined }
     );
 
-    // Self-heal cached User.loyaltyPointsBalance if it drifted behind ledger
-    let balanceAfter: number;
+    const balanceAfter = ledgerBalance - points;
     if (!updatedUser) {
       const refreshedUser = await User.findByIdAndUpdate(
         userObjId,
-        { $set: { loyaltyPointsBalance: ledgerBalance - points } },
+        { $set: { loyaltyPointsBalance: balanceAfter } },
         { returnDocument: "after", session: session || undefined }
       );
       if (!refreshedUser) {
         throw new AppError("User not found", 404, "NOT_FOUND");
       }
-      balanceAfter = ledgerBalance - points;
-    } else {
-      balanceAfter = Math.max(0, updatedUser.loyaltyPointsBalance);
     }
 
     try {
@@ -170,7 +169,8 @@ export async function reserveLoyaltyPointsForOrder(params: {
  */
 export async function restoreLoyaltyPointsForOrder(
   orderId: mongoose.Types.ObjectId | string,
-  reason = "Order cancelled / reversed"
+  reason = "Order cancelled / reversed",
+  options?: { proportionalFraction?: number }
 ): Promise<{ restored: number }> {
   const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
 
@@ -185,6 +185,21 @@ export async function restoreLoyaltyPointsForOrder(
       return { restored: 0 };
     }
 
+    const totalRedeemed = Math.abs(redeemTx.points);
+    if (totalRedeemed <= 0) {
+      return { restored: 0 };
+    }
+
+    const fraction =
+      options?.proportionalFraction !== undefined
+        ? Math.min(1, Math.max(0, options.proportionalFraction))
+        : 1;
+    const requestedPoints =
+      fraction >= 1 ? totalRedeemed : Math.min(totalRedeemed, Math.round(totalRedeemed * fraction));
+    if (requestedPoints <= 0) {
+      return { restored: 0 };
+    }
+
     const existingReversal = await LoyaltyTransaction.findOne({
       orderId: orderObjId,
       userId: redeemTx.userId,
@@ -193,14 +208,35 @@ export async function restoreLoyaltyPointsForOrder(
     }).session(session || null);
 
     if (existingReversal) {
-      return { restored: 0 };
+      const alreadyRestored = Math.max(0, existingReversal.points);
+      const remainingToRestore = Math.max(0, totalRedeemed - alreadyRestored);
+      const delta = fraction >= 1 ? remainingToRestore : Math.min(remainingToRestore, requestedPoints);
+      if (delta <= 0) {
+        return { restored: 0 };
+      }
+
+      const currentLedger = await getLedgerBalance(redeemTx.userId, session);
+      const balanceAfter = currentLedger + delta;
+
+      await LoyaltyTransaction.updateOne(
+        { _id: existingReversal._id },
+        {
+          $inc: { points: delta },
+          $set: { balanceAfter, reason },
+        },
+        { session: session || undefined }
+      );
+
+      await User.updateOne(
+        { _id: redeemTx.userId },
+        { $inc: { loyaltyPointsBalance: delta } },
+        { session: session || undefined }
+      );
+
+      return { restored: delta };
     }
 
-    const pointsToRestore = Math.abs(redeemTx.points);
-    if (pointsToRestore <= 0) {
-      return { restored: 0 };
-    }
-
+    const pointsToRestore = requestedPoints;
     const currentLedger = await getLedgerBalance(redeemTx.userId, session);
     const balanceAfter = currentLedger + pointsToRestore;
 
@@ -229,7 +265,7 @@ export async function restoreLoyaltyPointsForOrder(
 
     await User.updateOne(
       { _id: redeemTx.userId },
-      { $set: { loyaltyPointsBalance: balanceAfter } },
+      { $inc: { loyaltyPointsBalance: pointsToRestore } },
       { session: session || undefined }
     );
 
@@ -298,11 +334,13 @@ async function grantEarnTransaction(params: {
 
 /**
  * Checks whether an order has any non-rejected return/exchange request blocking loyalty credit.
+ * Completed exchanges do not block loyalty earn on the kept/exchanged order.
  */
 async function hasBlockingReturnRequest(orderId: mongoose.Types.ObjectId): Promise<boolean> {
   const existing = await ReturnRequest.exists({
     orderId,
     status: { $nin: ["REJECTED", "REJECTED_AFTER_INSPECTION", "CANCELLED"] },
+    $nor: [{ type: "EXCHANGE", status: "COMPLETED" }],
   });
   return Boolean(existing);
 }
@@ -360,12 +398,14 @@ export async function creditLoyaltyForOrder(
   let influencerCredited = 0;
   if (order.couponId) {
     const coupon = await Coupon.findById(order.couponId).lean();
-    if (coupon && coupon.influencerUserId) {
+    if (coupon && coupon.influencerUserId && coupon.influencerUserId.toString() !== order.userId.toString()) {
       const rewardType = coupon.influencerRewardType || storeSettings.defaultInfluencerRewardType || DiscountType.PERCENTAGE;
-      const rewardValue =
+      const rawRewardValue =
         typeof coupon.influencerRewardValue === "number" && coupon.influencerRewardValue > 0
           ? coupon.influencerRewardValue
           : (storeSettings.defaultInfluencerRewardValue ?? 5);
+      const rewardValue =
+        rewardType === DiscountType.PERCENTAGE ? Math.min(100, rawRewardValue) : rawRewardValue;
 
       if (rewardType && rewardValue > 0) {
         const influencerPoints =
@@ -389,6 +429,135 @@ export async function creditLoyaltyForOrder(
   }
 
   return { customerCredited, influencerCredited };
+}
+
+/**
+ * Claws back previously credited EARN loyalty points (customer purchase + influencer commission)
+ * when an order is returned/refunded after the loyalty credit already occurred (M-O1).
+ */
+export async function clawbackEarnedLoyaltyForOrder(
+  orderId: mongoose.Types.ObjectId | string,
+  reason = "Order returned / refunded",
+  options?: { proportionalFraction?: number }
+): Promise<{ customerClawedBack: number; influencerClawedBack: number }> {
+  const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
+  const fraction =
+    options?.proportionalFraction !== undefined
+      ? Math.min(1, Math.max(0, options.proportionalFraction))
+      : 1;
+  if (fraction <= 0) {
+    return { customerClawedBack: 0, influencerClawedBack: 0 };
+  }
+
+  return runWithOptionalTransaction(async (session) => {
+    const earnRows = await LoyaltyTransaction.find({
+      orderId: orderObjId,
+      type: LoyaltyTransactionType.EARN,
+      status: LoyaltyTransactionStatus.CREDITED,
+      points: { $gt: 0 },
+    }).session(session || null);
+
+    let customerClawedBack = 0;
+    let influencerClawedBack = 0;
+
+    for (const earnRow of earnRows) {
+      const targetClawback =
+        fraction >= 1
+          ? earnRow.points
+          : Math.min(earnRow.points, Math.round(earnRow.points * fraction));
+      if (targetClawback <= 0) continue;
+
+      const existingClawback = await LoyaltyTransaction.findOne({
+        orderId: orderObjId,
+        userId: earnRow.userId,
+        type: LoyaltyTransactionType.REVERSAL,
+        source: LoyaltyTransactionSource.RETURN_CLAWBACK,
+      }).session(session || null);
+
+      const alreadyClawed = existingClawback ? Math.abs(existingClawback.points) : 0;
+      const remainingToClaw = Math.max(0, earnRow.points - alreadyClawed);
+      const delta = fraction >= 1 ? remainingToClaw : Math.min(remainingToClaw, targetClawback);
+      if (delta <= 0) continue;
+
+      const currentLedger = await getLedgerBalance(earnRow.userId, session);
+      const balanceAfter = Math.max(0, currentLedger - delta);
+
+      if (existingClawback) {
+        await LoyaltyTransaction.updateOne(
+          { _id: existingClawback._id },
+          {
+            $inc: { points: -delta },
+            $set: { balanceAfter, reason },
+          },
+          { session: session || undefined }
+        );
+      } else {
+        try {
+          await LoyaltyTransaction.create(
+            [
+              {
+                userId: earnRow.userId,
+                orderId: orderObjId,
+                couponId: earnRow.couponId,
+                type: LoyaltyTransactionType.REVERSAL,
+                source: LoyaltyTransactionSource.RETURN_CLAWBACK,
+                points: -delta,
+                balanceAfter,
+                status: LoyaltyTransactionStatus.CREDITED,
+                reason,
+              },
+            ],
+            { session: session || undefined }
+          );
+        } catch (err) {
+          if (isMongoDuplicateKeyError(err)) continue;
+          throw err;
+        }
+      }
+
+      await User.updateOne(
+        { _id: earnRow.userId },
+        { $set: { loyaltyPointsBalance: balanceAfter } },
+        { session: session || undefined }
+      );
+
+      if (earnRow.source === LoyaltyTransactionSource.INFLUENCER_COMMISSION) {
+        influencerClawedBack += delta;
+      } else {
+        customerClawedBack += delta;
+      }
+    }
+
+    return { customerClawedBack, influencerClawedBack };
+  });
+}
+
+/**
+ * Periodic batch sweep for DELIVERED + PAID orders whose return window has passed (M-O2).
+ */
+export async function reconcilePendingLoyaltyBatch(limit = 25): Promise<number> {
+  const cutoff = new Date(Date.now() - getReturnWindowDays() * DAY_MS);
+  const candidateOrders = await Order.find({
+    status: "DELIVERED",
+    paymentStatus: "PAID",
+    deliveredAt: { $lte: cutoff },
+  })
+    .select("_id")
+    .sort({ deliveredAt: -1 })
+    .limit(limit)
+    .lean();
+
+  let creditedOrders = 0;
+  for (const ord of candidateOrders) {
+    const res = await creditLoyaltyForOrder(ord._id).catch((err) => {
+      console.error(`[LOYALTY] Batch reconcile failed for order ${ord._id}:`, err);
+      return { customerCredited: 0, influencerCredited: 0 };
+    });
+    if (res.customerCredited > 0 || res.influencerCredited > 0) {
+      creditedOrders++;
+    }
+  }
+  return creditedOrders;
 }
 
 /**
@@ -456,7 +625,9 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
   const earnRate = earnRatePercent / 100;
 
   // Keep cached User.loyaltyPointsBalance aligned
-  await User.updateOne({ _id: userObjId }, { $set: { loyaltyPointsBalance: balance } }).catch(() => {});
+  await User.updateOne({ _id: userObjId }, { $set: { loyaltyPointsBalance: balance } }).catch((err) => {
+    console.error(`[LOYALTY] Failed to sync cached loyaltyPointsBalance for user ${userObjId}:`, err);
+  });
 
   const creditedOrderIds = new Set(
     ledgerRows
@@ -553,13 +724,14 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
   const couponIds = coupons.map((c) => c._id);
   const couponMap = new Map(coupons.map((c) => [c._id.toString(), c]));
 
-  const [usages, orders, commissionRows, balance] = await Promise.all([
+  const [usages, orders, balance] = await Promise.all([
     CouponUsage.find({
       couponId: { $in: couponIds },
       status: CouponUsageStatus.CONFIRMED,
     })
       .select("couponId orderId userId createdAt")
       .sort({ createdAt: -1 })
+      .limit(200)
       .lean(),
     Order.find({
       couponId: { $in: couponIds },
@@ -568,14 +740,33 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
     })
       .select("_id couponId userId total status deliveredAt createdAt")
       .sort({ createdAt: -1 })
+      .limit(200)
       .lean(),
-    LoyaltyTransaction.find({
-      userId: userObjId,
-      type: LoyaltyTransactionType.EARN,
-      source: LoyaltyTransactionSource.INFLUENCER_COMMISSION,
-    }).lean(),
     getLedgerBalance(userObjId),
   ]);
+
+  const orderIds = orders.map((o) => o._id);
+  const [commissionRows, blockingReturns] = await Promise.all([
+    orderIds.length > 0
+      ? LoyaltyTransaction.find({
+          userId: userObjId,
+          orderId: { $in: orderIds },
+          type: LoyaltyTransactionType.EARN,
+          source: LoyaltyTransactionSource.INFLUENCER_COMMISSION,
+        }).lean()
+      : Promise.resolve([]),
+    orderIds.length > 0
+      ? ReturnRequest.find({
+          orderId: { $in: orderIds },
+          status: { $nin: ["REJECTED", "REJECTED_AFTER_INSPECTION", "CANCELLED"] },
+          $nor: [{ type: "EXCHANGE", status: "COMPLETED" }],
+        })
+          .select("orderId")
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const blockingReturnOrderIds = new Set(blockingReturns.map((r) => r.orderId.toString()));
 
   const commissionByOrderId = new Map(
     commissionRows
@@ -616,7 +807,7 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
       creditedPoints += alreadyCredited;
       status = "CREDITED";
     } else {
-      const blockedByReturn = await hasBlockingReturnRequest(ord._id as mongoose.Types.ObjectId);
+      const blockedByReturn = blockingReturnOrderIds.has(ord._id.toString());
       if (!blockedByReturn && coupon.influencerRewardType && coupon.influencerRewardValue) {
         pointsEarned =
           coupon.influencerRewardType === DiscountType.PERCENTAGE

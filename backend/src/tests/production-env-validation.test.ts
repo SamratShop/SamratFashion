@@ -32,10 +32,18 @@ const MANAGED_ENV = [
   "ALLOW_PAYMENT_MOCK",
   "ALLOW_AUTH_MOCK",
   "ALLOW_EMAIL_MOCK",
+  "ALLOW_LOGISTICS_MOCK",
+  "DISABLE_RATE_LIMIT",
   "ENABLE_CUSTOM_DESIGN",
   "LOGISTICS_PROVIDER",
   "NIMBUSPOST_API_KEY",
   "NIMBUSPOST_API_SECRET",
+  "NIMBUSPOST_WEBHOOK_SECRET",
+  "FRONTEND_URL",
+  "ALLOWED_ORIGINS",
+  "OPS_SECRET",
+  "UPSTASH_REDIS_REST_URL",
+  "UPSTASH_REDIS_REST_TOKEN",
   "EMAIL_PROVIDER",
   "BREVO_API_KEY",
   "EMAIL_API_KEY",
@@ -49,6 +57,7 @@ const MANAGED_ENV = [
   "CLOUDINARY_API_SECRET",
   "TURNSTILE_ENABLED",
   "TURNSTILE_SECRET_KEY",
+  "TURNSTILE_FAIL_OPEN",
 ] as const;
 
 function snapshotEnv(): Record<string, string | undefined> {
@@ -75,10 +84,18 @@ function setValidBaseProductionEnv(): void {
   process.env.ALLOW_PAYMENT_MOCK = "false";
   process.env.ALLOW_AUTH_MOCK = "false";
   process.env.ALLOW_EMAIL_MOCK = "false";
+  process.env.ALLOW_LOGISTICS_MOCK = "false";
+  process.env.DISABLE_RATE_LIMIT = "false";
   process.env.ENABLE_CUSTOM_DESIGN = "false";
   process.env.LOGISTICS_PROVIDER = "nimbuspost";
   process.env.NIMBUSPOST_API_KEY = "real_nimbus_key";
   process.env.NIMBUSPOST_API_SECRET = "real_nimbus_secret";
+  process.env.NIMBUSPOST_WEBHOOK_SECRET = "real_nimbus_webhook_secret";
+  process.env.FRONTEND_URL = "https://virasatclub.com";
+  process.env.ALLOWED_ORIGINS = "https://virasatclub.com,https://www.virasatclub.com";
+  process.env.OPS_SECRET = "real_ops_secret_at_least_16_chars";
+  process.env.UPSTASH_REDIS_REST_URL = "https://real-redis.upstash.io";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "real_upstash_token_value";
   process.env.EMAIL_PROVIDER = "brevo";
   process.env.BREVO_API_KEY = "xkeysib-real-brevo-api-key";
   process.env.EMAIL_FROM = "orders@samratfashion.com";
@@ -88,6 +105,7 @@ function setValidBaseProductionEnv(): void {
   process.env.CLOUDINARY_API_SECRET = "real_cloudinary_secret";
   process.env.TURNSTILE_ENABLED = "true";
   process.env.TURNSTILE_SECRET_KEY = "test_turnstile_secret_key";
+  process.env.TURNSTILE_FAIL_OPEN = "false";
 }
 
 async function runProductionEnvValidationSuite(): Promise<void> {

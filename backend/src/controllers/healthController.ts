@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import mongoose from "mongoose";
 import { ObservableRequest } from "../middleware/observability";
 import { isBulkOrderEnabled, isCustomDesignEnabled } from "../config/features";
+import { isStrictProductionOrStaging } from "../config/env";
 
 // 1. Liveness Controller (Does not check database/external APIs)
 export const getLiveness = (req: Request, res: Response) => {
@@ -56,7 +57,7 @@ export const getAdminDiagnostics = (req: Request, res: Response) => {
   const hasLogisticsConfig = logisticsProviderType === 'nimbuspost'
     ? hasNimbusPostConfig
     : logisticsProviderType === 'mock'
-      ? Boolean(process.env.ALLOW_LOGISTICS_MOCK === 'true' || process.env.NODE_ENV !== 'production')
+      ? Boolean(process.env.ALLOW_LOGISTICS_MOCK === 'true' && !isStrictProductionOrStaging())
       : false;
 
   const emailProviderType = (process.env.EMAIL_PROVIDER || 'console').toLowerCase();

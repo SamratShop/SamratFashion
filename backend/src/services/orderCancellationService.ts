@@ -681,14 +681,21 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
 
       const itemTotalQty = item.quantity || 1;
       const lineTotalPaise = Math.round((item.lineTotal || 0) * 100);
+      const initialLoyaltyPoints = order.initialLoyaltyPointsUsed !== undefined
+        ? order.initialLoyaltyPointsUsed
+        : (order.loyaltyPointsUsed || 0);
+      const initialLoyaltyPaise = Math.round(initialLoyaltyPoints * 100);
 
-      // Proportional coupon discount allocated to this line (in paise) based on invariant initial values
+      // Proportional coupon discount and loyalty points allocated to this line (in paise)
       const lineDiscountPaise = initialSubtotalPaise > 0
         ? Math.round((lineTotalPaise * initialDiscountPaise) / initialSubtotalPaise)
         : 0;
+      const lineLoyaltyPaise = initialSubtotalPaise > 0
+        ? Math.round((lineTotalPaise * initialLoyaltyPaise) / initialSubtotalPaise)
+        : 0;
 
-      // Net payable amount for this entire line (in paise)
-      const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise);
+      // Net cash payable amount for this entire line (in paise)
+      const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise - lineLoyaltyPaise);
 
       // Base unit refund in integer paise (floored)
       const unitRefundPaise = Math.floor(netLinePayablePaise / itemTotalQty);
@@ -1013,6 +1020,29 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
     } catch (err) {
       inventoryError = errorMessage(err);
       console.error(`[CANCEL-ITEMS] Inventory restore failed for order ${updatedOrder._id}:`, err);
+    }
+
+    // 1b. Release coupon reservation on unpaid full cancel & restore loyalty points (H5, M-O4)
+    if (updatedOrder.paymentStatus !== 'PAID' && fullyCancelled) {
+      await releaseCouponReservation(updatedOrder._id, `${source}_ITEMS_CANCELLED`).catch((releaseErr: unknown) => {
+        console.error(`[CANCEL-ITEMS] Failed to release coupon reservation for order ${updatedOrder._id}:`, releaseErr);
+      });
+    }
+
+    if ((updatedOrder.loyaltyPointsUsed || 0) > 0) {
+      const cancelledSubtotal = cancellationPlans.reduce((sum, p) => sum + p.subtotalAmount, 0);
+      const proportionalFraction = fullyCancelled
+        ? 1
+        : initialSubtotal > 0
+          ? Math.min(1, cancelledSubtotal / initialSubtotal)
+          : 1;
+      await restoreLoyaltyPointsForOrder(
+        updatedOrder._id,
+        `Order items cancelled (${source}): ${reason}`,
+        { proportionalFraction }
+      ).catch((loyaltyErr: unknown) => {
+        console.error(`[CANCEL-ITEMS] Failed to restore loyalty points for order ${updatedOrder._id}:`, loyaltyErr);
+      });
     }
 
     // 2. Refund processing for paid orders

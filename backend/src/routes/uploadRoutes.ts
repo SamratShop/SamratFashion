@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth';
+import { getRateLimitStore } from '../middleware/rateLimitStore';
 import { uploadImage, deleteImage, getPrivateArtwork } from '../controllers/uploadController';
 import { AppError } from '../utils/AppError';
 const upload = multer({
@@ -29,6 +30,7 @@ const uploadSingleImage = (req: Request, res: Response, next: NextFunction) => {
 const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // 100 uploads per 15 minutes per IP
+  store: getRateLimitStore('upload_image', false),
   message: { success: false, message: 'Too many upload requests, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -39,6 +41,7 @@ const router = Router();
 const artworkReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
+  store: getRateLimitStore('artwork_read', false),
   message: { success: false, message: 'Too many artwork requests, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,

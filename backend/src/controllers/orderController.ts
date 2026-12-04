@@ -13,6 +13,7 @@ import { Shipment } from '../models/Shipment';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
 import { catchAsync } from '../utils/catchAsync';
+import { isStrictProductionOrStaging } from '../config/env';
 import { PricingService } from '../services/pricingService';
 import { notificationService } from '../services/notifications/notificationService';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
@@ -51,7 +52,7 @@ export function sanitizeTrackingUrl(rawUrl?: string | null): string | undefined 
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
-    if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') return undefined;
+    if (isStrictProductionOrStaging() && parsed.protocol !== 'https:') return undefined;
 
     const trustedHosts = [
       'delhivery.com',
@@ -63,7 +64,7 @@ export function sanitizeTrackingUrl(rawUrl?: string | null): string | undefined 
     ];
 
     const hostname = parsed.hostname.toLowerCase();
-    const isNonProd = process.env.NODE_ENV !== 'production';
+    const isNonProd = !isStrictProductionOrStaging();
     const isDevHost = isNonProd && (hostname === 'localhost' || hostname.endsWith('.local'));
     const isTrusted = trustedHosts.some(trusted => hostname === trusted || hostname.endsWith(`.${trusted}`))
       || isDevHost;

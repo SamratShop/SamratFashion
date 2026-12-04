@@ -142,8 +142,27 @@ export function CheckoutClient() {
   
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
-  const [checkoutSessionIdempotencyKey] = useState(() => `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`);
-  const [paymentRetryOrder, setPaymentRetryOrder] = useState<{ _id: string; orderNumber: string; total: number } | null>(null);
+  const [checkoutSessionIdempotencyKey] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = sessionStorage.getItem("checkout_idempotency_key");
+      if (saved) return saved;
+      const fresh = `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      sessionStorage.setItem("checkout_idempotency_key", fresh);
+      return fresh;
+    }
+    return `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+  });
+  const [paymentRetryOrder, setPaymentRetryOrder] = useState<{ _id: string; orderNumber: string; total: number } | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = sessionStorage.getItem("checkout_retry_order");
+        return saved ? JSON.parse(saved) : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  });
   const [loyaltyBalance, setLoyaltyBalance] = useState<number>(0);
   const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number>(5);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState<boolean>(false);
@@ -318,8 +337,14 @@ export function CheckoutClient() {
   const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
   const estimatedEarnPoints = Math.floor(finalPayableTotal * (loyaltyEarnRatePercent / 100));
 
+  const isUnserviceable = Boolean(serviceability && !serviceability.serviceable);
+
   const handlePlaceOrder = async () => {
     if (!selectedAddressId || isPaymentProcessing || isLoadingOrder) return;
+    if (isUnserviceable) {
+      toast.error("Delivery is currently unavailable for the selected pincode.");
+      return;
+    }
     try {
       setIsPaymentProcessing(true);
       
@@ -334,6 +359,9 @@ export function CheckoutClient() {
             : undefined
         );
         setPaymentRetryOrder(order);
+        if (typeof window !== "undefined") {
+          sessionStorage.setItem("checkout_retry_order", JSON.stringify({ _id: order._id, orderNumber: order.orderNumber, total: order.total }));
+        }
       }
 
       // Track payment_initiated event
@@ -375,6 +403,10 @@ export function CheckoutClient() {
             });
             if (dest.alertMessage) {
               toast.info(dest.alertMessage);
+            }
+            if (typeof window !== "undefined") {
+              sessionStorage.removeItem("checkout_idempotency_key");
+              sessionStorage.removeItem("checkout_retry_order");
             }
             router.push(dest.path);
           } catch (verifyError) {
@@ -783,7 +815,7 @@ export function CheckoutClient() {
 
             <button 
               onClick={handlePlaceOrder}
-              disabled={!selectedAddressId || isLoadingOrder || isPaymentProcessing}
+              disabled={!selectedAddressId || isUnserviceable || isLoadingOrder || isPaymentProcessing}
               className="w-full bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold py-4 rounded-md hover:bg-neutral-800 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
             >
               {isLoadingOrder || isPaymentProcessing ? "PROCESSING ORDER..." : "PLACE ORDER & PAY →"}
@@ -810,7 +842,7 @@ export function CheckoutClient() {
           </div>
           <button
             onClick={handlePlaceOrder}
-            disabled={!selectedAddressId || isLoadingOrder || isPaymentProcessing}
+            disabled={!selectedAddressId || isUnserviceable || isLoadingOrder || isPaymentProcessing}
             className="flex-1 max-w-[220px] h-12 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-neutral-800 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             <span>{isPaymentProcessing ? "PROCESSING..." : "PAY & ORDER"}</span>

@@ -1,6 +1,7 @@
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import { AppError } from '../../utils/AppError';
+import { isStrictProductionOrStaging } from '../../config/env';
 export interface RazorpayOrderResult {
   id: string;
   entity: string;
@@ -40,9 +41,7 @@ export interface RazorpayPaymentListResult {
 }
 
 export function isMockPaymentPermitted(): boolean {
-  const env = (process.env.NODE_ENV || '').toLowerCase();
-  const isStrictEnv = env === 'production' || env === 'staging';
-  if (isStrictEnv) return false;
+  if (isStrictProductionOrStaging()) return false;
 
   // Secondary guard: never permit mock mode unless the Razorpay key is explicitly dummy or a test key.
   // A production live key (rzp_live_...) hard-blocks mock mode even in development.
@@ -50,7 +49,7 @@ export function isMockPaymentPermitted(): boolean {
   const isDummyOrTestKey = !keyId || keyId === 'dummy_key' || keyId.includes('dummy') || keyId.startsWith('rzp_test_');
   if (!isDummyOrTestKey) return false;
 
-  return (env === 'development' || env === 'test' || !env) && process.env.ALLOW_PAYMENT_MOCK === 'true';
+  return process.env.ALLOW_PAYMENT_MOCK === 'true';
 }
 
 class RazorpayProvider {
@@ -305,7 +304,7 @@ class RazorpayProvider {
         console.error('[RAZORPAY SECURITY ERROR] Mock payment identifiers rejected in non-mock environment.');
         return false;
       }
-      return signature?.startsWith('sig_mock_') || signature === 'mock_signature_bypass';
+      return Boolean(signature?.startsWith('sig_mock_'));
     }
 
     const secret = process.env.RAZORPAY_KEY_SECRET;

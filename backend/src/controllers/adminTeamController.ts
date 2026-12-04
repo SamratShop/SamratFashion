@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
 import { User, UserRole, UserStatus } from "../models/User";
 import { Role, ADMIN_MODULES, AdminModule, PermissionLevel } from "../models/Role";
+import { escapeRegex } from "./adminCustomerController";
 import { Session } from "../models/Session";
 import { AuditLog } from "../models/AuditLog";
 import { AppError } from "../utils/AppError";
@@ -324,7 +325,7 @@ export const createRole = async (req: AuthRequest, res: Response, next: NextFunc
     }
 
     const trimmedName = name.trim();
-    const existing = await Role.findOne({ name: { $regex: new RegExp(`^${trimmedName}$`, "i") } });
+    const existing = await Role.findOne({ name: { $regex: new RegExp(`^${escapeRegex(trimmedName)}$`, "i") } });
     if (existing) {
       throw new AppError(`A role named "${trimmedName}" already exists`, 409, "DUPLICATE_ROLE_NAME");
     }
@@ -409,7 +410,7 @@ export const updateRole = async (req: AuthRequest, res: Response, next: NextFunc
     if (name && typeof name === "string" && name.trim() !== role.name) {
       const trimmedName = name.trim();
       const existing = await Role.findOne({
-        name: { $regex: new RegExp(`^${trimmedName}$`, "i") },
+        name: { $regex: new RegExp(`^${escapeRegex(trimmedName)}$`, "i") },
         _id: { $ne: role._id },
       });
       if (existing) {

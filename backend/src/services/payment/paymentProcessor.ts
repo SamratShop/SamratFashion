@@ -2032,17 +2032,13 @@ export const processPaymentSuccess = async (
       } catch (err: unknown) {
         couponReconciliationReason = `COUPON_CONFIRMATION_ERROR: ${err instanceof Error ? err.message : String(err)}; financial/coupon reconciliation required`;
         console.error(`[PAYMENT PROCESSOR] Error confirming coupon reservation for order ${order._id}:`, err);
-        if (isCallerOwnedTx) {
-          return await handleSettlementFailure('COUPON_CONFIRMATION_ERROR');
-        }
+        return await handleSettlementFailure('COUPON_CONFIRMATION_ERROR');
       }
 
       if (couponResult && !couponResult.success) {
         couponReconciliationReason = `COUPON_CONFIRMATION_FAILED: Reservation status is ${couponResult.status}; financial/coupon reconciliation required`;
         console.error(`[PAYMENT PROCESSOR] Coupon confirmation failed for order ${order._id}: ${couponResult.status}`);
-        if (isCallerOwnedTx) {
-          return await handleSettlementFailure('COUPON_CONFIRMATION_FAILED', { couponStatus: couponResult.status });
-        }
+        return await handleSettlementFailure('COUPON_CONFIRMATION_FAILED', { couponStatus: couponResult.status });
       }
     }
 

@@ -23,6 +23,11 @@ async function seedUsers() {
     process.exit(1);
   }
 
+  if (isStrict && process.env.SEED_ALLOW_PROD !== 'true') {
+    console.error('FATAL SECURITY ERROR: seed-admin.js cannot run in production/staging without explicit SEED_ALLOW_PROD=true.');
+    process.exit(1);
+  }
+
   if (isStrict) {
     if (
       adminPassword === "DevAdminPass123!" ||

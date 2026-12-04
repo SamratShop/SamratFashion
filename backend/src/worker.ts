@@ -75,6 +75,15 @@ export const handleWorkerShutdown = async (signal: string): Promise<boolean> => 
 };
 
 if (process.env.NODE_ENV !== 'test') {
+  process.on('uncaughtException', (err: Error) => {
+    console.error('[WORKER] FATAL UNCAUGHT_EXCEPTION:', err.message);
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason: any) => {
+    console.error('[WORKER] FATAL UNHANDLED_REJECTION:', reason instanceof Error ? reason.message : String(reason));
+    process.exit(1);
+  });
+
   startWorkerProcess().catch((err) => {
     console.error('FATAL: Recovery worker failed to start:', err);
     process.exit(1);

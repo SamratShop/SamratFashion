@@ -1,13 +1,12 @@
 "use client";
 
 import Script from "next/script";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, Suspense } from "react";
 import { GA_MEASUREMENT_ID, trackPageView } from "@/lib/analytics";
 
 function AnalyticsNavigationTracker() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
 
   useEffect(() => {
     if (!pathname) return;
@@ -25,11 +24,10 @@ function AnalyticsNavigationTracker() {
       (window as any)[`ga-disable-${GA_MEASUREMENT_ID}`] = false;
     }
 
-    // Never leak public tracking bearer tokens to Google Analytics
+    // Never leak public tracking bearer tokens, reset/verify tokens, or PII query params to Google Analytics
     const sanitizedPath = pathname.startsWith("/track/") ? "/track/[token]" : pathname;
-    const url = searchParams?.toString() ? `${sanitizedPath}?${searchParams.toString()}` : sanitizedPath;
-    trackPageView(url);
-  }, [pathname, searchParams]);
+    trackPageView(sanitizedPath);
+  }, [pathname]);
 
   return null;
 }

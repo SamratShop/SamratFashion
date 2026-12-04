@@ -1,5 +1,6 @@
 import { BrevoClient } from '@getbrevo/brevo';
 import nodemailer, { Transporter } from 'nodemailer';
+import { isStrictProductionOrStaging } from '../../config/env';
 export interface SendEmailOptions {
   to: string;
   subject: string;
@@ -24,7 +25,7 @@ export class ConsoleEmailProvider implements IEmailProvider {
   name = 'console';
 
   async sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
-    const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    const isStrict = isStrictProductionOrStaging();
     if (isStrict) {
       throw new Error('FATAL SECURITY VIOLATION: ConsoleEmailProvider cannot be used in production or staging environments.');
     }
@@ -238,7 +239,7 @@ export const getEmailProvider = (): IEmailProvider => {
   const providerType = (process.env.EMAIL_PROVIDER || 'console').toLowerCase();
 
   if (providerType === 'smtp') {
-    const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    const isStrict = isStrictProductionOrStaging();
     const host = process.env.SMTP_HOST;
     const user = process.env.SMTP_USER;
     const pass = process.env.SMTP_PASS;
@@ -262,7 +263,7 @@ export const getEmailProvider = (): IEmailProvider => {
   }
 
   if (providerType === 'gmail') {
-    const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    const isStrict = isStrictProductionOrStaging();
     if (isStrict) {
       return new DisabledEmailProvider('Gmail is not supported in production or staging environments (must be brevo, smtp, or resend)');
     }
@@ -303,7 +304,7 @@ export const getEmailProvider = (): IEmailProvider => {
     }
     
     // Strict production/staging check: do NOT silently fallback to console provider
-    if (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging') {
+    if (isStrictProductionOrStaging()) {
       return new DisabledEmailProvider('BREVO_API_KEY is missing in environment');
     }
     

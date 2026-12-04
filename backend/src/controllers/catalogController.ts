@@ -533,7 +533,10 @@ export const getCustomizableProducts = async (req: Request, res: Response, next:
     const products = await Product.find({
       status: ProductStatus.ACTIVE,
       isCustomizable: true,
-    }).sort({ isFeatured: -1, createdAt: -1 });
+    })
+      .sort({ isFeatured: -1, createdAt: -1 })
+      .limit(100)
+      .lean();
 
 
     res.status(200).json({

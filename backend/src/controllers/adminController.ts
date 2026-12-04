@@ -39,7 +39,7 @@ interface AdminFeedAccess {
 
 async function getAdminFeedAccess(user?: { id?: string; role?: string }): Promise<AdminFeedAccess> {
   if (!user) {
-    return { canOrders: true, canReturns: true, seenAt: {} };
+    return { canOrders: false, canReturns: false, seenAt: {} };
   }
   if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.ADMIN) {
     return { canOrders: false, canReturns: false, seenAt: {} };
@@ -237,8 +237,8 @@ function handleControllerError(res: Response, error: unknown): void {
     res.status(error.statusCode).json({ success: false, message: error.message });
     return;
   }
-  const message = error instanceof Error ? error.message : 'An unexpected error occurred';
-  res.status(500).json({ success: false, message });
+  console.error('[ADMIN CONTROLLER ERROR]', error);
+  res.status(500).json({ success: false, message: 'Internal Server Error' });
 }
 
 /**
@@ -261,8 +261,10 @@ export const getLiveOrderPoll = async (req: AuthRequest, res: Response) => {
       latestCancellation,
       unreadState,
     ] = await Promise.all([
-      Order.estimatedDocumentCount(),
-      Order.findOne().sort({ createdAt: -1 }).select('_id orderNumber total createdAt').lean(),
+      access.canOrders ? Order.estimatedDocumentCount() : Promise.resolve(0),
+      access.canOrders
+        ? Order.findOne().sort({ createdAt: -1 }).select('_id orderNumber total createdAt').lean()
+        : Promise.resolve(null),
       access.canReturns ? ReturnRequest.countDocuments({ status: 'REQUESTED' }) : Promise.resolve(0),
       access.canReturns
         ? ReturnRequest.countDocuments({ status: { $in: [...OPEN_RETURN_STATUSES] } })

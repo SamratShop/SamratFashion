@@ -44,6 +44,7 @@ export const validateProductionEnv = (): void => {
       { name: "ALLOW_PAYMENT_MOCK", value: process.env.ALLOW_PAYMENT_MOCK },
       { name: "ALLOW_AUTH_MOCK", value: process.env.ALLOW_AUTH_MOCK },
       { name: "ALLOW_EMAIL_MOCK", value: process.env.ALLOW_EMAIL_MOCK },
+      { name: "ALLOW_LOGISTICS_MOCK", value: process.env.ALLOW_LOGISTICS_MOCK },
       { name: "DISABLE_RATE_LIMIT", value: process.env.DISABLE_RATE_LIMIT },
     ];
 
@@ -71,8 +72,16 @@ export const validateProductionEnv = (): void => {
 
     const missing: string[] = [];
 
-    if (!process.env.JWT_ACCESS_SECRET) missing.push("JWT_ACCESS_SECRET");
-    if (!process.env.JWT_REFRESH_SECRET) missing.push("JWT_REFRESH_SECRET");
+    if (!process.env.JWT_ACCESS_SECRET) {
+      missing.push("JWT_ACCESS_SECRET");
+    } else if (process.env.JWT_ACCESS_SECRET.length < 32) {
+      throw new Error("SECURITY_CONFIG_ERROR: JWT_ACCESS_SECRET must be at least 32 characters in production/staging environments.");
+    }
+    if (!process.env.JWT_REFRESH_SECRET) {
+      missing.push("JWT_REFRESH_SECRET");
+    } else if (process.env.JWT_REFRESH_SECRET.length < 32) {
+      throw new Error("SECURITY_CONFIG_ERROR: JWT_REFRESH_SECRET must be at least 32 characters in production/staging environments.");
+    }
     if (!process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID === "dummy_key" || process.env.RAZORPAY_KEY_ID.includes("dummy")) {
       missing.push("RAZORPAY_KEY_ID");
     }
@@ -110,10 +119,23 @@ export const validateProductionEnv = (): void => {
       process.env.MONGODB_URI = process.env.Mongodb_URI;
     }
     if (!process.env.MONGODB_URI) missing.push("MONGODB_URI");
+    if (!process.env.FRONTEND_URL || process.env.FRONTEND_URL.includes("localhost")) {
+      missing.push("FRONTEND_URL");
+    }
+    if (!process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGINS.includes("localhost")) {
+      missing.push("ALLOWED_ORIGINS");
+    }
+    if (!process.env.OPS_SECRET || process.env.OPS_SECRET.length < 16) {
+      missing.push("OPS_SECRET (min 16 chars)");
+    }
     const logisticsProvider = (process.env.LOGISTICS_PROVIDER || 'nimbuspost').toLowerCase();
     if (logisticsProvider === 'nimbuspost') {
       if (!process.env.NIMBUSPOST_API_KEY) missing.push("NIMBUSPOST_API_KEY");
       if (!process.env.NIMBUSPOST_API_SECRET) missing.push("NIMBUSPOST_API_SECRET");
+      const webhookSecret = (process.env.NIMBUSPOST_WEBHOOK_SECRET || process.env.LOGISTICS_WEBHOOK_SECRET || '').trim();
+      if (!webhookSecret || webhookSecret.includes('your_')) {
+        missing.push("NIMBUSPOST_WEBHOOK_SECRET");
+      }
     }
     const emailProvider = (process.env.EMAIL_PROVIDER || '').trim().toLowerCase();
     const allowedProdEmailProviders = ['brevo', 'smtp', 'resend'];

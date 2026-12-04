@@ -299,8 +299,8 @@ export const updateCustomerStatus = async (req: AuthRequest, res: Response) => {
     const { status } = req.body; // ONLY ACCEPTING ACTIVE or SUSPENDED
 
     if (!mongoose.Types.ObjectId.isValid(id)) throw new AppError('Invalid customer ID', 400);
-    if (!status || !Object.values(UserStatus).includes(status)) {
-      throw new AppError('Valid status is required', 400);
+    if (!status || (status !== UserStatus.ACTIVE && status !== UserStatus.SUSPENDED)) {
+      throw new AppError('Valid status (ACTIVE or SUSPENDED) is required', 400);
     }
     if (!req.user) throw new AppError('Unauthorized', 401);
 
@@ -312,9 +312,9 @@ export const updateCustomerStatus = async (req: AuthRequest, res: Response) => {
     const targetUser = await User.findById(id);
     if (!targetUser) throw new AppError('User not found', 404);
 
-    // SUPER_ADMIN protection
-    if (targetUser.role === UserRole.SUPER_ADMIN && req.user.role !== UserRole.SUPER_ADMIN) {
-      throw new AppError('Cannot alter SUPER_ADMIN account status', 403);
+    // Only SUPER_ADMIN can alter non-CUSTOMER (e.g. ADMIN / SUPER_ADMIN) account status
+    if (targetUser.role !== UserRole.CUSTOMER && req.user.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError('Cannot alter staff or admin account status', 403);
     }
 
     // Don't accept role changes via this endpoint (ensured by extracting only status)

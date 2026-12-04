@@ -21,10 +21,19 @@ export const errorHandler = (
   } else if (err.name === "ZodError") {
     statusCode = 400;
     const zodErr = err as any;
-    const formatted = (zodErr.errors || []).map((e: any) => `${e.path?.join(".") || "field"}: ${e.message}`).join("; ");
+    const issues = zodErr.issues || zodErr.errors || [];
+    const formatted = issues.map((e: any) => `${e.path?.join(".") || "field"}: ${e.message}`).join("; ");
     message = formatted || "Validation Error";
     code = "VALIDATION_ERROR";
-    errors = zodErr.errors || [];
+    errors = issues;
+  } else if (err.name === "CastError") {
+    statusCode = 400;
+    message = "Invalid identifier format";
+    code = "INVALID_ID";
+  } else if ((err as any).code === 11000) {
+    statusCode = 409;
+    message = "Duplicate record already exists";
+    code = "DUPLICATE_KEY";
   } else if (err.name === "ValidationError") {
     // Never leak raw MongoDB validation internals (path/rule details) to clients.
     statusCode = 400;

@@ -4,6 +4,7 @@ import { DelhiveryLogisticsProvider } from './DelhiveryLogisticsProvider';
 import { NimbusPostLogisticsProvider } from './NimbusPostLogisticsProvider';
 import { IMultiCourierProvider } from './IMultiCourierProvider';
 import { AppError } from '../../utils/AppError';
+import { isStrictProductionOrStaging } from '../../config/env';
 class LogisticsServiceManager {
   private providers: Map<string, ILogisticsProvider> = new Map();
   private defaultProviderName: string = 'mock';
@@ -24,14 +25,14 @@ class LogisticsServiceManager {
 
   public getProvider(name?: string): ILogisticsProvider {
     const providerName = (name || this.defaultProviderName).toLowerCase();
-    const isProductionOrStaging = ['production', 'staging'].includes(process.env.NODE_ENV || '');
+    const isStrict = isStrictProductionOrStaging();
 
     // 1. Mock Provider Safety Check
     if (providerName === 'mock') {
-      const isMockAllowed = process.env.ALLOW_LOGISTICS_MOCK === 'true';
-      if (isProductionOrStaging && !isMockAllowed) {
+      const isMockAllowed = !isStrict && process.env.ALLOW_LOGISTICS_MOCK === 'true';
+      if (isStrict || !isMockAllowed) {
         throw new AppError(
-          'Mock logistics provider is disabled in production/staging environments. Please configure a real logistics provider (LOGISTICS_PROVIDER=nimbuspost) or set ALLOW_LOGISTICS_MOCK=true for testing.',
+          'Mock logistics provider is disabled in production/staging environments or when ALLOW_LOGISTICS_MOCK is not enabled in development.',
           500,
           'LOGISTICS_CONFIG_ERROR'
         );

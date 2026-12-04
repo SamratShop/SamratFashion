@@ -88,8 +88,9 @@ export function trackEvent(eventName: string, params?: Record<string, any>): voi
  * Track Page View event
  */
 export function trackPageView(url: string, title?: string): void {
+  const safeUrl = url.split("?")[0];
   trackEvent("page_view", {
-    page_location: url,
+    page_location: safeUrl,
     page_title: title || (typeof document !== "undefined" ? document.title : ""),
   });
 }

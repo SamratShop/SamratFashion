@@ -1,3 +1,4 @@
+import { isStrictProductionOrStaging } from '../../config/env';
 /**
  * Payment operations health report.
  *
@@ -104,7 +105,7 @@ export interface PaymentHealthReport {
 }
 
 function isStrictEnvironment(): boolean {
-  return process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+  return isStrictProductionOrStaging();
 }
 
 function looksServerless(): boolean {

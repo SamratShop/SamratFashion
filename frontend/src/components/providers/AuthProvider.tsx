@@ -27,7 +27,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ]);
       } catch (error: any) {
         const status = error?.response?.status;
-        if (status === 401 || status === 403) {
+        if (status === 401) {
+          // Access token may have expired while refresh cookie is still valid; attempt silent refresh once.
+          try {
+            await api.post("/auth/refresh", {}, {
+              timeout: 20000,
+              headers: { "x-skip-auth-expired": "true" },
+            });
+            const { data } = await api.get("/auth/me", {
+              timeout: 20000,
+              headers: { "x-skip-auth-expired": "true" },
+            });
+            setUser(data.data.user);
+            Promise.all([
+              useCartStore.getState().fetchCart().catch(() => {}),
+              useWishlistStore.getState().fetchWishlist().catch(() => {}),
+            ]);
+          } catch {
+            setUser(null);
+          }
+        } else if (status === 403) {
           setUser(null);
         } else {
           // Transient error (e.g. cold-start timeout): retry once before giving up

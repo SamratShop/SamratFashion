@@ -5,7 +5,7 @@ import { Payment } from '../models/Payment';
 import { PaymentAttempt } from '../models/PaymentAttempt';
 import { razorpayProvider, isMockPaymentPermitted } from '../services/payment/RazorpayProvider';
 import { isStrictProductionOrStaging } from '../config/env';
-import { processPaymentSuccess } from '../services/payment/paymentProcessor';
+import { processPaymentSuccess, clearPaymentReconciliationIfSettled } from '../services/payment/paymentProcessor';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
 import { AppError } from '../utils/AppError';
 
@@ -307,7 +307,8 @@ export const verifyPayment = async (req: AuthRequest, res: Response) => {
             }
           );
           return res.status(202).json({
-            success: true,
+            success: false,
+            verified: false,
             message: 'Payment verification is pending gateway confirmation. Please check your order status shortly.',
             data: { reconciliationRequired: true, reason: 'GATEWAY_VERIFICATION_TIMEOUT' },
           });
@@ -375,34 +376,45 @@ export const verifyPayment = async (req: AuthRequest, res: Response) => {
     if (result && result.success === false) {
       if (result.reason === 'PAYMENT_RECONCILIATION_REQUIRED' || result.reconciliationRequired === true) {
         return res.status(200).json({
-          success: true,
+          success: false,
+          verified: false,
           message: 'We verified the payment, but its order, attempt, or payment record needs reconciliation. Please contact support.',
           data: { reconciliationRequired: true, reason: result.reason }
         });
       }
       if (result.reason === 'STOCK_UNAVAILABLE') {
         return res.status(200).json({
-          success: true,
+          success: false,
+          verified: false,
           message: 'Payment was captured but the order could not be confirmed due to a stock issue. Your payment will be refunded automatically.',
           data: { orderCancelled: true, reason: result.reason }
         });
       }
       if (result.reason === 'ORDER_CANCELLED') {
         return res.status(200).json({
-          success: true,
+          success: false,
+          verified: false,
           message: 'Your payment was captured, but this order was already closed. It has been recorded for refund reconciliation. Please contact support if you need assistance.',
           data: { orderCancelled: true, reconciliationRequired: true, reason: result.reason }
         });
       }
       return res.status(202).json({
-        success: true,
+        success: false,
+        verified: false,
         message: 'Payment is being processed. Please check your order status shortly.',
         data: { processing: true, reason: result.reason }
       });
     }
 
+    if (attempt.paymentId) {
+      await clearPaymentReconciliationIfSettled(attempt.paymentId).catch((clearErr: unknown) => {
+        console.error('[PAYMENT VERIFY] Failed to clear reconciliationRequired after settled verify:', clearErr);
+      });
+    }
+
     res.status(200).json({
       success: true,
+      verified: true,
       message: 'Payment verified and order confirmed successfully.'
     });
   } catch (error: any) {

@@ -521,11 +521,16 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     const initialDiscount = order.initialDiscount !== undefined
       ? order.initialDiscount
       : (order.discount || 0);
+    const initialLoyaltyPoints = order.initialLoyaltyPointsUsed !== undefined
+      ? order.initialLoyaltyPointsUsed
+      : (order.loyaltyPointsUsed || 0);
 
     const initialSubtotalPaise = Math.round(initialSubtotal * 100);
     const initialDiscountPaise = Math.round(initialDiscount * 100);
+    const initialLoyaltyPaise = Math.round(initialLoyaltyPoints * 100);
 
     let totalReturnRefundPaise = 0;
+    let totalReturnSubtotalPaise = 0;
     for (const item of returnRequest.items) {
       // N-L22: Match by orderItemId if present, or search all items matching the variant
       const orderItem =
@@ -534,14 +539,18 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
       if (orderItem) {
         const itemTotalQty = orderItem.quantity || 1;
         const lineTotalPaise = Math.round((orderItem.lineTotal || 0) * 100);
+        totalReturnSubtotalPaise += Math.round((lineTotalPaise / itemTotalQty) * item.quantity);
 
-        // Proportional coupon discount allocated to this line (in paise) based on invariant initial values
+        // Proportional coupon discount and loyalty points allocated to this line (in paise)
         const lineDiscountPaise = initialSubtotalPaise > 0
           ? Math.round((lineTotalPaise * initialDiscountPaise) / initialSubtotalPaise)
           : 0;
+        const lineLoyaltyPaise = initialSubtotalPaise > 0
+          ? Math.round((lineTotalPaise * initialLoyaltyPaise) / initialSubtotalPaise)
+          : 0;
 
-        // Net payable amount for this entire line (in paise)
-        const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise);
+        // Net cash payable amount for this entire line (in paise)
+        const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise - lineLoyaltyPaise);
 
         // Base unit refund in integer paise (floored)
         const unitRefundPaise = Math.floor(netLinePayablePaise / itemTotalQty);
@@ -561,7 +570,7 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
     calculatedRefund = totalReturnRefundPaise / 100;
 
-    if (!Number.isFinite(calculatedRefund) || calculatedRefund <= 0) {
+    if (!Number.isFinite(calculatedRefund) || calculatedRefund < 0 || (calculatedRefund === 0 && initialLoyaltyPoints <= 0)) {
       throw new AppError('Calculated refund amount is zero or negative', 400);
     }
   }
@@ -650,27 +659,71 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
   // Step 2 (RETURN): Create internal refund intent and submit to gateway.
   // If the refund encounters an error, DO NOT rollback ReturnRequest status to INSPECTING;
   // the return remains ACCEPTED with refundStatus recording the error state.
-  const refund = await createInternalRefund({
-    orderId: order._id.toString(),
-    returnId: claimedReturn._id.toString(),
-    amount: calculatedRefund,
-    reason: `Return Request ${claimedReturn._id}`,
-    actorId: req.user!.id,
-    actorRole: req.user!.role,
-  });
+  let refund: any = null;
+  if (calculatedRefund > 0) {
+    try {
+      refund = await createInternalRefund({
+        orderId: order._id.toString(),
+        returnId: claimedReturn._id.toString(),
+        amount: calculatedRefund,
+        reason: `Return Request ${claimedReturn._id}`,
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+      });
 
-  claimedReturn.refundId = refund._id as mongoose.Types.ObjectId;
-  await claimedReturn.save();
+      claimedReturn.refundId = refund._id as mongoose.Types.ObjectId;
+      claimedReturn.refundStatus = refund.status;
+      await claimedReturn.save();
+    } catch (refundErr: unknown) {
+      const errMsg = refundErr instanceof Error ? refundErr.message : String(refundErr);
+      console.error(`[RETURN] Refund failed for return ${claimedReturn._id}:`, errMsg);
+      claimedReturn.refundStatus = 'FAILED';
+      claimedReturn.refundError = errMsg;
+      await claimedReturn.save();
+      return res.status(200).json({
+        success: true,
+        data: claimedReturn,
+        refundError: errMsg,
+      });
+    }
+  }
 
-  if ((order.loyaltyPointsUsed || 0) > 0) {
-    const { restoreLoyaltyPointsForOrder } = await import('../services/loyalty/loyaltyService');
-    await restoreLoyaltyPointsForOrder(order._id, `Return Request ${claimedReturn._id}`).catch((err: unknown) => {
-      console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
+  {
+    const initialSub = order.initialSubtotal !== undefined && order.initialSubtotal > 0
+      ? order.initialSubtotal
+      : order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
+    const initialSubPaise = Math.round(initialSub * 100);
+    let returnSubPaise = 0;
+    for (const item of returnRequest.items) {
+      const orderItem =
+        order.items.find(oi => (item as any).orderItemId && oi._id?.toString() === (item as any).orderItemId.toString()) ||
+        order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
+      if (orderItem) {
+        returnSubPaise += Math.round((Math.round((orderItem.lineTotal || 0) * 100) / (orderItem.quantity || 1)) * item.quantity);
+      }
+    }
+    const proportionalFraction = initialSubPaise > 0 ? Math.min(1, returnSubPaise / initialSubPaise) : 1;
+    const { restoreLoyaltyPointsForOrder, clawbackEarnedLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+    if ((order.loyaltyPointsUsed || 0) > 0) {
+      await restoreLoyaltyPointsForOrder(
+        order._id,
+        `Return Request ${claimedReturn._id}`,
+        { proportionalFraction }
+      ).catch((err: unknown) => {
+        console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
+      });
+    }
+    await clawbackEarnedLoyaltyForOrder(
+      order._id,
+      `Return Request ${claimedReturn._id}`,
+      { proportionalFraction }
+    ).catch((err: unknown) => {
+      console.error(`[RETURN] Failed to claw back earned loyalty points for order ${order._id}:`, err);
     });
   }
 
   // N-M13: Issue tax credit note if invoice exists and refund is processed
-  if (refund.status === 'PROCESSED') {
+  if (refund && refund.status === 'PROCESSED') {
     try {
       const invoice = await Invoice.findOne({ orderId: order._id });
       if (invoice) {

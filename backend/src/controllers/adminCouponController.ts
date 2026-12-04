@@ -119,10 +119,35 @@ export const updateCoupon = async (req: AuthRequest, res: Response, next: NextFu
     const effectiveDiscountType = data.discountType ?? existingCoupon.discountType;
     const effectiveDiscountValue = data.discountValue ?? existingCoupon.discountValue;
     const effectiveMinOrderValue = data.minOrderValue ?? existingCoupon.minOrderValue ?? 0;
+    if (effectiveDiscountType === "PERCENTAGE" && effectiveDiscountValue > 100) {
+      return next(
+        new AppError(
+          "Percentage discount cannot exceed 100%",
+          400,
+          "VALIDATION_ERROR"
+        )
+      );
+    }
     if (effectiveDiscountType === "FIXED" && effectiveMinOrderValue <= effectiveDiscountValue) {
       return next(
         new AppError(
           "Minimum order value must be greater than the fixed discount amount so orders cannot become free",
+          400,
+          "VALIDATION_ERROR"
+        )
+      );
+    }
+
+    const effectiveInfluencerRewardType = data.influencerRewardType ?? existingCoupon.influencerRewardType;
+    const effectiveInfluencerRewardValue = data.influencerRewardValue ?? existingCoupon.influencerRewardValue;
+    if (
+      effectiveInfluencerRewardType === "PERCENTAGE" &&
+      typeof effectiveInfluencerRewardValue === "number" &&
+      effectiveInfluencerRewardValue > 100
+    ) {
+      return next(
+        new AppError(
+          "Influencer percentage reward cannot exceed 100%",
           400,
           "VALIDATION_ERROR"
         )

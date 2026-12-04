@@ -58,7 +58,7 @@ function restoreArchivedVariantsIfAllDisabled<T extends { stock?: number; isAvai
 }
 
 const REVALIDATE_TIMEOUT_MS = 5000;
-const DEFAULT_FRONTEND_URL = "https://samratfashion.netlify.app";
+const DEFAULT_FRONTEND_URL = "https://virasatclub.com";
 
 /**
  * Best-effort, fire-and-forget on-demand ISR revalidation trigger for the storefront PDP and /shop listing.
@@ -587,20 +587,45 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
     const existingProduct = await Product.findById(req.params.id);
     if (!existingProduct) return next(new AppError("Product not found", 404, "NOT_FOUND"));
 
-    // Check if basePrice or mrp is being changed without canChangePrices permission
+    // Check if basePrice, mrp, or any variant additionalPrice is being changed without canChangePrices permission
     const isBasePriceChanged =
       data.basePrice !== undefined && Number(data.basePrice) !== Number(existingProduct.basePrice);
     const isMrpChanged =
       data.mrp !== undefined && Number(data.mrp) !== Number(existingProduct.mrp);
 
-    if (isBasePriceChanged || isMrpChanged) {
+    let isVariantPriceChanged = false;
+    if (Array.isArray(data.variants)) {
+      const existingById = new Map(
+        (existingProduct.variants || [])
+          .filter((v: any) => v._id)
+          .map((v: any) => [v._id.toString(), v])
+      );
+      const existingBySku = new Map(
+        (existingProduct.variants || [])
+          .filter((v: any) => v.sku)
+          .map((v: any) => [String(v.sku).trim().toUpperCase(), v])
+      );
+      for (const incoming of data.variants as any[]) {
+        const matched =
+          (incoming._id && existingById.get(String(incoming._id))) ||
+          (incoming.sku && existingBySku.get(String(incoming.sku).trim().toUpperCase()));
+        const prevPrice = matched ? Number(matched.additionalPrice || 0) : 0;
+        const nextPrice = Number(incoming.additionalPrice || 0);
+        if (nextPrice !== prevPrice) {
+          isVariantPriceChanged = true;
+          break;
+        }
+      }
+    }
+
+    if (isBasePriceChanged || isMrpChanged || isVariantPriceChanged) {
       if (req.user) {
         const allowedToChange = await canUserChangePrices(req.user);
         if (!allowedToChange) {
           await logDeniedPermission(
             req,
             "products",
-            "User lacks canChangePrices permission to modify product basePrice or mrp"
+            "User lacks canChangePrices permission to modify product or variant prices"
           );
           return next(
             new AppError("You do not have permission to change product prices", 403, "FORBIDDEN")

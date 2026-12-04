@@ -451,31 +451,35 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
       shipment.deliveredAt = shipment.deliveredAt || new Date();
       const order = await Order.findById(shipment.orderId);
       if (order && order.status !== 'DELIVERED') {
-        order.status = 'DELIVERED';
-        if (!order.deliveredAt) order.deliveredAt = new Date();
-        await order.save();
+        if (order.paymentStatus !== 'PAID') {
+          console.warn(`[SHIPMENT] Skipping DELIVERED transition for unpaid order ${order.orderNumber} (${order.paymentStatus})`);
+        } else {
+          order.status = 'DELIVERED';
+          if (!order.deliveredAt) order.deliveredAt = new Date();
+          await order.save();
 
-        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-        await creditLoyaltyForOrder(order._id).catch(() => {});
+          const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+          await creditLoyaltyForOrder(order._id).catch(() => {});
 
-        try {
-          const customer = await User.findById(order.userId).select('name email');
-          if (customer && customer.email) {
-            notificationService.notify({
-              eventType: 'ORDER_DELIVERED',
-              entityType: 'ORDER',
-              entityId: order._id,
-              recipientEmail: customer.email,
-              idempotencyKey: `ORDER_DELIVERED:${order._id}`,
-              data: {
-                customerName: customer.name || (order as any).shippingAddress?.fullName || 'Customer',
-                orderNumber: order.orderNumber,
-                userId: order.userId,
-              },
-            });
+          try {
+            const customer = await User.findById(order.userId).select('name email');
+            if (customer && customer.email) {
+              notificationService.notify({
+                eventType: 'ORDER_DELIVERED',
+                entityType: 'ORDER',
+                entityId: order._id,
+                recipientEmail: customer.email,
+                idempotencyKey: `ORDER_DELIVERED:${order._id}`,
+                data: {
+                  customerName: customer.name || (order as any).shippingAddress?.fullName || 'Customer',
+                  orderNumber: order.orderNumber,
+                  userId: order.userId,
+                },
+              });
+            }
+          } catch (notifErr) {
+            console.warn('[Shipment] Failed to dispatch ORDER_DELIVERED notification:', notifErr);
           }
-        } catch (notifErr) {
-          console.warn('[Shipment] Failed to dispatch ORDER_DELIVERED notification:', notifErr);
         }
       }
     } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(trackingData.status)) {

@@ -105,9 +105,9 @@ export const useCartStore = create<CartState>((set) => ({
         : undefined;
       const res = await api.get("/cart", config);
       set({
-        items: res.data.data.items,
-        coupon: res.data.data.coupon || null,
-        summary: res.data.data.summary,
+        items: res.data?.data?.items ?? [],
+        coupon: res.data?.data?.coupon ?? null,
+        summary: res.data?.data?.summary ?? { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 },
       });
     } catch (error: unknown) {
       const e = error as any;
@@ -124,9 +124,9 @@ export const useCartStore = create<CartState>((set) => ({
     try {
       const res = await api.post("/cart/items", { productId, variantId, quantity, customDesignId, isCustomized, customConfigurations, designFiles, customizationNotes });
       set({
-        items: res.data.data.items,
-        coupon: res.data.data.coupon || null,
-        summary: res.data.data.summary,
+        items: res.data?.data?.items ?? [],
+        coupon: res.data?.data?.coupon ?? null,
+        summary: res.data?.data?.summary ?? { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 },
       });
       publish({ type: "cart-changed" });
     } catch (error: unknown) {
