@@ -254,12 +254,6 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     user.lastLoginAt = new Date();
     await user.save();
 
-    // N-L10: Revoke other existing sessions upon login to prevent session fixation / concurrency leaks
-    await Session.updateMany(
-      { userId: user._id, revokedAt: { $exists: false } },
-      { $set: { revokedAt: new Date() } }
-    );
-
     const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
     const familyId = crypto.randomBytes(16).toString("hex");
     await createRefreshSession(user._id, refreshToken, familyId, req);
@@ -472,6 +466,195 @@ export const logout = async (req: Request, res: Response, next: NextFunction) =>
     res.clearCookie("accessToken", clearCookieOptions);
     res.clearCookie("refreshToken", clearCookieOptions);
     res.status(200).json({ success: true, message: "Logged out successfully" });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export interface ParsedDeviceInfo {
+  device: string;
+  browser: string;
+  os: string;
+  isMobile: boolean;
+}
+
+export function parseUserAgentDevice(userAgent?: string | null): ParsedDeviceInfo {
+  const ua = typeof userAgent === "string" ? userAgent.trim() : "";
+  if (!ua) {
+    return { device: "Unknown device", browser: "Unknown", os: "Unknown", isMobile: false };
+  }
+
+  const isMobile = /Mobile|Android|iPhone|iPad|iPod|Opera Mini|IEMobile/i.test(ua);
+
+  let browser = "Unknown";
+  if (/Edg\//i.test(ua) || /Edge\//i.test(ua)) {
+    browser = "Edge";
+  } else if (/OPR\//i.test(ua) || /Opera/i.test(ua)) {
+    browser = "Opera";
+  } else if (/CriOS/i.test(ua) || /Chrome\//i.test(ua)) {
+    browser = "Chrome";
+  } else if (/FxiOS/i.test(ua) || /Firefox\//i.test(ua)) {
+    browser = "Firefox";
+  } else if (/Safari\//i.test(ua)) {
+    browser = "Safari";
+  }
+
+  let os = "Unknown";
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    os = "iOS";
+  } else if (/Android/i.test(ua)) {
+    os = "Android";
+  } else if (/Windows/i.test(ua)) {
+    os = "Windows";
+  } else if (/Mac OS X|Macintosh/i.test(ua)) {
+    os = "macOS";
+  } else if (/Linux/i.test(ua)) {
+    os = "Linux";
+  }
+
+  let device = "Unknown device";
+  if (browser !== "Unknown" && os !== "Unknown") {
+    device = `${browser} on ${os}`;
+  } else if (browser !== "Unknown") {
+    device = browser;
+  } else if (os !== "Unknown") {
+    device = os;
+  }
+
+  return { device, browser, os, isMobile };
+}
+
+export function maskIpAddress(rawIp?: string | null): string {
+  const ip = typeof rawIp === "string" ? rawIp.trim() : "";
+  if (!ip) return "Unknown";
+
+  const normalized = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(normalized)) {
+    const parts = normalized.split(".");
+    return `${parts[0]}.${parts[1]}.*.*`;
+  }
+
+  if (normalized.includes(":")) {
+    const parts = normalized.split(":").filter((_, idx) => idx < 2);
+    return `${parts.join(":")}:****`;
+  }
+
+  return "Masked";
+}
+
+export const listSessions = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const rawRefresh = req.cookies?.refreshToken;
+    const currentTokenHash =
+      typeof rawRefresh === "string" && rawRefresh.trim() ? sha256Hex(rawRefresh) : null;
+
+    const sessions = await Session.find({
+      userId,
+      revokedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+    })
+      .sort({ lastUsedAt: -1 })
+      .select("_id tokenHash lastUsedAt createdAt userAgent ip")
+      .lean();
+
+    const data = sessions.map((s) => {
+      const parsed = parseUserAgentDevice(s.userAgent);
+      const isCurrent = Boolean(currentTokenHash && s.tokenHash && s.tokenHash === currentTokenHash);
+      return {
+        id: s._id.toString(),
+        device: parsed.device,
+        browser: parsed.browser,
+        os: parsed.os,
+        isMobile: parsed.isMobile,
+        ip: maskIpAddress(s.ip),
+        lastUsedAt: s.lastUsedAt,
+        createdAt: s.createdAt,
+        isCurrent,
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      data: { sessions: data },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const revokeSession = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const sessionId = String(req.params.id || "").trim();
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      return next(new AppError("Session not found", 404, "SESSION_NOT_FOUND"));
+    }
+
+    const session = await Session.findOne({ _id: sessionId, userId });
+    if (!session) {
+      return next(new AppError("Session not found", 404, "SESSION_NOT_FOUND"));
+    }
+
+    if (!session.revokedAt) {
+      session.revokedAt = new Date();
+      await session.save();
+    }
+
+    const rawRefresh = req.cookies?.refreshToken;
+    const currentTokenHash =
+      typeof rawRefresh === "string" && rawRefresh.trim() ? sha256Hex(rawRefresh) : null;
+    const revokedCurrent = Boolean(currentTokenHash && session.tokenHash && session.tokenHash === currentTokenHash);
+
+    if (revokedCurrent) {
+      res.clearCookie("accessToken", clearCookieOptions);
+      res.clearCookie("refreshToken", clearCookieOptions);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Device logged out successfully",
+      data: { id: session._id.toString(), revokedCurrent },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const revokeOtherSessions = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const rawRefresh = req.cookies?.refreshToken;
+    const currentTokenHash =
+      typeof rawRefresh === "string" && rawRefresh.trim() ? sha256Hex(rawRefresh) : null;
+
+    const filter: Record<string, unknown> = {
+      userId,
+      revokedAt: { $exists: false },
+    };
+    if (currentTokenHash) {
+      filter.tokenHash = { $ne: currentTokenHash };
+    }
+
+    const result = await Session.updateMany(filter, { $set: { revokedAt: new Date() } });
+
+    res.status(200).json({
+      success: true,
+      message: "Other devices logged out successfully",
+      data: { revokedCount: result.modifiedCount || 0 },
+    });
   } catch (error) {
     next(error);
   }
