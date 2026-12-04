@@ -128,7 +128,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     set({ isLoading: !isSameOrder, error: null, currentOrder: isSameOrder ? existingOrder : null });
     try {
       const res = await api.get(`/orders/${id}`);
-      set({ currentOrder: res.data.data, error: null });
+      set({ currentOrder: res.data?.data ?? null, error: null });
     } catch (error: any) {
       set({ error: error.response?.data?.message || "Failed to load order" });
       throw error;
@@ -162,7 +162,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await api.post(`/orders/${id}/cancel`);
-      set({ currentOrder: res.data.data });
+      set({ currentOrder: res.data?.data ?? null });
       await get().fetchOrders();
     } catch (error: any) {
       set({ error: error.response?.data?.message || "Failed to cancel order" });

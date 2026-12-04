@@ -167,6 +167,7 @@ export function CheckoutClient() {
   const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number>(5);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState<boolean>(false);
   const [serviceability, setServiceability] = useState<{ serviceable: boolean; codAvailable: boolean; estimatedDays?: number; postalCode?: string } | null>(null);
+  const [serviceabilityFailed, setServiceabilityFailed] = useState(false);
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false);
   const [newAddrForm, setNewAddrForm] = useState({
     fullName: "",
@@ -318,13 +319,21 @@ export function CheckoutClient() {
   useEffect(() => {
     const selected = addresses.find(a => a._id === selectedAddressId);
     if (selected && selected.postalCode) {
+      setServiceabilityFailed(false);
       api.get(`/shipping/serviceability?postalCode=${selected.postalCode}`)
         .then(res => {
           if (res.data?.success) {
             setServiceability(res.data.data);
+            setServiceabilityFailed(false);
+          } else {
+            setServiceability(null);
+            setServiceabilityFailed(true);
           }
         })
-        .catch(() => setServiceability(null));
+        .catch(() => {
+          setServiceability(null);
+          setServiceabilityFailed(true);
+        });
     }
   }, [addresses, selectedAddressId]);
 
@@ -337,10 +346,14 @@ export function CheckoutClient() {
   const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
   const estimatedEarnPoints = Math.floor(finalPayableTotal * (loyaltyEarnRatePercent / 100));
 
-  const isUnserviceable = Boolean(serviceability && !serviceability.serviceable);
+  const isUnserviceable = Boolean((serviceability && !serviceability.serviceable) || serviceabilityFailed);
 
   const handlePlaceOrder = async () => {
     if (!selectedAddressId || isPaymentProcessing || isLoadingOrder) return;
+    if (serviceabilityFailed) {
+      toast.error("Could not verify delivery for this pincode. Please try again.");
+      return;
+    }
     if (isUnserviceable) {
       toast.error("Delivery is currently unavailable for the selected pincode.");
       return;
