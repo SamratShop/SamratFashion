@@ -252,9 +252,6 @@ export default function AccountHubClient() {
         {/* Loyalty Points & Influencer Partner Dashboard */}
         <LoyaltySection />
 
-        {/* Logged-in Devices */}
-        <DevicesSection />
-
         {/* Quick Stats Grid: 2 cols on mobile, 4 cols on desktop */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <Link href="/account/orders" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
@@ -384,6 +381,9 @@ export default function AccountHubClient() {
             </Link>
           </div>
         </div>
+
+        {/* Logged-in Devices (collapsed by default at the bottom of Account) */}
+        <DevicesSection />
       </div>
   );
 }
