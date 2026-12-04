@@ -378,7 +378,7 @@ export async function creditLoyaltyForOrder(
   const storeSettings = await getStoreSettings();
   const earnRate =
     typeof storeSettings.customerLoyaltyEarnPercent === "number"
-      ? Math.max(0, storeSettings.customerLoyaltyEarnPercent) / 100
+      ? Math.min(100, Math.max(0, storeSettings.customerLoyaltyEarnPercent)) / 100
       : CUSTOMER_LOYALTY_EARN_RATE;
   const earnBase = Math.max(0, order.total);
   const customerPoints = Math.floor(earnBase * earnRate);
@@ -620,7 +620,7 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
 
   const earnRatePercent =
     typeof storeSettings.customerLoyaltyEarnPercent === "number"
-      ? Math.max(0, storeSettings.customerLoyaltyEarnPercent)
+      ? Math.min(100, Math.max(0, storeSettings.customerLoyaltyEarnPercent))
       : CUSTOMER_LOYALTY_EARN_RATE * 100;
   const earnRate = earnRatePercent / 100;
 
@@ -811,7 +811,7 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
       if (!blockedByReturn && coupon.influencerRewardType && coupon.influencerRewardValue) {
         pointsEarned =
           coupon.influencerRewardType === DiscountType.PERCENTAGE
-            ? Math.floor(Math.max(0, ord.total) * (coupon.influencerRewardValue / 100))
+            ? Math.floor(Math.max(0, ord.total) * (Math.min(100, Math.max(0, coupon.influencerRewardValue)) / 100))
             : Math.floor(coupon.influencerRewardValue);
         pendingPoints += pointsEarned;
       }

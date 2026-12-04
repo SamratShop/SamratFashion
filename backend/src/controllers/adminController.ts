@@ -897,7 +897,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       },
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 
@@ -975,7 +975,7 @@ export const getDashboardTrend = async (req: AuthRequest, res: Response) => {
       },
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 
@@ -1201,7 +1201,7 @@ export const getDashboardSalesByRange = async (req: AuthRequest, res: Response) 
       },
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 
@@ -1922,7 +1922,7 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
       }
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 
@@ -2138,7 +2138,7 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
       message: `Order status updated to ${status}`
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 export const adminCancelOrder = async (req: AuthRequest, res: Response) => {
@@ -2173,7 +2173,7 @@ export const adminCancelOrder = async (req: AuthRequest, res: Response) => {
       message
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 
@@ -2249,7 +2249,7 @@ export const adminCancelOrderItems = async (req: AuthRequest, res: Response) => 
       message
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };
 
@@ -2294,6 +2294,6 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
       message: 'Order cancelled successfully'
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    handleControllerError(res, error);
   }
 };

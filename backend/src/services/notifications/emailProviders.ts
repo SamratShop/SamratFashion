@@ -323,7 +323,7 @@ export const getEmailProvider = (): IEmailProvider => {
     return new DisabledEmailProvider('Resend API key missing');
   }
 
-  const isStrict = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+  const isStrict = isStrictProductionOrStaging();
   if (isStrict) {
     return new DisabledEmailProvider('Production requires an explicitly configured email provider (brevo, smtp, or resend)');
   }
