@@ -651,6 +651,15 @@ export const revokeOtherSessions = async (req: Request, res: Response, next: Nex
       );
     }
 
+    const user = await User.findById(userId);
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    // N-M10: Increment tokenVersion to immediately invalidate other devices' access tokens
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+
     const result = await Session.updateMany(
       {
         userId,
@@ -659,6 +668,11 @@ export const revokeOtherSessions = async (req: Request, res: Response, next: Nex
       },
       { $set: { revokedAt: new Date() } }
     );
+
+    // Re-issue only the current device's access token with the bumped tokenVersion;
+    // keep the existing refresh token and Session row intact.
+    const { accessToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion);
+    res.cookie("accessToken", accessToken, accessTokenCookieOptions);
 
     res.status(200).json({
       success: true,

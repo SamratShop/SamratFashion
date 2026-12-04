@@ -42,6 +42,7 @@ export class UpstashRedisStore implements Store {
   async increment(key: string): Promise<IncrementResponse> {
     const now = Date.now();
     const { bucketKey, bucketEnd } = this.getBucketKey(key, now);
+    let keyWasIncremented = false;
     try {
       // Single-command fixed-window INCR cuts Upstash usage in half (1 command/req vs 2-3).
       const response = await fetch(`${this.url}/incr/${encodeURIComponent(bucketKey)}`, {
@@ -55,6 +56,7 @@ export class UpstashRedisStore implements Store {
 
       const incrRes = (await response.json()) as { result: number };
       const totalHits = Number(incrRes?.result) || 1;
+      keyWasIncremented = true;
 
       if (totalHits === 1) {
         const ttlMs = Math.max(1000, bucketEnd - now);
@@ -80,10 +82,19 @@ export class UpstashRedisStore implements Store {
       // N-H4: Fail-closed by default. An outage blocks requests (429/503) rather than silently bypassing limits.
       // An explicit opt-out via RATE_LIMIT_FAIL_CLOSED="false" enables in-memory fallback for local development only.
       const isExplicitOptOut = process.env.RATE_LIMIT_FAIL_CLOSED?.trim().toLowerCase() === "false";
-      if (this.failClosed && !isExplicitOptOut) {
-        return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(now + this.windowMs) };
+      const result: IncrementResponse =
+        this.failClosed && !isExplicitOptOut
+          ? { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(now + this.windowMs) }
+          : await this.memoryFallback.increment(key);
+
+      if (keyWasIncremented) {
+        await fetch(`${this.url}/del/${encodeURIComponent(bucketKey)}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${this.token}` },
+        }).catch(() => {});
       }
-      return this.memoryFallback.increment(key);
+
+      return result;
     }
   }
 
