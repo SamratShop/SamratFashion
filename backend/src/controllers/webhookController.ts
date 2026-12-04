@@ -396,6 +396,8 @@ export async function processSupportedWebhookEvent(
       id?: unknown;
       amount?: unknown;
       currency?: unknown;
+      status?: unknown;
+      captured?: unknown;
     } | undefined;
     if (
       typeof paymentEntity?.order_id !== 'string' ||
@@ -406,6 +408,18 @@ export async function processSupportedWebhookEvent(
       return {
         outcome: 'RECONCILIATION_REQUIRED',
         reason: 'Captured payment event is missing its gateway order or payment identity',
+      };
+    }
+
+    if (
+      (typeof paymentEntity.status === 'string' &&
+        paymentEntity.status.trim() !== '' &&
+        paymentEntity.status.trim().toLowerCase() !== 'captured') ||
+      paymentEntity.captured === false
+    ) {
+      return {
+        outcome: 'RECONCILIATION_REQUIRED',
+        reason: `Webhook payment entity status (${String(paymentEntity.status ?? 'unknown')}) is not captured`,
       };
     }
 

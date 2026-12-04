@@ -171,58 +171,79 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
 
 export const exportCustomersCSV = async (req: AuthRequest, res: Response) => {
   try {
-    const customers = await User.find({ role: UserRole.CUSTOMER })
-      .select('-passwordHash')
-      .sort({ createdAt: -1 })
-      .lean();
-
-    const customerIds = customers.map((c) => c._id);
-    const orderStats = customerIds.length > 0
-      ? await Order.aggregate([
-          { $match: { userId: { $in: customerIds } } },
-          {
-            $group: {
-              _id: '$userId',
-              totalOrders: { $sum: 1 },
-              paidAmount: {
-                $sum: {
-                  $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, '$total', 0]
-                }
-              }
-            }
-          }
-        ])
-      : [];
-
-    const statsMap = new Map(orderStats.map((stat) => [stat._id.toString(), stat]));
-
-    const rows: string[][] = [
-      ["Customer ID", "Name", "Email", "Phone", "Status", "Joined Date", "Orders Count", "Total Spent (INR)"].map(h => `"${h}"`)
-    ];
-
-    for (const c of customers) {
-      const stats = statsMap.get(c._id.toString()) || { totalOrders: 0, paidAmount: 0 };
-      rows.push([
-        sanitizeCsvCell(c._id.toString().slice(-8).toUpperCase()),
-        sanitizeCsvCell(c.name || ''),
-        sanitizeCsvCell(c.email || ''),
-        sanitizeCsvCell(c.phone || ''),
-        sanitizeCsvCell(c.status || 'ACTIVE'),
-        sanitizeCsvCell(new Date(c.createdAt).toISOString().split('T')[0]),
-        sanitizeCsvCell(stats.totalOrders),
-        sanitizeCsvCell(Math.round(stats.paidAmount * 100) / 100)
-      ]);
-    }
-
-    const csvContent = rows.map((r) => r.join(',')).join('\n');
     const filename = `customers-export-${new Date().toISOString().split('T')[0]}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.status(200).send(csvContent);
+
+    const headerRow = ["Customer ID", "Name", "Email", "Phone", "Status", "Joined Date", "Orders Count", "Total Spent (INR)"]
+      .map((h) => `"${h}"`)
+      .join(',');
+    res.write(headerRow);
+
+    const batchSize = 500;
+    let skip = 0;
+
+    while (true) {
+      const customers = await User.find({ role: UserRole.CUSTOMER })
+        .select('-passwordHash')
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(batchSize)
+        .lean();
+
+      if (customers.length === 0) break;
+
+      const customerIds = customers.map((c) => c._id);
+      const orderStats = await Order.aggregate([
+        { $match: { userId: { $in: customerIds } } },
+        {
+          $group: {
+            _id: '$userId',
+            totalOrders: { $sum: 1 },
+            paidAmount: {
+              $sum: {
+                $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, '$total', 0],
+              },
+            },
+          },
+        },
+      ]);
+
+      const statsMap = new Map(orderStats.map((stat) => [stat._id.toString(), stat]));
+
+      const chunkLines: string[] = [];
+      for (const c of customers) {
+        const stats = statsMap.get(c._id.toString()) || { totalOrders: 0, paidAmount: 0 };
+        chunkLines.push(
+          [
+            sanitizeCsvCell(c._id.toString().slice(-8).toUpperCase()),
+            sanitizeCsvCell(c.name || ''),
+            sanitizeCsvCell(c.email || ''),
+            sanitizeCsvCell(c.phone || ''),
+            sanitizeCsvCell(c.status || 'ACTIVE'),
+            sanitizeCsvCell(new Date(c.createdAt).toISOString().split('T')[0]),
+            sanitizeCsvCell(stats.totalOrders),
+            sanitizeCsvCell(Math.round(stats.paidAmount * 100) / 100),
+          ].join(',')
+        );
+      }
+
+      if (chunkLines.length > 0) {
+        res.write('\n' + chunkLines.join('\n'));
+      }
+
+      if (customers.length < batchSize) break;
+      skip += batchSize;
+    }
+
+    res.status(200).end();
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to export customers';
-    res.status(500).json({ success: false, message });
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: 'Failed to export customers' });
+    } else {
+      res.end();
+    }
   }
 };
 

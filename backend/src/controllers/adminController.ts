@@ -1792,23 +1792,25 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
       ? new mongoose.Types.ObjectId(req.user.id)
       : undefined;
 
-    const matchingOrders = await Order.find(ARCHIVABLE_FAILED_EXPIRED_FILTER)
+    const ARCHIVE_BATCH_LIMIT = 500;
+    const batchOrders = await Order.find(ARCHIVABLE_FAILED_EXPIRED_FILTER)
       .select('_id orderNumber')
+      .limit(ARCHIVE_BATCH_LIMIT)
       .lean();
 
-    if (matchingOrders.length === 0) {
+    if (batchOrders.length === 0) {
       res.status(200).json({
         success: true,
         message: 'No failed or expired orders to archive.',
-        data: { archivedCount: 0 },
+        data: { archivedCount: 0, hasMore: false },
       });
       return;
     }
 
-    const matchingIds = matchingOrders.map((o) => o._id);
+    const batchIds = batchOrders.map((o) => o._id);
     const updateResult = await Order.updateMany(
       {
-        _id: { $in: matchingIds },
+        _id: { $in: batchIds },
         isArchived: { $ne: true },
       },
       {
@@ -1821,6 +1823,9 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
     );
 
     const archivedCount = updateResult.modifiedCount || 0;
+    const hasMore = batchOrders.length === ARCHIVE_BATCH_LIMIT
+      ? Boolean(await Order.exists({ ...ARCHIVABLE_FAILED_EXPIRED_FILTER, isArchived: { $ne: true } }))
+      : false;
 
     try {
       await AuditLog.create({
@@ -1828,10 +1833,11 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
         actorRole: req.user.role || 'ADMIN',
         action: 'ADMIN_ORDERS_ARCHIVE_EXPIRED_BATCH',
         entityType: 'ORDER',
-        entityId: matchingOrders[0]._id,
+        entityId: batchOrders[0]._id,
         metadata: {
           archivedCount,
-          orderNumbers: matchingOrders.slice(0, 100).map((o) => o.orderNumber),
+          hasMore,
+          orderNumbers: batchOrders.slice(0, 100).map((o) => o.orderNumber),
         },
       });
     } catch (auditErr) {
@@ -1841,7 +1847,7 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
     res.status(200).json({
       success: true,
       message: `Moved ${archivedCount} failed/expired order(s) to Archived.`,
-      data: { archivedCount },
+      data: { archivedCount, hasMore },
     });
   } catch (error: unknown) {
     handleControllerError(res, error);

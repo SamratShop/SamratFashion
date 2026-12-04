@@ -8,6 +8,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import { useState, useEffect } from "react";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+import { toast } from "sonner";
 
 const ProductShareModal = dynamic(
   () => import("@/components/catalog/ProductShareModal").then((m) => m.ProductShareModal),
@@ -111,8 +112,13 @@ export function ProductCard({
     setIsWishlistLoading(true);
     try {
       await toggleWishlist(actualProductId, variantId, selectedColor);
-    } catch (error) {
+    } catch (error: unknown) {
       console.error("Failed to toggle wishlist", error);
+      const errMsg =
+        (error as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (error instanceof Error ? error.message : "") ||
+        "Failed to update wishlist. Please try again.";
+      toast.error(errMsg);
     } finally {
       setIsWishlistLoading(false);
     }

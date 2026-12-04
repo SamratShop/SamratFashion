@@ -224,7 +224,9 @@ export const useCartStore = create<CartState>((set) => ({
       publish({ type: "cart-changed" });
     } catch (error: unknown) {
       const e = error as any;
-      set({ error: e.response?.data?.message || "Failed to remove coupon" });
+      const msg = e.response?.data?.message || "Failed to remove coupon";
+      set({ error: msg });
+      throw new Error(msg);
     } finally {
       set({ isLoading: false });
     }

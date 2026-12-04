@@ -151,7 +151,13 @@ export const globalLimiter = rateLimit({
     // Never set DISABLE_RATE_LIMIT=true on Render/production.
     if (process.env.NODE_ENV === "development" && process.env.DISABLE_RATE_LIMIT === "true") return true;
     const url = req.originalUrl || req.url || '';
-    if (url.includes('/orders/poll') || url.startsWith('/api/health') || url.startsWith('/health') || url.startsWith('/api/catalog')) {
+    if (
+      url.includes('/orders/poll') ||
+      url.startsWith('/api/health') ||
+      url.startsWith('/health') ||
+      url.startsWith('/api/catalog') ||
+      url.startsWith('/api/store-settings')
+    ) {
       return true;
     }
     return false;
@@ -189,16 +195,6 @@ export const webhookLimiter = rateLimit({
   skip: (req) => process.env.NODE_ENV === "development" && process.env.DISABLE_RATE_LIMIT === "true",
   store: getRateLimitStore("webhook_ip", true),
   message: rateLimitResponse("Too many webhook requests, please try again later."),
-});
-
-// L3: Strict rate limiter for AI generation endpoint (/api/ai/generate: 10 requests / 15 min / IP, fail-closed)
-export const aiGenerationLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  store: getRateLimitStore("ai_generate", true),
-  message: rateLimitResponse("Too many AI generation requests, please try again later."),
 });
 
 // Rate limit for sensitive order creation (20 req / 15 min, fail-closed) with shared store

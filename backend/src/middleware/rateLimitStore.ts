@@ -31,59 +31,66 @@ export class UpstashRedisStore implements Store {
     this.memoryFallback.init(options);
   }
 
+  private getBucketKey(key: string, now: number = Date.now()): { bucketKey: string; bucketEnd: number } {
+    const bucketStart = Math.floor(now / this.windowMs) * this.windowMs;
+    return {
+      bucketKey: `${this.prefix}:${key}:${bucketStart}`,
+      bucketEnd: bucketStart + this.windowMs,
+    };
+  }
+
   async increment(key: string): Promise<IncrementResponse> {
-    const fullKey = `${this.prefix}:${key}`;
+    const now = Date.now();
+    const { bucketKey, bucketEnd } = this.getBucketKey(key, now);
     try {
-      const response = await fetch(`${this.url}/pipeline`, {
+      // Single-command fixed-window INCR cuts Upstash usage in half (1 command/req vs 2-3).
+      const response = await fetch(`${this.url}/incr/${encodeURIComponent(bucketKey)}`, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify([
-          ["INCR", fullKey],
-          ["PTTL", fullKey],
-        ]),
+        headers: { Authorization: `Bearer ${this.token}` },
       });
 
       if (!response.ok) {
         throw new Error(`Upstash request failed with HTTP ${response.status}`);
       }
 
-      const [incrRes, pttlRes] = (await response.json()) as [
-        { result: number },
-        { result: number }
-      ];
-
+      const incrRes = (await response.json()) as { result: number };
       const totalHits = Number(incrRes?.result) || 1;
-      let pttl = Number(pttlRes?.result);
 
-      if (pttl < 0) {
-        await fetch(`${this.url}/pexpire/${encodeURIComponent(fullKey)}/${this.windowMs}`, {
+      if (totalHits === 1) {
+        const ttlMs = Math.max(1000, bucketEnd - now);
+        const pexpireUrl = `${this.url}/pexpire/${encodeURIComponent(bucketKey)}/${ttlMs}`;
+        let pexpireRes = await fetch(pexpireUrl, {
           method: "POST",
           headers: { Authorization: `Bearer ${this.token}` },
         });
-        pttl = this.windowMs;
+        if (!pexpireRes.ok) {
+          pexpireRes = await fetch(pexpireUrl, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${this.token}` },
+          });
+        }
+        if (!pexpireRes.ok) {
+          throw new Error(`Upstash PEXPIRE failed with HTTP ${pexpireRes.status}`);
+        }
       }
 
-      const resetTime = new Date(Date.now() + (pttl > 0 ? pttl : this.windowMs));
-      return { totalHits, resetTime };
+      return { totalHits, resetTime: new Date(bucketEnd) };
     } catch (err) {
-      console.warn(`[RateLimitStore] Upstash unavailable (${fullKey}). Handling rate limiter fallback:`, err);
+      console.warn(`[RateLimitStore] Upstash unavailable (${bucketKey}). Handling rate limiter fallback:`, err);
       // N-H4: Fail-closed by default. An outage blocks requests (429/503) rather than silently bypassing limits.
       // An explicit opt-out via RATE_LIMIT_FAIL_CLOSED="false" enables in-memory fallback for local development only.
       const isExplicitOptOut = process.env.RATE_LIMIT_FAIL_CLOSED?.trim().toLowerCase() === "false";
       if (this.failClosed && !isExplicitOptOut) {
-        return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(Date.now() + this.windowMs) };
+        return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(now + this.windowMs) };
       }
       return this.memoryFallback.increment(key);
     }
   }
 
   async decrement(key: string): Promise<void> {
-    const fullKey = `${this.prefix}:${key}`;
+    const { bucketKey } = this.getBucketKey(key);
     try {
-      await fetch(`${this.url}/decr/${encodeURIComponent(fullKey)}`, {
+      await fetch(`${this.url}/decr/${encodeURIComponent(bucketKey)}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${this.token}` },
       });
@@ -93,9 +100,9 @@ export class UpstashRedisStore implements Store {
   }
 
   async resetKey(key: string): Promise<void> {
-    const fullKey = `${this.prefix}:${key}`;
+    const { bucketKey } = this.getBucketKey(key);
     try {
-      await fetch(`${this.url}/del/${encodeURIComponent(fullKey)}`, {
+      await fetch(`${this.url}/del/${encodeURIComponent(bucketKey)}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${this.token}` },
       });
