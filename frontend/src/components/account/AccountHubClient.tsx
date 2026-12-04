@@ -162,34 +162,34 @@ export default function AccountHubClient() {
     <div className="w-full max-w-5xl mx-auto flex flex-col space-y-6 sm:space-y-8 pb-8 sm:pb-12 lg:pb-8 min-h-[620px]">
       <AccountNav currentTab="overview" />
         {/* Header Profile Summary Card (Stitch Match) */}
-        <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-2xl p-6 md:p-8 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-6 min-h-[140px]">
-          <div className="flex items-center gap-5">
-            <div className="w-16 h-16 rounded-full bg-primary text-on-primary font-display-lg text-2xl font-bold flex items-center justify-center shadow-md flex-shrink-0">
+        <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-2xl p-4 sm:p-6 md:p-8 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-5 md:gap-6 min-h-[140px] overflow-hidden">
+          <div className="flex items-center gap-4 sm:gap-5 w-full min-w-0">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-primary text-on-primary font-display-lg text-xl sm:text-2xl font-bold flex items-center justify-center shadow-md flex-shrink-0">
               {initials}
             </div>
-            <div>
-              <h1 className="font-headline-lg text-2xl md:text-3xl font-extrabold text-on-surface">
+            <div className="min-w-0 flex-1">
+              <h1 className="font-headline-lg text-xl sm:text-2xl md:text-3xl font-extrabold text-on-surface [overflow-wrap:anywhere]">
                 Welcome back, {user?.name || "Customer"}!
               </h1>
-              <div className="text-xs text-on-surface-variant font-label-caps mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[40px]">
-                <span className="flex items-center gap-1">
-                  <Mail className="w-[15px] h-[15px]" />
-                  {user?.email}
+              <div className="text-xs text-on-surface-variant font-label-caps mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[40px]">
+                <span className="flex items-center gap-1 min-w-0 max-w-full">
+                  <Mail className="w-[15px] h-[15px] shrink-0" />
+                  <span className="truncate">{user?.email}</span>
                 </span>
 
-                <span className="inline-flex items-center min-h-[20px]">
+                <span className="inline-flex items-center min-h-[20px] shrink-0">
                   {user?.phone ? (
                     <span className="flex items-center gap-1 font-mono font-medium text-on-surface">
-                      <Phone className="w-[15px] h-[15px]" />
+                      <Phone className="w-[15px] h-[15px] shrink-0" />
                       {user.phone}
                     </span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setIsEditModalOpen(true)}
-                      className="text-primary hover:underline flex items-center gap-1 font-semibold cursor-pointer"
+                      className="text-primary hover:underline flex items-center gap-1 font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      <PhoneCall className="w-[15px] h-[15px]" />
+                      <PhoneCall className="w-[15px] h-[15px] shrink-0" />
                       + Add Mobile Number
                     </button>
                   )}
