@@ -110,9 +110,8 @@ export default function AccountHubClient() {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-3 w-full md:w-auto">
-            <div className="h-10 bg-surface-container rounded-xl flex-1 md:w-28 md:flex-initial" />
-            <div className="h-10 bg-surface-container rounded-xl flex-1 md:w-28 md:flex-initial" />
+          <div className="flex items-center w-full md:w-auto shrink-0">
+            <div className="h-10 bg-surface-container rounded-xl w-full md:w-32" />
           </div>
         </div>
 
@@ -218,26 +217,14 @@ export default function AccountHubClient() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 w-full md:w-auto">
+          <div className="flex items-center w-full md:w-auto shrink-0">
             <button
               type="button"
               onClick={() => setIsEditModalOpen(true)}
-              className="flex-1 md:flex-initial px-4 py-2.5 bg-neutral-900 text-white font-label-caps text-xs font-bold rounded-xl hover:bg-neutral-800 transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+              className="w-full md:w-auto px-4 py-2.5 bg-neutral-900 text-white font-label-caps text-xs font-bold rounded-xl hover:bg-neutral-800 active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
             >
               <Pencil className="w-4 h-4" />
               Edit Profile
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                logout();
-                router.push("/login");
-              }}
-              className="flex-1 md:flex-initial px-4 py-2.5 border border-outline-variant text-error font-label-caps text-xs font-bold rounded-xl hover:bg-error-container/10 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              Sign Out
             </button>
           </div>
         </div>
@@ -384,6 +371,21 @@ export default function AccountHubClient() {
 
         {/* Logged-in Devices (collapsed by default at the bottom of Account) */}
         <DevicesSection />
+
+        {/* Bottom Sign Out Action */}
+        <div className="pt-2 flex justify-center sm:justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              router.push("/login");
+            }}
+            className="w-full sm:w-auto px-6 py-3 border border-outline-variant text-error font-label-caps text-xs font-bold rounded-xl hover:bg-error-container/10 active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign Out
+          </button>
+        </div>
       </div>
   );
 }
