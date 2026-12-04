@@ -22,7 +22,6 @@ import { useWishlistStore } from "@/store/useWishlistStore";
 import { useAddressStore } from "@/store/useAddressStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
-import { AccountNav } from "@/components/account/AccountNav";
 import { LoyaltySection } from "@/components/account/LoyaltySection";
 import { DevicesSection } from "@/components/account/DevicesSection";
 import { api } from "@/lib/api";
@@ -96,7 +95,6 @@ export default function AccountHubClient() {
   if (authLoading || (isAuthenticated && isDataLoading)) {
     return (
       <div className="w-full max-w-5xl mx-auto flex flex-col space-y-6 sm:space-y-8 pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[820px]">
-        <AccountNav currentTab="overview" />
         {/* Header Profile Summary Card Skeleton */}
         <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-2xl p-6 md:p-8 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-6 min-h-[140px]">
           <div className="flex items-center gap-5 w-full md:w-auto">
@@ -160,7 +158,6 @@ export default function AccountHubClient() {
 
   return (
     <div className="w-full max-w-5xl mx-auto flex flex-col space-y-6 sm:space-y-8 pb-8 sm:pb-12 lg:pb-8 min-h-[620px]">
-      <AccountNav currentTab="overview" />
         {/* Header Profile Summary Card (Stitch Match) */}
         <div className="bg-surface-container-lowest border border-outline-variant/20 rounded-2xl p-4 sm:p-6 md:p-8 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-5 md:gap-6 min-h-[140px] overflow-hidden">
           <div className="flex items-center gap-4 sm:gap-5 w-full min-w-0">
