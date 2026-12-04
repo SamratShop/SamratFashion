@@ -157,9 +157,9 @@ async function runCustomerHardeningTests(): Promise<void> {
       status: UserStatus.ACTIVE,
     }).save();
 
-    const adminToken = await loginToken(serverUrl, admin.email, rawPass);
-    const superAdminToken = await loginToken(serverUrl, superAdmin.email, rawPass);
-    const customerToken = await loginToken(serverUrl, customer.email, rawPass);
+    const adminToken = await loginToken(serverUrl, admin.email!, rawPass);
+    const superAdminToken = await loginToken(serverUrl, superAdmin.email!, rawPass);
+    const customerToken = await loginToken(serverUrl, customer.email!, rawPass);
 
     console.log("\n[TEST 0] Pure Helper Hardening");
     const specialCharsForRegex = ".*+?^${}()|[]\\/\"'";

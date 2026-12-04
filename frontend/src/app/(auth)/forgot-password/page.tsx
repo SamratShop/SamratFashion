@@ -221,16 +221,16 @@ export default function ForgotPasswordPage() {
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-8 space-y-6">
+        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
-            <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
+            <p className="text-xs uppercase tracking-[0.16em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
+            <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-[-0.02em] text-on-surface">
               RESET PASSWORD
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
+            <p className="text-xs text-on-surface-variant">
               {resetMode === "email"
-                ? "ENTER YOUR ACCOUNT EMAIL TO RECEIVE PASSWORD RECOVERY INSTRUCTIONS"
-                : "RESET YOUR PASSWORD WITH A WHATSAPP OTP"}
+                ? "Enter your account email to receive password recovery instructions"
+                : "Reset your password with a WhatsApp OTP"}
             </p>
           </div>
 
@@ -245,10 +245,10 @@ export default function ForgotPasswordPage() {
                 role="tab"
                 aria-selected={resetMode === "email"}
                 onClick={() => switchResetMode("email")}
-                className={`h-9 rounded-md text-xs font-mono uppercase tracking-wider font-semibold transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+                className={`h-10 touch-manipulation rounded-md text-xs font-semibold tracking-wide transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
                   resetMode === "email"
-                    ? "bg-background text-foreground shadow-sm border border-outline-variant/30"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-primary text-on-primary shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface"
                 }`}
               >
                 Email Link
@@ -258,10 +258,10 @@ export default function ForgotPasswordPage() {
                 role="tab"
                 aria-selected={resetMode === "phone"}
                 onClick={() => switchResetMode("phone")}
-                className={`h-9 rounded-md text-xs font-mono uppercase tracking-wider font-semibold transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+                className={`h-10 touch-manipulation rounded-md text-xs font-semibold tracking-wide transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
                   resetMode === "phone"
-                    ? "bg-background text-foreground shadow-sm border border-outline-variant/30"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-primary text-on-primary shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface"
                 }`}
               >
                 WhatsApp OTP
@@ -302,7 +302,7 @@ export default function ForgotPasswordPage() {
               </Link>
             </div>
           ) : resetMode === "email" ? (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <form key="email-reset-form" onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               {apiError && (
                 <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
                   {apiError}
@@ -317,7 +317,7 @@ export default function ForgotPasswordPage() {
                   id="email"
                   type="email"
                   placeholder="name@example.com"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   {...register("email")}
                 />
                 {errors.email && (
@@ -339,7 +339,7 @@ export default function ForgotPasswordPage() {
               </Button>
             </form>
           ) : (
-            <form onSubmit={handlePhoneResetSubmit(onPhoneResetSubmit)} className="space-y-4">
+            <form key="phone-reset-form" onSubmit={handlePhoneResetSubmit(onPhoneResetSubmit)} className="space-y-4">
               {apiError && (
                 <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
                   {apiError}
@@ -374,7 +374,7 @@ export default function ForgotPasswordPage() {
                   onChange={(e) => setPhoneInput(e.target.value)}
                   disabled={phoneOtpSent}
                   placeholder="9876543210 or +91 98765 43210"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
 
@@ -396,7 +396,7 @@ export default function ForgotPasswordPage() {
                       autoComplete="one-time-code"
                       maxLength={6}
                       placeholder="123456"
-                      className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-center text-lg font-mono tracking-[0.45em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-center text-lg font-mono tracking-[0.3em] sm:tracking-[0.45em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       {...registerPhoneReset("otp")}
                     />
                     {phoneResetErrors.otp && (
@@ -413,7 +413,7 @@ export default function ForgotPasswordPage() {
                         id="phone-new-password"
                         type={showNewPassword ? "text" : "password"}
                         placeholder="••••••••"
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
+                        className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
                         {...registerPhoneReset("newPassword")}
                       />
                       <button
@@ -425,7 +425,7 @@ export default function ForgotPasswordPage() {
                         {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
-                    <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
                       Must be at least 8 characters with 1 lowercase letter and 1 number.
                     </p>
                     {phoneResetErrors.newPassword && (
@@ -441,7 +441,7 @@ export default function ForgotPasswordPage() {
                       id="phone-confirm-password"
                       type={showNewPassword ? "text" : "password"}
                       placeholder="••••••••"
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       {...registerPhoneReset("confirmPassword")}
                     />
                     {phoneResetErrors.confirmPassword && (

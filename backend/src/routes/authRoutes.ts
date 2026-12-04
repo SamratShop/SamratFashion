@@ -15,6 +15,7 @@ import {
   verifyPhoneOtp,
   loginWithOtp,
   resetPasswordWithPhoneOtp,
+  setPassword,
 } from "../controllers/authController";
 import { requireAuth } from "../middleware/auth";
 import { requireTurnstile } from "../middleware/turnstile";
@@ -118,6 +119,15 @@ router.post(
   verifyPhoneAccountLimiter,
   requireTurnstile("phone_reset_password"),
   resetPasswordWithPhoneOtp
+);
+router.post(
+  "/set-password",
+  cookieOriginGuard,
+  requireAuth,
+  resetPasswordLimiter,
+  verifyPhoneAccountLimiter,
+  requireTurnstile("set_password"),
+  setPassword
 );
 
 export default router;

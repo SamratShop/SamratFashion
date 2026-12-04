@@ -58,14 +58,42 @@ const passwordSchema = z.string().min(8, "Password must be at least 8 characters
 
 export const registerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.string().email("Invalid email address"),
-  phone: z
-    .string()
-    .optional()
-    .refine((val) => !val || Boolean(normalizeIndianPhone(val)), {
-      message: "Please enter a valid 10-digit Indian mobile number",
-    }),
-  password: passwordSchema,
+  email: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    z.string().email("Invalid email address").optional()
+  ),
+  phone: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    z
+      .string()
+      .optional()
+      .refine((val) => !val || Boolean(normalizeIndianPhone(val)), {
+        message: "Please enter a valid 10-digit Indian mobile number",
+      })
+  ),
+  password: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    passwordSchema.optional()
+  ),
+}).superRefine((data, ctx) => {
+  const hasEmail = Boolean(data.email);
+  const hasValidPhone = Boolean(data.phone && normalizeIndianPhone(data.phone));
+
+  if (!hasEmail && !hasValidPhone) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Please enter either an email address or a mobile number",
+      path: ["email"],
+    });
+  }
+
+  if (!data.password && !hasValidPhone) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Password is required when no mobile number is provided",
+      path: ["password"],
+    });
+  }
 });
 
 export const loginSchema = z.object({
@@ -104,6 +132,12 @@ export const loginOtpSchema = z.object({
 });
 
 export const phoneResetPasswordSchema = z.object({
+  phone: indianPhoneField,
+  otp: sixDigitOtpField,
+  newPassword: passwordSchema,
+});
+
+export const setPasswordSchema = z.object({
   phone: indianPhoneField,
   otp: sixDigitOtpField,
   newPassword: passwordSchema,

@@ -68,6 +68,7 @@ function LoginForm() {
 
   // Login mode toggle: password vs WhatsApp OTP
   const [loginMode, setLoginMode] = useState<"password" | "otp">("password");
+  const [passwordNotSetPrompt, setPasswordNotSetPrompt] = useState(false);
   const [otpPhone, setOtpPhone] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
@@ -170,6 +171,7 @@ function LoginForm() {
     try {
       setIsLoading(true);
       setApiError("");
+      setPasswordNotSetPrompt(false);
 
       const response = await api.post("/auth/login", {
         identifier: data.identifier.trim(),
@@ -183,6 +185,17 @@ function LoginForm() {
     } catch (error: unknown) {
       setCaptchaToken("");
       setCaptchaResetKey((k) => k + 1);
+      const errCode =
+        error && typeof error === "object" && "response" in error
+          ? (error as { response?: { data?: { code?: string } } }).response?.data?.code
+          : undefined;
+      if (errCode === "PASSWORD_NOT_SET") {
+        setPasswordNotSetPrompt(true);
+        const maybePhone = normalizeIndianPhone(data.identifier);
+        if (maybePhone) {
+          setOtpPhone(maybePhone);
+        }
+      }
       setApiError(extractApiError(error));
     } finally {
       setIsLoading(false);
@@ -262,6 +275,7 @@ function LoginForm() {
     if (mode === loginMode) return;
     setLoginMode(mode);
     setApiError("");
+    setPasswordNotSetPrompt(false);
     setCaptchaToken("");
     setCaptchaResetKey((k) => k + 1);
   };
@@ -282,16 +296,16 @@ function LoginForm() {
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">
+            <p className="text-xs uppercase tracking-[0.16em] text-primary font-bold">
               VIRASAT CLUB
             </p>
-            <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-tight text-on-surface">
+            <h1 className="text-2xl sm:text-3xl font-black font-headline-lg uppercase tracking-[-0.02em] text-on-surface">
               SIGN IN
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
-              ACCESS YOUR BAG, WISHLIST &amp; ORDERS
+            <p className="text-xs text-on-surface-variant">
+              Access your bag, wishlist &amp; orders
             </p>
           </div>
 
@@ -307,7 +321,7 @@ function LoginForm() {
               <span className="w-full border-t border-outline-variant/40" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
+              <span className="bg-surface-container-lowest px-2 text-muted-foreground">
                 or sign in with
               </span>
             </div>
@@ -332,10 +346,10 @@ function LoginForm() {
               role="tab"
               aria-selected={loginMode === "password"}
               onClick={() => switchLoginMode("password")}
-              className={`h-9 rounded-md text-xs font-mono uppercase tracking-wider font-semibold transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+              className={`h-10 touch-manipulation rounded-md text-xs font-semibold tracking-wide transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
                 loginMode === "password"
-                  ? "bg-background text-foreground shadow-sm border border-outline-variant/30"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Password
@@ -345,10 +359,10 @@ function LoginForm() {
               role="tab"
               aria-selected={loginMode === "otp"}
               onClick={() => switchLoginMode("otp")}
-              className={`h-9 rounded-md text-xs font-mono uppercase tracking-wider font-semibold transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+              className={`h-10 touch-manipulation rounded-md text-xs font-semibold tracking-wide transition-[color,background-color,box-shadow,transform] duration-150 active:scale-[0.98] ${
                 loginMode === "otp"
-                  ? "bg-background text-foreground shadow-sm border border-outline-variant/30"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               WhatsApp OTP
@@ -356,10 +370,19 @@ function LoginForm() {
           </div>
 
           {loginMode === "password" ? (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            <form key="password-login-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               {apiError && (
-                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
-                  {apiError}
+                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md space-y-2">
+                  <p>{apiError}</p>
+                  {passwordNotSetPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => switchLoginMode("otp")}
+                      className="text-xs font-mono uppercase tracking-wider font-bold text-primary underline underline-offset-4 hover:text-primary/80"
+                    >
+                      Switch to WhatsApp OTP →
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -423,16 +446,25 @@ function LoginForm() {
                 onError={(message) => setApiError(message)}
               />
 
-              <Button type="submit" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs active:scale-[0.98] transition-[transform,background-color] duration-150" disabled={isLoading}>
+              <Button type="submit" className="w-full h-11 font-semibold text-sm active:scale-[0.98] transition-[transform,background-color] duration-150" disabled={isLoading}>
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                 Sign In
               </Button>
             </form>
           ) : (
-            <form onSubmit={handleLoginWithOtp} className="space-y-4">
+            <form key="otp-login-form" onSubmit={handleLoginWithOtp} className="space-y-4">
               {apiError && (
-                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
-                  {apiError}
+                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md space-y-2">
+                  <p>{apiError}</p>
+                  {passwordNotSetPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => switchLoginMode("otp")}
+                      className="text-xs font-mono uppercase tracking-wider font-bold text-primary underline underline-offset-4 hover:text-primary/80"
+                    >
+                      Switch to WhatsApp OTP →
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -489,7 +521,7 @@ function LoginForm() {
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
                       placeholder="123456"
-                      className="flex h-12 w-full rounded-md border border-input bg-background px-3.5 py-2 text-center text-xl font-mono tracking-[0.45em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex h-12 w-full rounded-md border border-input bg-background px-3.5 py-2 text-center text-xl font-mono tracking-[0.3em] sm:tracking-[0.45em] font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       autoFocus
                     />
                   </div>
@@ -508,7 +540,7 @@ function LoginForm() {
                 <Button
                   type="button"
                   onClick={handleSendOtp}
-                  className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs active:scale-[0.98] transition-[transform,background-color] duration-150"
+                  className="w-full h-11 font-semibold text-sm active:scale-[0.98] transition-[transform,background-color] duration-150"
                   disabled={isLoading}
                 >
                   {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <MessageCircle className="h-4 w-4 mr-2" />}
@@ -518,7 +550,7 @@ function LoginForm() {
                 <>
                   <Button
                     type="submit"
-                    className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs active:scale-[0.98] transition-[transform,background-color] duration-150"
+                    className="w-full h-11 font-semibold text-sm active:scale-[0.98] transition-[transform,background-color] duration-150"
                     disabled={isLoading || otpCode.length < 6}
                   >
                     {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
