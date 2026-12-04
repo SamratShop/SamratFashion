@@ -6,7 +6,6 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { ProductCard } from "@/components/catalog/ProductCard";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
-import { AccountNav } from "@/components/account/AccountNav";
 import { useEffect } from "react";
 
 export default function WishlistPage() {
@@ -27,7 +26,6 @@ export default function WishlistPage() {
         className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-4 sm:pt-6 md:pt-6 pb-12 sm:pb-16 lg:pb-10 outline-none"
       >
         <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 animate-pulse min-h-[720px]">
-          <AccountNav currentTab="wishlist" activeCount={items.length > 0 ? items.length : undefined} />
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
             <div>
               <div className="flex items-center gap-3 mb-1.5 flex-wrap">
@@ -75,8 +73,6 @@ export default function WishlistPage() {
       className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-4 sm:pt-6 md:pt-6 pb-12 sm:pb-16 lg:pb-10 outline-none"
     >
       <div className="w-full max-w-5xl mx-auto flex flex-col pb-8 sm:pb-12 lg:pb-8 min-h-[620px]">
-        <AccountNav currentTab="wishlist" activeCount={items.length} />
-
         {/* Header Section */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 sm:mb-8 pb-6 border-b border-outline-variant/40">
           <div>

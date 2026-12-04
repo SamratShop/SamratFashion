@@ -34,7 +34,6 @@ import {
   Search,
   X,
   MapPin,
-  Heart,
   Star,
   LayoutDashboard,
   Loader2,
@@ -46,7 +45,6 @@ const ACCOUNT_TABS = [
   { label: "Overview", href: "/account", icon: LayoutDashboard },
   { label: "Orders", href: "/account/orders", icon: Package, active: true },
   { label: "Addresses", href: "/account/addresses", icon: MapPin },
-  { label: "Wishlist", href: "/account/wishlist", icon: Heart },
   { label: "Reviews", href: "/account/reviews", icon: Star },
 ];
 

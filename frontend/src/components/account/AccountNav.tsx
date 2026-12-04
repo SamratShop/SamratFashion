@@ -5,7 +5,6 @@ import {
   LayoutDashboard,
   Package,
   MapPin,
-  Heart,
   Star,
 } from "lucide-react";
 
@@ -20,7 +19,6 @@ const ACCOUNT_TABS = [
   { key: "overview" as AccountTabKey, label: "Overview", href: "/account", icon: LayoutDashboard },
   { key: "orders" as AccountTabKey, label: "Orders", href: "/account/orders", icon: Package },
   { key: "addresses" as AccountTabKey, label: "Addresses", href: "/account/addresses", icon: MapPin },
-  { key: "wishlist" as AccountTabKey, label: "Wishlist", href: "/account/wishlist", icon: Heart },
   { key: "reviews" as AccountTabKey, label: "Reviews", href: "/account/reviews", icon: Star },
 ];
 
