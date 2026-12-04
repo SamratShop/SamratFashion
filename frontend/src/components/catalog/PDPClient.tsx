@@ -1482,20 +1482,6 @@ export function PDPClient({
 
         {/* Quick Actions */}
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleWishlistToggle}
-            title={isGuest ? "Sign in to save to wishlist" : isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
-            aria-label={isGuest ? "Sign in to save to wishlist" : isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
-            className="w-11 h-11 flex items-center justify-center rounded-lg border border-outline-variant/50 bg-surface-container-lowest text-on-surface active:scale-95 transition-transform"
-          >
-            <Heart
-              className={`w-5 h-5 transition-colors ${
-                isWishlisted ? "fill-red-600 text-red-600" : "text-neutral-700"
-              }`}
-            />
-          </button>
-
           {isInCart ? (
             <button
               type="button"
