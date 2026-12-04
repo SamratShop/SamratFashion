@@ -455,6 +455,9 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
         if (!order.deliveredAt) order.deliveredAt = new Date();
         await order.save();
 
+        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+        await creditLoyaltyForOrder(order._id).catch(() => {});
+
         try {
           const customer = await User.findById(order.userId).select('name email');
           if (customer && customer.email) {
@@ -618,6 +621,9 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
         order.status = 'DELIVERED';
         if (!order.deliveredAt) order.deliveredAt = new Date();
         await order.save();
+
+        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+        await creditLoyaltyForOrder(order._id).catch(() => {});
 
         try {
           const customer = await User.findById(order.userId).select('name email');

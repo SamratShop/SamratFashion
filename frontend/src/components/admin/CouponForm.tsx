@@ -20,12 +20,35 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
     usageLimit: 0,
     perUserUsageLimit: 1,
     status: "ACTIVE",
+    influencerIdentifier: "",
+    influencerRewardType: "PERCENTAGE",
+    influencerRewardValue: 0,
   });
 
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (!couponId) {
+      api
+        .get("/store-settings")
+        .then((res) => {
+          const data = res.data?.data;
+          if (data) {
+            setFormData((prev) => ({
+              ...prev,
+              influencerRewardType:
+                data.defaultInfluencerRewardType === "FIXED" ? "FIXED" : "PERCENTAGE",
+              influencerRewardValue:
+                typeof data.defaultInfluencerRewardValue === "number"
+                  ? data.defaultInfluencerRewardValue
+                  : prev.influencerRewardValue,
+            }));
+          }
+        })
+        .catch(() => {});
+      return;
+    }
     if (couponId) {
       const fetchCoupon = async () => {
         try {
@@ -43,6 +66,9 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
             usageLimit: c.usageLimit || 0,
             perUserUsageLimit: c.perUserUsageLimit || 1,
             status: c.status || "ACTIVE",
+            influencerIdentifier: c.influencerUserId?.email || c.influencerUserId?.phone || "",
+            influencerRewardType: c.influencerRewardType || "PERCENTAGE",
+            influencerRewardValue: c.influencerRewardValue || 0,
           });
         } catch (err) {
           setError("Failed to load coupon details");
@@ -65,6 +91,12 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
       return;
     }
 
+    const trimmedInfluencer = formData.influencerIdentifier.trim();
+    if (trimmedInfluencer && Number(formData.influencerRewardValue || 0) <= 0) {
+      setError("Please enter a positive influencer reward value when linking an influencer.");
+      return;
+    }
+
     setSaving(true);
 
     const payload = {
@@ -77,6 +109,9 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
       perUserUsageLimit: Number(formData.perUserUsageLimit || 1),
       startsAt: formData.startsAt ? new Date(formData.startsAt).toISOString() : undefined,
       expiresAt: formData.expiresAt ? new Date(formData.expiresAt).toISOString() : undefined,
+      influencerIdentifier: trimmedInfluencer ? trimmedInfluencer : isEditing ? "" : undefined,
+      influencerRewardType: trimmedInfluencer ? formData.influencerRewardType : undefined,
+      influencerRewardValue: trimmedInfluencer ? Number(formData.influencerRewardValue) : undefined,
     };
 
     try {
@@ -252,6 +287,61 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
               value={formData.expiresAt}
               onChange={(e) => setFormData({ ...formData, expiresAt: e.target.value })}
             />
+          </div>
+        </div>
+
+        {/* Influencer Partner Link (Optional) */}
+        <div className="pt-6 border-t border-outline-variant/30 space-y-4">
+          <div>
+            <h3 className="font-headline-sm text-base font-bold text-on-surface">
+              Influencer Partner Link <span className="text-xs font-normal text-on-surface-variant">(Optional)</span>
+            </h3>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              Link this coupon to an existing user by email or 10-digit mobile number to award them loyalty points on successful sales.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <label className="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase">
+                Influencer Email or Mobile
+              </label>
+              <input
+                type="text"
+                placeholder="influencer@example.com or 9876543210"
+                className="w-full bg-surface text-on-surface border border-outline-variant rounded px-4 py-3 focus:outline-none focus:border-primary"
+                value={formData.influencerIdentifier}
+                onChange={(e) => setFormData({ ...formData, influencerIdentifier: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase">
+                Influencer Reward Type
+              </label>
+              <select
+                className="w-full bg-surface text-on-surface border border-outline-variant rounded px-4 py-3 focus:outline-none focus:border-primary"
+                value={formData.influencerRewardType}
+                onChange={(e) => setFormData({ ...formData, influencerRewardType: e.target.value })}
+              >
+                <option value="PERCENTAGE">Percentage (%) of paid amount</option>
+                <option value="FIXED">Fixed Points (pts per sale)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase">
+                Reward Value
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                placeholder={formData.influencerRewardType === "PERCENTAGE" ? "e.g. 5" : "e.g. 100"}
+                className="w-full bg-surface text-on-surface border border-outline-variant rounded px-4 py-3 focus:outline-none focus:border-primary"
+                value={formData.influencerRewardValue || ""}
+                onChange={(e) => setFormData({ ...formData, influencerRewardValue: Number(e.target.value) })}
+              />
+            </div>
           </div>
         </div>
       </div>

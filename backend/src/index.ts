@@ -28,6 +28,7 @@ import adminRoutes from "./routes/adminRoutes";
 import pricingRoutes from "./routes/pricingRoutes";
 import healthRoutes from "./routes/healthRoutes";
 import opsRoutes from "./routes/opsRoutes";
+import loyaltyRoutes from "./routes/loyaltyRoutes";
 
 import { validateProductionEnv, validateMandatorySecrets, isStrictProductionOrStaging } from "./config/env";
 import { globalLimiter, catalogLimiter, webhookLimiter } from "./middleware/rateLimiters";
@@ -267,6 +268,7 @@ app.use("/api/cart", cartRoutes);
 app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/addresses", addressRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/loyalty", loyaltyRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/pricing", pricingRoutes);
 app.use("/api/reviews", reviewRoutes);

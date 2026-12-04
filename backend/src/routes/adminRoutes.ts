@@ -166,6 +166,7 @@ router.post('/coupons', refundLimiter, requirePermission('coupons', 'manage', 'c
 router.get('/coupons/:id', requirePermission('coupons', 'view'), adminCouponController.getAdminCouponById);
 router.put('/coupons/:id', refundLimiter, requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.updateCoupon);
 router.patch('/coupons/:id/status', refundLimiter, requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.updateCouponStatus);
+router.get('/influencers', requirePermission('coupons', 'view'), adminCouponController.getAdminInfluencers);
 
 // Operations & Reporting Endpoints
 import {

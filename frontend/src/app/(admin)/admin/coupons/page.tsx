@@ -157,6 +157,12 @@ function AdminCouponsContent() {
                       {c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`}
                       {c.maxDiscountAmount && <span className="text-neutral-500 text-[11px] font-normal"> (Max ₹{c.maxDiscountAmount})</span>}
                     </p>
+                    {c.influencerUserId && (
+                      <p className="text-[11px] text-on-surface-variant mt-1">
+                        Influencer: {c.influencerUserId.name || c.influencerUserId.email || c.influencerUserId.phone} ·{" "}
+                        {c.totalInfluencerPoints ?? 0} pts granted
+                      </p>
+                    )}
                   </div>
                   <span
                     className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase shrink-0 ${
@@ -256,7 +262,15 @@ function AdminCouponsContent() {
                   const displayStatus = c.effectiveStatus || (isExpired ? "EXPIRED" : c.status);
                   return (
                   <tr key={c._id} className="hover:bg-surface-container-low/50 transition-colors group">
-                    <td className="p-4 font-mono font-bold text-primary tracking-wide">{c.code}</td>
+                    <td className="p-4">
+                      <span className="font-mono font-bold text-primary tracking-wide">{c.code}</span>
+                      {c.influencerUserId && (
+                        <span className="block text-[11px] text-on-surface-variant mt-0.5">
+                          Influencer: {c.influencerUserId.name || c.influencerUserId.email || c.influencerUserId.phone} ·{" "}
+                          {c.totalInfluencerPoints ?? 0} pts granted
+                        </span>
+                      )}
+                    </td>
                     <td className="p-4 font-body-sm font-semibold text-on-surface">
                       {c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`}
                       {c.maxDiscountAmount && <span className="text-xs text-on-surface-variant block font-normal">(Max ₹{c.maxDiscountAmount})</span>}

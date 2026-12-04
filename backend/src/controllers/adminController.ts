@@ -2068,6 +2068,11 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
     }
     await order.save();
 
+    if (status === 'DELIVERED') {
+      const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+      await creditLoyaltyForOrder(order._id).catch(() => {});
+    }
+
     // Create Audit Log
     await AuditLog.create({
       actorId: req.user.id,

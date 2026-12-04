@@ -58,6 +58,7 @@ export interface Order {
   shippingAddress: Omit<Address, '_id' | 'isDefault'>;
   subtotal: number;
   discount: number;
+  loyaltyPointsUsed?: number;
   shipping: number;
   tax: number;
   total: number;
@@ -93,7 +94,11 @@ interface OrderState {
   
   fetchOrders: () => Promise<void>;
   fetchOrder: (id: string) => Promise<void>;
-  createOrder: (addressId: string, idempotencyKey?: string) => Promise<Order>;
+  createOrder: (
+    addressId: string,
+    idempotencyKey?: string,
+    options?: { useLoyaltyPoints?: boolean; requestedLoyaltyPoints?: number }
+  ) => Promise<Order>;
   cancelOrder: (id: string) => Promise<void>;
 }
 
@@ -132,10 +137,18 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
-  createOrder: async (addressId: string, idempotencyKey?: string) => {
+  createOrder: async (
+    addressId: string,
+    idempotencyKey?: string,
+    options?: { useLoyaltyPoints?: boolean; requestedLoyaltyPoints?: number }
+  ) => {
     set({ isLoading: true, error: null });
     try {
-      const res = await api.post("/orders", { addressId, idempotencyKey });
+      const res = await api.post("/orders", {
+        addressId,
+        idempotencyKey,
+        ...(options?.useLoyaltyPoints ? { useLoyaltyPoints: true, requestedLoyaltyPoints: options.requestedLoyaltyPoints } : {}),
+      });
       return res.data.data;
     } catch (error: any) {
       set({ error: error.response?.data?.message || "Failed to create order" });

@@ -19,6 +19,11 @@ import { InventoryAllocationService } from '../services/inventory/inventoryAlloc
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
 import { calculateShipping, getStoreSettings } from '../services/storeSettingsService';
 import { reserveCouponForOrder, releaseCouponReservation } from '../services/coupon/couponReservationService';
+import {
+  getLedgerBalance,
+  reserveLoyaltyPointsForOrder,
+  restoreLoyaltyPointsForOrder,
+} from '../services/loyalty/loyaltyService';
 import { serializeCustomerReturn } from '../utils/returnSerializer';
 
 function generateOrderNumber(): string {
@@ -223,12 +228,61 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     allItemsFreeDelivery,
   });
   const tax = 0; // Base prices inclusive
-  const calculatedTotal = Math.max(0, calculatedSubtotal - discount + shipping);
+  const payableBeforePoints = Math.max(0, calculatedSubtotal - discount + shipping);
 
   // Guard against zero-cost / negative invoicing: every checkout must have a payable amount.
-  if (calculatedTotal < 1) {
+  if (payableBeforePoints < 1) {
     throw new AppError('Checkout total must be at least ₹1', 400);
   }
+
+  // Loyalty points redemption (authoritative server-side balance & cap validation)
+  const useLoyaltyPoints = Boolean(req.body?.useLoyaltyPoints);
+  const rawRequestedPoints = req.body?.requestedLoyaltyPoints;
+  let loyaltyPointsUsed = 0;
+
+  if (rawRequestedPoints !== undefined) {
+    if (
+      typeof rawRequestedPoints !== 'number' ||
+      !Number.isInteger(rawRequestedPoints) ||
+      rawRequestedPoints < 0
+    ) {
+      throw new AppError('Invalid loyalty points amount requested', 400, 'INVALID_LOYALTY_POINTS');
+    }
+  }
+
+  if (useLoyaltyPoints || (typeof rawRequestedPoints === 'number' && rawRequestedPoints > 0)) {
+    const ledgerBalance = await getLedgerBalance(req.user.id);
+    // Razorpay requires at least ₹1 payable, so cap redeemable points at payableBeforePoints - 1
+    // when balance would otherwise reduce payable below ₹1; still reject tampered requests > payableBeforePoints.
+    const maxPayableCap = Math.floor(payableBeforePoints);
+
+    if (typeof rawRequestedPoints === 'number') {
+      if (rawRequestedPoints > ledgerBalance) {
+        throw new AppError(
+          `Requested ${rawRequestedPoints} reward points exceed your available balance of ${ledgerBalance} points.`,
+          400,
+          'INVALID_LOYALTY_POINTS'
+        );
+      }
+      if (rawRequestedPoints > maxPayableCap) {
+        throw new AppError(
+          `Requested ${rawRequestedPoints} reward points exceed the payable order total.`,
+          400,
+          'INVALID_LOYALTY_POINTS'
+        );
+      }
+    }
+
+    const rawApplied =
+      typeof rawRequestedPoints === 'number' && rawRequestedPoints > 0
+        ? Math.min(rawRequestedPoints, ledgerBalance, maxPayableCap)
+        : Math.min(ledgerBalance, maxPayableCap);
+
+    // Ensure final total stays >= ₹1 so Razorpay checkout succeeds
+    loyaltyPointsUsed = payableBeforePoints - rawApplied < 1 ? Math.max(0, maxPayableCap - 1) : rawApplied;
+  }
+
+  const calculatedTotal = Math.max(0, payableBeforePoints - loyaltyPointsUsed);
 
   // 5. Create Order
   const orderId = new mongoose.Types.ObjectId();
@@ -263,6 +317,8 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     initialDiscount: discount,
     initialShipping: shipping,
     initialTotal: calculatedTotal,
+    loyaltyPointsUsed,
+    initialLoyaltyPointsUsed: loyaltyPointsUsed,
     freeShippingThresholdSnapshot: storeSettings.freeShippingThreshold,
     shippingFeeSnapshot: storeSettings.standardShippingFee,
     qualifiedForFreeShipping: shipping === 0,
@@ -290,6 +346,24 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
       // If coupon reservation fails, release the stock reservation
       await InventoryAllocationService.releaseInventoryReservation(orderId, 'COUPON_RESERVATION_FAILED').catch(() => {});
       throw couponErr;
+    }
+  }
+
+  // Reserve loyalty points atomically in the same checkout sequence
+  if (loyaltyPointsUsed > 0) {
+    try {
+      await reserveLoyaltyPointsForOrder({
+        userId: req.user.id,
+        orderId,
+        points: loyaltyPointsUsed,
+        orderNumber: orderData.orderNumber,
+      });
+    } catch (loyaltyErr) {
+      await InventoryAllocationService.releaseInventoryReservation(orderId, 'LOYALTY_RESERVATION_FAILED').catch(() => {});
+      if (orderCouponFields.couponId && discount > 0) {
+        await releaseCouponReservation(orderId, 'LOYALTY_RESERVATION_FAILED').catch(() => {});
+      }
+      throw loyaltyErr;
     }
   }
 
@@ -321,6 +395,18 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
           orderId: orderId.toString(),
           reason: 'ORDER_CREATION_FAILED',
           message: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+        }));
+      });
+    }
+
+    if (loyaltyPointsUsed > 0) {
+      await restoreLoyaltyPointsForOrder(orderId, 'ORDER_CREATION_FAILED').catch((relErr: unknown) => {
+        console.error(JSON.stringify({
+          level: 'ERROR',
+          event: 'LOYALTY_RELEASE_FAILURE',
+          orderId: orderId.toString(),
+          reason: 'ORDER_CREATION_FAILED',
+          message: relErr instanceof Error ? relErr.message : String(relErr),
         }));
       });
     }
@@ -375,6 +461,7 @@ export function sanitizeCustomerOrder(orderDoc: any): Record<string, unknown> {
     shippingAddress: raw.shippingAddress,
     subtotal: raw.subtotal,
     discount: raw.discount,
+    loyaltyPointsUsed: raw.loyaltyPointsUsed ?? 0,
     tax: raw.tax,
     shipping: raw.shipping,
     total: raw.total,

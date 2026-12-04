@@ -23,6 +23,7 @@ import { useAddressStore } from "@/store/useAddressStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { AccountNav } from "@/components/account/AccountNav";
+import { LoyaltySection } from "@/components/account/LoyaltySection";
 import { api } from "@/lib/api";
 
 const EditProfileModal = dynamic(
@@ -246,6 +247,9 @@ export default function AccountHubClient() {
           onClose={() => setIsEditModalOpen(false)}
           user={user}
         />
+
+        {/* Loyalty Points & Influencer Partner Dashboard */}
+        <LoyaltySection />
 
         {/* Quick Stats Grid: 2 cols on mobile, 4 cols on desktop */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

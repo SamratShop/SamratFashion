@@ -3,6 +3,9 @@ import { StoreSettings } from '../models/StoreSettings';
 export interface StoreShippingSettings {
   freeShippingThreshold: number;
   standardShippingFee: number;
+  customerLoyaltyEarnPercent?: number;
+  defaultInfluencerRewardType?: 'PERCENTAGE' | 'FIXED';
+  defaultInfluencerRewardValue?: number;
 }
 
 export interface AdminStoreSettings extends StoreShippingSettings {
@@ -35,6 +38,9 @@ export function normalizeOrderNotificationEmails(emails?: unknown): string[] {
 export const STORE_SETTINGS_DEFAULTS: StoreShippingSettings = {
   freeShippingThreshold: 999,
   standardShippingFee: 100,
+  customerLoyaltyEarnPercent: 5,
+  defaultInfluencerRewardType: 'PERCENTAGE',
+  defaultInfluencerRewardValue: 5,
 };
 
 const SINGLETON_KEY = 'default';
@@ -52,6 +58,16 @@ export async function getStoreSettings(): Promise<StoreShippingSettings> {
   return {
     freeShippingThreshold: doc.freeShippingThreshold,
     standardShippingFee: doc.standardShippingFee,
+    customerLoyaltyEarnPercent:
+      typeof doc.customerLoyaltyEarnPercent === 'number'
+        ? doc.customerLoyaltyEarnPercent
+        : STORE_SETTINGS_DEFAULTS.customerLoyaltyEarnPercent,
+    defaultInfluencerRewardType:
+      doc.defaultInfluencerRewardType === 'FIXED' ? 'FIXED' : 'PERCENTAGE',
+    defaultInfluencerRewardValue:
+      typeof doc.defaultInfluencerRewardValue === 'number'
+        ? doc.defaultInfluencerRewardValue
+        : STORE_SETTINGS_DEFAULTS.defaultInfluencerRewardValue,
   };
 }
 
@@ -70,6 +86,16 @@ export async function getAdminStoreSettingsData(): Promise<AdminStoreSettings> {
   return {
     freeShippingThreshold: doc.freeShippingThreshold,
     standardShippingFee: doc.standardShippingFee,
+    customerLoyaltyEarnPercent:
+      typeof doc.customerLoyaltyEarnPercent === 'number'
+        ? doc.customerLoyaltyEarnPercent
+        : STORE_SETTINGS_DEFAULTS.customerLoyaltyEarnPercent,
+    defaultInfluencerRewardType:
+      doc.defaultInfluencerRewardType === 'FIXED' ? 'FIXED' : 'PERCENTAGE',
+    defaultInfluencerRewardValue:
+      typeof doc.defaultInfluencerRewardValue === 'number'
+        ? doc.defaultInfluencerRewardValue
+        : STORE_SETTINGS_DEFAULTS.defaultInfluencerRewardValue,
     orderNotificationEmails: normalizeOrderNotificationEmails(doc.orderNotificationEmails),
   };
 }
@@ -85,13 +111,26 @@ export async function getOrderNotificationEmails(): Promise<string[]> {
 }
 
 export async function saveStoreSettings(
-  settings: StoreShippingSettings & { orderNotificationEmails?: string[] },
+  settings: Partial<StoreShippingSettings> & {
+    freeShippingThreshold: number;
+    standardShippingFee: number;
+    orderNotificationEmails?: string[];
+  },
   actorId?: string
 ): Promise<AdminStoreSettings> {
   const updateFields: Record<string, unknown> = {
     freeShippingThreshold: settings.freeShippingThreshold,
     standardShippingFee: settings.standardShippingFee,
   };
+  if (settings.customerLoyaltyEarnPercent !== undefined) {
+    updateFields.customerLoyaltyEarnPercent = settings.customerLoyaltyEarnPercent;
+  }
+  if (settings.defaultInfluencerRewardType !== undefined) {
+    updateFields.defaultInfluencerRewardType = settings.defaultInfluencerRewardType;
+  }
+  if (settings.defaultInfluencerRewardValue !== undefined) {
+    updateFields.defaultInfluencerRewardValue = settings.defaultInfluencerRewardValue;
+  }
   if (settings.orderNotificationEmails !== undefined) {
     updateFields.orderNotificationEmails = normalizeOrderNotificationEmails(
       settings.orderNotificationEmails
@@ -115,6 +154,16 @@ export async function saveStoreSettings(
   return {
     freeShippingThreshold: doc.freeShippingThreshold,
     standardShippingFee: doc.standardShippingFee,
+    customerLoyaltyEarnPercent:
+      typeof doc.customerLoyaltyEarnPercent === 'number'
+        ? doc.customerLoyaltyEarnPercent
+        : STORE_SETTINGS_DEFAULTS.customerLoyaltyEarnPercent,
+    defaultInfluencerRewardType:
+      doc.defaultInfluencerRewardType === 'FIXED' ? 'FIXED' : 'PERCENTAGE',
+    defaultInfluencerRewardValue:
+      typeof doc.defaultInfluencerRewardValue === 'number'
+        ? doc.defaultInfluencerRewardValue
+        : STORE_SETTINGS_DEFAULTS.defaultInfluencerRewardValue,
     orderNotificationEmails: normalizeOrderNotificationEmails(doc.orderNotificationEmails),
   };
 }

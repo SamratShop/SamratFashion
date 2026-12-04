@@ -170,6 +170,8 @@ export interface IOrder extends Document {
   initialDiscount?: number;
   initialShipping?: number;
   initialTotal?: number;
+  loyaltyPointsUsed?: number;
+  initialLoyaltyPointsUsed?: number;
   freeShippingThresholdSnapshot?: number;
   shippingFeeSnapshot?: number;
   qualifiedForFreeShipping?: boolean;
@@ -347,6 +349,8 @@ const OrderSchema = new Schema<IOrder>(
     initialDiscount: { type: Number, min: 0 },
     initialShipping: { type: Number, min: 0 },
     initialTotal: { type: Number, min: 0 },
+    loyaltyPointsUsed: { type: Number, default: 0, min: 0 },
+    initialLoyaltyPointsUsed: { type: Number, default: 0, min: 0 },
     freeShippingThresholdSnapshot: { type: Number, min: 0 },
     shippingFeeSnapshot: { type: Number, min: 0 },
     qualifiedForFreeShipping: { type: Boolean },

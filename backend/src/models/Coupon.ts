@@ -27,6 +27,9 @@ export interface ICoupon extends Document {
   applicableProductIds: mongoose.Types.ObjectId[];
   applicableCategoryIds: mongoose.Types.ObjectId[];
   applicableThemeIds: mongoose.Types.ObjectId[];
+  influencerUserId?: mongoose.Types.ObjectId | null;
+  influencerRewardType?: DiscountType | null;
+  influencerRewardValue?: number | null;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -79,6 +82,9 @@ const couponSchema = new Schema<ICoupon>(
     applicableProductIds: [{ type: Schema.Types.ObjectId, ref: "Product" }],
     applicableCategoryIds: [{ type: Schema.Types.ObjectId, ref: "Category" }],
     applicableThemeIds: [{ type: Schema.Types.ObjectId, ref: "Theme" }],
+    influencerUserId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    influencerRewardType: { type: String, enum: Object.values(DiscountType), default: null },
+    influencerRewardValue: { type: Number, min: 0.01, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }

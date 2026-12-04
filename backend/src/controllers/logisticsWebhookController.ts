@@ -180,7 +180,13 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
       const order = await Order.findById(shipment.orderId);
       if (order && order.status !== 'DELIVERED') {
         order.status = 'DELIVERED';
+        if (!order.deliveredAt) {
+          order.deliveredAt = shipment.deliveredAt || eventTime;
+        }
         await order.save();
+
+        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+        await creditLoyaltyForOrder(order._id).catch(() => {});
 
         try {
           const customer = await User.findById(order.userId).select('name email').lean();

@@ -54,6 +54,7 @@ export const navGroups: NavGroup[] = [
       { name: "Banners", href: "/admin/banners", icon: "view_carousel", module: "banners" },
       { name: "Campaigns & Offers", href: "/admin/campaigns", icon: "campaign", module: "campaigns" },
       { name: "Coupons", href: "/admin/coupons", icon: "sell", module: "coupons" },
+      { name: "Influencers", href: "/admin/influencers", icon: "diversity_3", module: "coupons" },
       { name: "Themes", href: "/admin/themes", icon: "auto_awesome", module: "themes" }
     ]
   },

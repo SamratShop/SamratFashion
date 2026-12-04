@@ -14,6 +14,7 @@ import { InventoryAllocationService } from './inventory/inventoryAllocationServi
 import { Product } from '../models/Product';
 import { getStoreSettings } from './storeSettingsService';
 import { releaseCouponReservation } from './coupon/couponReservationService';
+import { restoreLoyaltyPointsForOrder } from './loyalty/loyaltyService';
 
 export type CancellationSource = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
 
@@ -155,6 +156,16 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
   }
 
   const auditActorId = actorId ? new mongoose.Types.ObjectId(actorId) : cancelledOrder.userId;
+
+  // Restore any loyalty points redeemed on this order (idempotent across paid/unpaid)
+  if ((cancelledOrder.loyaltyPointsUsed || 0) > 0) {
+    await restoreLoyaltyPointsForOrder(
+      cancelledOrder._id,
+      `Order cancelled (${source}): ${reason}`
+    ).catch((loyaltyErr: unknown) => {
+      console.error(`[CANCEL] Failed to restore loyalty points for order ${cancelledOrder._id}:`, loyaltyErr);
+    });
+  }
 
   let refund: IRefund | null = null;
   let refundError: string | null = null;
