@@ -132,7 +132,7 @@ export function LoyaltySection() {
           <div className="border-t border-outline-variant/20 pt-4">
             {loyalty.history.length === 0 ? (
               <p className="text-xs text-on-surface-variant py-3">
-                No reward points activity yet. Place an order to start earning 5% points!
+                No reward points activity yet. Place an order to start earning {loyalty.earnRatePercent}% points!
               </p>
             ) : (
               <div className="divide-y divide-outline-variant/20 max-h-80 overflow-y-auto">
