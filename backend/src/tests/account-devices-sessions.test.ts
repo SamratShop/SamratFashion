@@ -4,7 +4,10 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import assert from "assert";
+import jwt from "jsonwebtoken";
 import authRoutes from "../routes/authRoutes";
+import { optionalAuth } from "../middleware/auth";
+import { getJwtAccessSecret } from "../config/env";
 import { User, UserRole, UserStatus } from "../models/User";
 import { Session } from "../models/Session";
 import { PasswordResetToken } from "../models/PasswordResetToken";
@@ -15,6 +18,9 @@ const app = express();
 app.use(express.json());
 app.use(cookieParser());
 app.use("/api/auth", authRoutes);
+app.get("/api/test/optional-auth", optionalAuth, (req, res) => {
+  res.status(200).json({ user: (req as any).user || null });
+});
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const statusCode =
@@ -210,12 +216,14 @@ async function runAccountDevicesTests() {
     assert.strictEqual(stillTwoSessions.length, 2);
     pass("8a. revoke-others without refreshToken cookie fails closed (400) without revoking sessions");
 
-    // (d) POST /api/auth/sessions/revoke-others keeps current session and revokes the rest
+    // (d) POST /api/auth/sessions/revoke-others keeps current session, bumps tokenVersion, and revokes others
     const revokeOthersRes = await req("POST", "/api/auth/sessions/revoke-others", undefined, {
       Cookie: cookieHeaderDevice2,
     });
     assert.strictEqual(revokeOthersRes.status, 200);
     assert.strictEqual(revokeOthersRes.json?.data?.revokedCount, 1);
+    assert.ok(revokeOthersRes.cookies.accessToken, "revoke-others re-issues accessToken cookie");
+    assert.strictEqual(revokeOthersRes.cookies.refreshToken, undefined, "revoke-others must not rotate refreshToken");
 
     const remainingActive = await Session.find({
       userId: userA._id,
@@ -224,6 +232,64 @@ async function runAccountDevicesTests() {
     assert.strictEqual(remainingActive.length, 1);
     assert.strictEqual(remainingActive[0].tokenHash, sha256Hex(login2.cookies.refreshToken));
     pass("8. (d) POST /api/auth/sessions/revoke-others keeps current session and revokes others");
+
+    // 8b. (a) Device 1's old accessToken is immediately rejected (401) due to tokenVersion bump
+    const device1MeAfterRevoke = await req("GET", "/api/auth/me", undefined, {
+      Cookie: `accessToken=${login1.cookies.accessToken}`,
+    });
+    assert.strictEqual(device1MeAfterRevoke.status, 401);
+    pass("8b. Device 1 old accessToken gets 401 on requireAuth after revoke-others");
+
+    // 8c. (b) Device 1's refresh fails (401) because its session was revoked
+    const device1RefreshAfterRevoke = await req("POST", "/api/auth/refresh", undefined, {
+      Cookie: `refreshToken=${login1.cookies.refreshToken}`,
+    });
+    assert.strictEqual(device1RefreshAfterRevoke.status, 401);
+    pass("8c. Device 1 refresh fails (401) after revoke-others");
+
+    // 8d. (c) Current device's newly issued accessToken works (200) on requireAuth
+    const newAccessTokenDevice2 = revokeOthersRes.cookies.accessToken;
+    const device2MeAfterRevoke = await req("GET", "/api/auth/me", undefined, {
+      Cookie: `accessToken=${newAccessTokenDevice2}`,
+    });
+    assert.strictEqual(device2MeAfterRevoke.status, 200);
+    pass("8d. Current device new accessToken works (200) on requireAuth after revoke-others");
+
+    // 8e. (d) Current device's refresh still works (200)
+    const device2RefreshAfterRevoke = await req("POST", "/api/auth/refresh", undefined, {
+      Cookie: `refreshToken=${login2.cookies.refreshToken}`,
+      "User-Agent":
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",
+    });
+    assert.strictEqual(device2RefreshAfterRevoke.status, 200);
+    pass("8e. Current device refresh still works (200) after revoke-others");
+
+    // 8f. Item 1: legacy JWT with NO tokenVersion claim is rejected on requireAuth (401) and treated as guest on optionalAuth when user.tokenVersion=1
+    const legacyNoVersionToken = jwt.sign(
+      { sub: userA._id.toString(), role: userA.role },
+      getJwtAccessSecret(),
+      { expiresIn: "1h" }
+    );
+    const legacyMeRes = await req("GET", "/api/auth/me", undefined, {
+      Cookie: `accessToken=${legacyNoVersionToken}`,
+    });
+    assert.strictEqual(legacyMeRes.status, 401);
+    const legacyOptionalRes = await req("GET", "/api/test/optional-auth", undefined, {
+      Cookie: `accessToken=${legacyNoVersionToken}`,
+    });
+    assert.strictEqual(legacyOptionalRes.status, 200);
+    assert.strictEqual(legacyOptionalRes.json?.user, null);
+
+    const matchingMeRes = await req("GET", "/api/auth/me", undefined, {
+      Cookie: `accessToken=${newAccessTokenDevice2}`,
+    });
+    assert.strictEqual(matchingMeRes.status, 200);
+    const matchingOptionalRes = await req("GET", "/api/test/optional-auth", undefined, {
+      Cookie: `accessToken=${newAccessTokenDevice2}`,
+    });
+    assert.strictEqual(matchingOptionalRes.status, 200);
+    assert.strictEqual(matchingOptionalRes.json?.user?.id, userA._id.toString());
+    pass("8f. Legacy JWT without tokenVersion fails requireAuth (401) and demotes optionalAuth to guest when user tokenVersion=1");
 
     // (e) Password reset STILL revokes all sessions
     const rawResetToken = crypto.randomBytes(24).toString("hex");

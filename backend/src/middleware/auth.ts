@@ -39,11 +39,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     }
 
     // N-M10: Token version invalidation (logout-all, password reset)
-    if (
-      decoded.tokenVersion !== undefined &&
-      user.tokenVersion !== undefined &&
-      decoded.tokenVersion !== user.tokenVersion
-    ) {
+    if ((decoded.tokenVersion ?? 0) !== (user?.tokenVersion ?? 0)) {
       return next(new AppError("Session is no longer valid. Please log in again.", 401, "UNAUTHORIZED"));
     }
 
