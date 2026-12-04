@@ -14,7 +14,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
   const filteredCategories = filterStorefrontCategories(categories || []);
 
   return (
-    <footer className="bg-neutral-950 text-neutral-300 font-body-sm text-body-sm w-full border-t border-neutral-800 mt-10 sm:mt-16 md:mt-20 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+    <footer className="bg-neutral-950 text-neutral-300 font-body-sm text-body-sm w-full overflow-x-clip border-t border-neutral-800 mt-10 sm:mt-16 md:mt-20 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
       {/* Value Proposition Strip */}
       <div className="border-b border-neutral-800/80 py-4 sm:py-7 md:py-8 px-margin-mobile md:px-margin-desktop">
         <div className="max-w-container-max mx-auto grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-6">

@@ -20,7 +20,7 @@ export function AuthPageShell({
 }: AuthPageShellProps) {
   return (
     <MotionProvider>
-      <div className="min-h-screen flex flex-col bg-surface">
+      <div className="min-h-dvh flex flex-col bg-surface">
         <Navbar />
         <main
           id="main-content"

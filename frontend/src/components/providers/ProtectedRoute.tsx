@@ -35,7 +35,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-surface-container-lowest gap-3">
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-surface-container-lowest gap-3">
         <Loader2 className="w-9 h-9 animate-spin text-primary" />
         <span className="font-label-caps text-label-caps text-on-surface-variant">
           Authenticating...

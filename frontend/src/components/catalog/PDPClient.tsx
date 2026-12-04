@@ -1432,7 +1432,7 @@ export function PDPClient({
     />
 
     {/* ─── Sticky Mobile Action Bar (<1024px) ─── */}
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant/30 p-2.5 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe">
+    <div className="fixed bottom-0 left-0 right-0 z-50 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant/30 p-2.5 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe [transform:translate3d(0,0,0)] will-change-transform">
       {showGuestWishlistPrompt && isGuest && (
         <div
           role="status"

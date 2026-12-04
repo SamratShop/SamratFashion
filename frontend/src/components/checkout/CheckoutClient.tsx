@@ -507,7 +507,7 @@ export function CheckoutClient() {
   // 4. Empty cart guard - prompt to continue shopping
   if (items.length === 0) {
     return (
-      <main id="main-content" tabIndex={-1} className="min-h-screen flex flex-col items-center justify-center outline-none">
+      <main id="main-content" tabIndex={-1} className="min-h-dvh flex flex-col items-center justify-center outline-none">
         <h1 className="font-headline-lg text-headline-lg mb-4">Your cart is empty</h1>
         <button onClick={() => router.push('/shop')} className="bg-neutral-900 text-white font-mono text-xs uppercase font-bold px-6 py-3 rounded hover:bg-neutral-800 transition-colors">
           Continue Shopping
@@ -843,7 +843,7 @@ export function CheckoutClient() {
       </div>
 
       {/* Mobile Sticky Pay Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe">
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe [transform:translate3d(0,0,0)] will-change-transform">
         <div className="flex items-center justify-between gap-4 max-w-md mx-auto">
           <div>
             <p className="font-mono text-[10px] text-neutral-500 uppercase">
