@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { invalidateStoreSettingsCache } from "@/lib/useStoreSettings";
-import { IndianRupee, Truck, RotateCcw, Info, Bell, BellOff, Mail, Plus, X } from "lucide-react";
+import { IndianRupee, Truck, RotateCcw, Info, Bell, BellOff, Mail, Plus, X, Award } from "lucide-react";
 import { toast } from "sonner";
 import {
   subscribeToPush,
@@ -15,6 +15,9 @@ import {
 interface StoreSettings {
   freeShippingThreshold: number;
   standardShippingFee: number;
+  customerLoyaltyEarnPercent: number;
+  defaultInfluencerRewardType: "PERCENTAGE" | "FIXED";
+  defaultInfluencerRewardValue: number;
   orderNotificationEmails?: string[];
   currency?: string;
 }
@@ -22,6 +25,9 @@ interface StoreSettings {
 const DEFAULT_SETTINGS: StoreSettings = {
   freeShippingThreshold: 999,
   standardShippingFee: 100,
+  customerLoyaltyEarnPercent: 5,
+  defaultInfluencerRewardType: "PERCENTAGE",
+  defaultInfluencerRewardValue: 5,
   orderNotificationEmails: [],
 };
 
@@ -36,6 +42,16 @@ export default function AdminStoreSettingsPage() {
   const [savedSettings, setSavedSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [threshold, setThreshold] = useState(String(DEFAULT_SETTINGS.freeShippingThreshold));
   const [fee, setFee] = useState(String(DEFAULT_SETTINGS.standardShippingFee));
+  const [loyaltyEarnPercent, setLoyaltyEarnPercent] = useState(
+    String(DEFAULT_SETTINGS.customerLoyaltyEarnPercent)
+  );
+  const [infRewardType, setInfRewardType] = useState<"PERCENTAGE" | "FIXED">(
+    DEFAULT_SETTINGS.defaultInfluencerRewardType
+  );
+  const [infRewardValue, setInfRewardValue] = useState(
+    String(DEFAULT_SETTINGS.defaultInfluencerRewardValue)
+  );
+  const [savingLoyalty, setSavingLoyalty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -85,13 +101,26 @@ export default function AdminStoreSettingsPage() {
       const res = await api.get("/admin/settings");
       const data = res.data?.data;
       if (data && typeof data.freeShippingThreshold === "number") {
-        const next = {
+        const next: StoreSettings = {
           freeShippingThreshold: data.freeShippingThreshold,
           standardShippingFee: data.standardShippingFee,
+          customerLoyaltyEarnPercent:
+            typeof data.customerLoyaltyEarnPercent === "number"
+              ? data.customerLoyaltyEarnPercent
+              : DEFAULT_SETTINGS.customerLoyaltyEarnPercent,
+          defaultInfluencerRewardType:
+            data.defaultInfluencerRewardType === "FIXED" ? "FIXED" : "PERCENTAGE",
+          defaultInfluencerRewardValue:
+            typeof data.defaultInfluencerRewardValue === "number"
+              ? data.defaultInfluencerRewardValue
+              : DEFAULT_SETTINGS.defaultInfluencerRewardValue,
         };
         setSavedSettings(next);
         setThreshold(String(next.freeShippingThreshold));
         setFee(String(next.standardShippingFee));
+        setLoyaltyEarnPercent(String(next.customerLoyaltyEarnPercent));
+        setInfRewardType(next.defaultInfluencerRewardType);
+        setInfRewardValue(String(next.defaultInfluencerRewardValue));
       }
       if (Array.isArray(data?.orderNotificationEmails)) {
         const normalized = data.orderNotificationEmails
@@ -140,7 +169,8 @@ export default function AdminStoreSettingsPage() {
         standardShippingFee: parsedFee,
       });
       const data = res.data?.data;
-      const next = {
+      const next: StoreSettings = {
+        ...savedSettings,
         freeShippingThreshold:
           typeof data?.freeShippingThreshold === "number"
             ? data.freeShippingThreshold
@@ -157,6 +187,54 @@ export default function AdminStoreSettingsPage() {
       setError(err.response?.data?.message || "Failed to save store settings.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveLoyaltySettings = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const parsedEarn = Number(loyaltyEarnPercent);
+    const parsedInfVal = Number(infRewardValue);
+
+    if (!Number.isFinite(parsedEarn) || parsedEarn < 0 || parsedEarn > 100) {
+      toast.error("Customer loyalty earn rate must be between 0% and 100%.");
+      return;
+    }
+    if (!Number.isFinite(parsedInfVal) || parsedInfVal < 0) {
+      toast.error("Influencer reward value cannot be negative.");
+      return;
+    }
+    if (infRewardType === "PERCENTAGE" && parsedInfVal > 100) {
+      toast.error("Influencer percentage reward cannot exceed 100%.");
+      return;
+    }
+
+    setSavingLoyalty(true);
+    try {
+      const res = await api.put("/admin/settings", {
+        customerLoyaltyEarnPercent: parsedEarn,
+        defaultInfluencerRewardType: infRewardType,
+        defaultInfluencerRewardValue: parsedInfVal,
+      });
+      const data = res.data?.data;
+      setSavedSettings((prev) => ({
+        ...prev,
+        customerLoyaltyEarnPercent:
+          typeof data?.customerLoyaltyEarnPercent === "number"
+            ? data.customerLoyaltyEarnPercent
+            : parsedEarn,
+        defaultInfluencerRewardType:
+          data?.defaultInfluencerRewardType === "FIXED" ? "FIXED" : "PERCENTAGE",
+        defaultInfluencerRewardValue:
+          typeof data?.defaultInfluencerRewardValue === "number"
+            ? data.defaultInfluencerRewardValue
+            : parsedInfVal,
+      }));
+      invalidateStoreSettingsCache();
+      toast.success("Loyalty & influencer reward settings saved.");
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Failed to save loyalty settings.");
+    } finally {
+      setSavingLoyalty(false);
     }
   };
 
@@ -628,6 +706,109 @@ export default function AdminStoreSettingsPage() {
           </span>
         </div>
       </div>
+
+      {/* Loyalty & Influencer Rewards Settings */}
+      <form
+        onSubmit={handleSaveLoyaltySettings}
+        className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-6 shadow-xs space-y-5"
+      >
+        <div className="flex items-start gap-3">
+          <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Award className="w-4 h-4" />
+          </span>
+          <div>
+            <h2 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface">
+              Loyalty &amp; Influencer Rewards
+            </h2>
+            <p className="font-body-sm text-xs text-on-surface-variant mt-0.5 leading-relaxed">
+              Configure the customer loyalty earn rate (%) and default influencer coupon reward (% or fixed points).
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label
+              htmlFor="customer-loyalty-earn-percent"
+              className="block font-label-caps text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5"
+            >
+              Customer Earn Rate (%)
+            </label>
+            <input
+              id="customer-loyalty-earn-percent"
+              type="number"
+              min={0}
+              max={100}
+              step="0.5"
+              value={loyaltyEarnPercent}
+              onChange={(e) => setLoyaltyEarnPercent(e.target.value)}
+              disabled={loading || savingLoyalty}
+              className="w-full min-h-[42px] px-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
+            />
+            <p className="font-body-sm text-[11px] text-on-surface-variant mt-1">
+              Customers earn this % of final paid amount as points (1 pt = ₹1).
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="default-influencer-reward-type"
+              className="block font-label-caps text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5"
+            >
+              Default Influencer Reward Type
+            </label>
+            <select
+              id="default-influencer-reward-type"
+              value={infRewardType}
+              onChange={(e) => setInfRewardType(e.target.value === "FIXED" ? "FIXED" : "PERCENTAGE")}
+              disabled={loading || savingLoyalty}
+              className="w-full min-h-[42px] px-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
+            >
+              <option value="PERCENTAGE">Percentage (%)</option>
+              <option value="FIXED">Fixed Points (pts)</option>
+            </select>
+            <p className="font-body-sm text-[11px] text-on-surface-variant mt-1">
+              Pre-selected when creating new influencer coupons.
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="default-influencer-reward-value"
+              className="block font-label-caps text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5"
+            >
+              Default Influencer Value
+            </label>
+            <input
+              id="default-influencer-reward-value"
+              type="number"
+              min={0}
+              max={infRewardType === "PERCENTAGE" ? 100 : undefined}
+              step="any"
+              value={infRewardValue}
+              onChange={(e) => setInfRewardValue(e.target.value)}
+              disabled={loading || savingLoyalty}
+              className="w-full min-h-[42px] px-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
+            />
+            <p className="font-body-sm text-[11px] text-on-surface-variant mt-1">
+              {infRewardType === "PERCENTAGE" ? "% of final paid order amount" : "Fixed points per successful sale"}
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-1">
+          <button
+            type="submit"
+            disabled={loading || savingLoyalty}
+            className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            <span className={`material-symbols-outlined text-[16px] ${savingLoyalty ? "animate-spin" : ""}`}>
+              {savingLoyalty ? "sync" : "save"}
+            </span>
+            {savingLoyalty ? "Saving..." : "Save Reward Settings"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

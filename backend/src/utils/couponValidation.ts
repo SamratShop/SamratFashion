@@ -20,6 +20,9 @@ const baseCouponSchema = z.object({
   applicableProductIds: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid Product ID")).optional(),
   applicableCategoryIds: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid Category ID")).optional(),
   applicableThemeIds: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid Theme ID")).optional(),
+  influencerIdentifier: z.string().trim().nullable().optional(),
+  influencerRewardType: z.nativeEnum(DiscountType).nullable().optional(),
+  influencerRewardValue: z.number().positive("Influencer reward value must be greater than 0").nullable().optional(),
 });
 
 // Shared guard so both create and update schemas enforce the <=100% rule.
@@ -51,6 +54,22 @@ export const createCouponSchema = baseCouponSchema.refine(data => {
 }, {
   message: "Expiration date must be after start date",
   path: ["expiresAt"],
+}).refine(data => {
+  if (data.influencerRewardType === DiscountType.PERCENTAGE && (data.influencerRewardValue ?? 0) > 100) {
+    return false;
+  }
+  return true;
+}, {
+  message: "Influencer percentage reward cannot exceed 100%",
+  path: ["influencerRewardValue"],
+}).refine(data => {
+  if (data.influencerIdentifier && data.influencerIdentifier.trim().length > 0) {
+    return Boolean(data.influencerRewardType && data.influencerRewardValue && data.influencerRewardValue > 0);
+  }
+  return true;
+}, {
+  message: "Influencer reward type and value are required when linking an influencer",
+  path: ["influencerRewardValue"],
 });
 
 // Update schema previously dropped the percentage refinements, letting admins set
@@ -73,6 +92,14 @@ export const updateCouponSchema = baseCouponSchema.partial().refine(data => {
 }, {
   message: "Minimum order value must be greater than the fixed discount amount so orders cannot become free",
   path: ["minOrderValue"],
+}).refine(data => {
+  if (data.influencerRewardType === DiscountType.PERCENTAGE && (data.influencerRewardValue ?? 0) > 100) {
+    return false;
+  }
+  return true;
+}, {
+  message: "Influencer percentage reward cannot exceed 100%",
+  path: ["influencerRewardValue"],
 });
 
 export const couponStatusSchema = z.object({

@@ -30,6 +30,17 @@ const storeSettingsSchema = z
       .min(0, 'Delivery fee cannot be negative')
       .max(100_000, 'Delivery fee is too large')
       .optional(),
+    customerLoyaltyEarnPercent: z
+      .number()
+      .min(0, 'Customer loyalty earn percentage cannot be negative')
+      .max(100, 'Customer loyalty earn percentage cannot exceed 100%')
+      .optional(),
+    defaultInfluencerRewardType: z.enum(['PERCENTAGE', 'FIXED']).optional(),
+    defaultInfluencerRewardValue: z
+      .number()
+      .min(0, 'Default influencer reward value cannot be negative')
+      .max(100_000, 'Default influencer reward value is too large')
+      .optional(),
     orderNotificationEmails: z
       .array(z.string().trim().email('Please enter valid email addresses'))
       .max(
@@ -42,8 +53,24 @@ const storeSettingsSchema = z
     (data) =>
       data.freeShippingThreshold !== undefined ||
       data.standardShippingFee !== undefined ||
+      data.customerLoyaltyEarnPercent !== undefined ||
+      data.defaultInfluencerRewardType !== undefined ||
+      data.defaultInfluencerRewardValue !== undefined ||
       data.orderNotificationEmails !== undefined,
     { message: 'At least one setting field must be provided' }
+  )
+  .refine(
+    (data) => {
+      if (
+        data.defaultInfluencerRewardType === 'PERCENTAGE' &&
+        typeof data.defaultInfluencerRewardValue === 'number' &&
+        data.defaultInfluencerRewardValue > 100
+      ) {
+        return false;
+      }
+      return true;
+    },
+    { message: 'Influencer percentage reward cannot exceed 100%' }
   );
 
 /**
@@ -123,6 +150,16 @@ export const updateAdminStoreSettings = async (
     const settings = {
       freeShippingThreshold: thresholdValue,
       standardShippingFee: feeValue,
+      customerLoyaltyEarnPercent:
+        parsed.data.customerLoyaltyEarnPercent !== undefined
+          ? Math.round(parsed.data.customerLoyaltyEarnPercent * 100) / 100
+          : previous.customerLoyaltyEarnPercent,
+      defaultInfluencerRewardType:
+        parsed.data.defaultInfluencerRewardType ?? previous.defaultInfluencerRewardType,
+      defaultInfluencerRewardValue:
+        parsed.data.defaultInfluencerRewardValue !== undefined
+          ? Math.round(parsed.data.defaultInfluencerRewardValue * 100) / 100
+          : previous.defaultInfluencerRewardValue,
       ...(parsed.data.orderNotificationEmails !== undefined
         ? {
             orderNotificationEmails: normalizeOrderNotificationEmails(

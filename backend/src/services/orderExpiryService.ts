@@ -4,6 +4,7 @@ import { Payment } from '../models/Payment';
 import { PaymentAttempt } from '../models/PaymentAttempt';
 import { InventoryTransaction } from '../models/InventoryTransaction';
 import { releaseCouponReservation, isTransactionSupported } from './coupon/couponReservationService';
+import { restoreLoyaltyPointsForOrder } from './loyalty/loyaltyService';
 import { InventoryAllocationService } from './inventory/inventoryAllocationService';
 import { isMockPaymentPermitted, razorpayProvider } from './payment/RazorpayProvider';
 
@@ -573,6 +574,10 @@ export async function expireStalePendingOrders(
       }));
     }
 
+    await restoreLoyaltyPointsForOrder(orderId, 'ORDER_EXPIRED').catch((err: unknown) => {
+      console.error(`[ORDER_EXPIRY] Loyalty release failed for order ${orderId}:`, err);
+    });
+
     const allClean = inventoryRestored && couponReleased;
     const lastError = [inventoryError, couponError].filter(Boolean).join('; ') || undefined;
     await Order.updateOne(
@@ -667,6 +672,10 @@ export async function reconcilePendingExpiryCleanups(
         result.errors.push(`Recovery coupon release failed for order ${order._id}: ${couponError}`);
       }
     }
+
+    await restoreLoyaltyPointsForOrder(order._id, 'ORDER_EXPIRED_RECOVERY').catch((err: unknown) => {
+      console.error(`[ORDER_EXPIRY] Recovery loyalty release failed for order ${order._id}:`, err);
+    });
 
     const allClean = inventoryRestored && couponReleased;
     const lastError = [inventoryError, couponError].filter(Boolean).join('; ') || undefined;

@@ -144,6 +144,9 @@ export function CheckoutClient() {
   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
   const [checkoutSessionIdempotencyKey] = useState(() => `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`);
   const [paymentRetryOrder, setPaymentRetryOrder] = useState<{ _id: string; orderNumber: string; total: number } | null>(null);
+  const [loyaltyBalance, setLoyaltyBalance] = useState<number>(0);
+  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number>(5);
+  const [useLoyaltyPoints, setUseLoyaltyPoints] = useState<boolean>(false);
   const [serviceability, setServiceability] = useState<{ serviceable: boolean; codAvailable: boolean; estimatedDays?: number; postalCode?: string } | null>(null);
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false);
   const [newAddrForm, setNewAddrForm] = useState({
@@ -257,6 +260,19 @@ export function CheckoutClient() {
     if (!authLoading && isAuthenticated) {
       if (addresses.length === 0) fetchAddresses();
       if (items.length === 0) fetchCart();
+      api
+        .get("/loyalty/me")
+        .then((res) => {
+          if (res.data?.success) {
+            if (typeof res.data.data?.balance === "number") {
+              setLoyaltyBalance(res.data.data.balance);
+            }
+            if (typeof res.data.data?.earnRatePercent === "number") {
+              setLoyaltyEarnRatePercent(res.data.data.earnRatePercent);
+            }
+          }
+        })
+        .catch(() => {});
     }
   }, [authLoading, isAuthenticated, addresses.length, items.length, fetchAddresses, fetchCart]);
 
@@ -293,6 +309,15 @@ export function CheckoutClient() {
     }
   }, [addresses, selectedAddressId]);
 
+  const payableBeforePoints = Math.max(0, Math.round(summary.total));
+  const maxRedeemablePoints = Math.max(0, Math.floor(payableBeforePoints) - 1);
+  const loyaltyPointsApplied =
+    useLoyaltyPoints && loyaltyBalance > 0
+      ? Math.min(loyaltyBalance, maxRedeemablePoints)
+      : 0;
+  const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
+  const estimatedEarnPoints = Math.floor(finalPayableTotal * (loyaltyEarnRatePercent / 100));
+
   const handlePlaceOrder = async () => {
     if (!selectedAddressId || isPaymentProcessing || isLoadingOrder) return;
     try {
@@ -301,7 +326,13 @@ export function CheckoutClient() {
       // 1. Create Internal Order
       let order = paymentRetryOrder;
       if (!order) {
-        order = await createOrder(selectedAddressId, checkoutSessionIdempotencyKey);
+        order = await createOrder(
+          selectedAddressId,
+          checkoutSessionIdempotencyKey,
+          useLoyaltyPoints && loyaltyPointsApplied > 0
+            ? { useLoyaltyPoints: true, requestedLoyaltyPoints: loyaltyPointsApplied }
+            : undefined
+        );
         setPaymentRetryOrder(order);
       }
 
@@ -703,14 +734,52 @@ export function CheckoutClient() {
                 <span className="text-on-surface-variant">Estimated Tax</span>
                 <span>₹{Math.round(summary.tax).toLocaleString("en-IN")}</span>
               </div>
+
+              {loyaltyBalance > 0 && (
+                <div className="rounded-lg border border-outline-variant/40 bg-surface-container/40 p-3 mt-1">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={useLoyaltyPoints}
+                      disabled={Boolean(paymentRetryOrder)}
+                      onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span className="block text-sm font-semibold text-on-surface">
+                        Use your reward points
+                      </span>
+                      <span className="block text-xs text-on-surface-variant tabular-nums">
+                        Available balance: {loyaltyBalance.toLocaleString("en-IN")} pts (₹{loyaltyBalance.toLocaleString("en-IN")})
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              )}
+
+              {loyaltyPointsApplied > 0 && (
+                <div className="flex justify-between text-emerald-700 font-medium tabular-nums">
+                  <span>Reward points applied</span>
+                  <span>-₹{loyaltyPointsApplied.toLocaleString("en-IN")}</span>
+                </div>
+              )}
             </div>
 
-            <div className="flex justify-between items-end border-t border-outline-variant/20 pt-4 mb-6">
+            <div className="flex justify-between items-end border-t border-outline-variant/20 pt-4 mb-4">
               <span className="font-headline-sm text-headline-sm">Total</span>
-              <span className="font-price-lg text-price-lg font-black text-2xl text-on-surface">
-                ₹{Math.round(summary.total).toLocaleString("en-IN")}
+              <span className="font-price-lg text-price-lg font-black text-2xl text-on-surface tabular-nums">
+                ₹{finalPayableTotal.toLocaleString("en-IN")}
               </span>
             </div>
+
+            {estimatedEarnPoints > 0 && (
+              <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2 tabular-nums">
+                <span>You&apos;ll earn on this order</span>
+                <span className="font-bold">
+                  +{estimatedEarnPoints.toLocaleString("en-IN")} pts (₹{estimatedEarnPoints.toLocaleString("en-IN")})
+                </span>
+              </div>
+            )}
 
             <button 
               onClick={handlePlaceOrder}
@@ -735,8 +804,8 @@ export function CheckoutClient() {
             <p className="font-mono text-[10px] text-neutral-500 uppercase">
               {selectedAddressId ? "Total to Pay" : "Select Address"}
             </p>
-            <p className="font-price-lg text-lg font-black text-on-surface">
-              ₹{Math.round(summary.total).toLocaleString("en-IN")}
+            <p className="font-price-lg text-lg font-black text-on-surface tabular-nums">
+              ₹{finalPayableTotal.toLocaleString("en-IN")}
             </p>
           </div>
           <button

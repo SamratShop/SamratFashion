@@ -5,6 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/useAuthStore";
 import { api } from "@/lib/api";
+import { toast } from "sonner";
+import {
+  subscribeToPush,
+  unsubscribeFromPush,
+  isSubscribedToPush,
+  isPushSupported,
+} from "@/lib/pushNotifications";
 import {
   ADMIN_UNREAD_EVENT,
   markAdminSectionSeen,
@@ -73,6 +80,37 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
   const [bellOpen, setBellOpen] = useState(false);
   const [panelSnapshot, setPanelSnapshot] = useState<BellPanelSnapshot | null>(null);
   const bellRef = useRef<HTMLDivElement>(null);
+  const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+  const [pushLoading, setPushLoading] = useState(false);
+  const [pushSupported, setPushSupported] = useState(false);
+
+  useEffect(() => {
+    setPushSupported(isPushSupported());
+    isSubscribedToPush().then((sub) => setIsPushSubscribed(sub)).catch(() => {});
+  }, []);
+
+  const handleTogglePush = async () => {
+    setPushLoading(true);
+    try {
+      if (isPushSubscribed) {
+        await unsubscribeFromPush();
+        setIsPushSubscribed(false);
+        toast.success("Desktop push alerts disabled on this device.");
+      } else {
+        const res = await subscribeToPush();
+        if (res.success) {
+          setIsPushSubscribed(true);
+          toast.success("Desktop push alerts enabled on this device.");
+        } else {
+          toast.error(res.error || "Failed to enable browser notifications");
+        }
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Notification error");
+    } finally {
+      setPushLoading(false);
+    }
+  };
 
   const refreshUnread = useCallback(async () => {
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -454,6 +492,34 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
                     )}
                   </div>
                 )}
+
+                <div className="px-4 py-2.5 border-t border-outline-variant/20 bg-surface-container-low/60 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-on-surface flex items-center gap-1.5">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          isPushSubscribed ? "bg-emerald-500" : "bg-neutral-400"
+                        }`}
+                      />
+                      Desktop Push
+                    </p>
+                    <p className="text-[10px] text-on-surface-variant truncate">
+                      {isPushSubscribed ? "Active on this browser" : "Off on this browser"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleTogglePush}
+                    disabled={pushLoading || !pushSupported}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors shrink-0 disabled:opacity-50 ${
+                      isPushSubscribed
+                        ? "bg-blue-600 text-white hover:bg-blue-700"
+                        : "bg-surface border border-outline-variant text-on-surface hover:border-primary"
+                    }`}
+                  >
+                    {pushLoading ? "..." : isPushSubscribed ? "Disable" : "Enable"}
+                  </button>
+                </div>
               </div>
             );
           })()}

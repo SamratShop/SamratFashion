@@ -14,6 +14,7 @@ import { createInternalRefund } from '../services/payment/refundService';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
 import { nimbusPostLogisticsProvider } from '../services/logistics/NimbusPostLogisticsProvider';
 import { serializeCustomerReturn, serializeCustomerReturns } from '../utils/returnSerializer';
+import { getReturnWindowDays as getRETURN_WINDOW_DAYS } from '../utils/returnWindow';
 
 interface AuthRequest extends Request {
   user?: {
@@ -21,11 +22,6 @@ interface AuthRequest extends Request {
     role: string;
   };
 }
-
-const getRETURN_WINDOW_DAYS = (): number => {
-  const raw = parseInt(process.env.RETURN_WINDOW_DAYS || '7', 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : 7;
-};
 
 export const getExchangeOptions = catchAsync(async (req: AuthRequest, res: Response) => {
   const orderId = req.params.id as string;
@@ -665,6 +661,13 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
   claimedReturn.refundId = refund._id as mongoose.Types.ObjectId;
   await claimedReturn.save();
+
+  if ((order.loyaltyPointsUsed || 0) > 0) {
+    const { restoreLoyaltyPointsForOrder } = await import('../services/loyalty/loyaltyService');
+    await restoreLoyaltyPointsForOrder(order._id, `Return Request ${claimedReturn._id}`).catch((err: unknown) => {
+      console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
+    });
+  }
 
   // N-M13: Issue tax credit note if invoice exists and refund is processed
   if (refund.status === 'PROCESSED') {

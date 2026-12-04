@@ -16,6 +16,7 @@
     "migrate:coupon-indexes": "tsc && node dist/scripts/migrateCouponUsageIndexes.js",
     "seed": "ts-node src/seeder.ts",
     "test:guard": "tsc && node dist/tests/test-db-guard.test.js",
+    "test:loyalty": "tsc && node dist/tests/loyalty-influencer.test.js",
     "test:auth-verification": "tsc && node dist/tests/auth-email-verification-and-reset.test.js",
     "test:auth-rate-limit": "tsc && node dist/tests/auth-rate-limit.test.js",
     "test:captcha": "tsc && node dist/tests/turnstile-captcha.test.js",
