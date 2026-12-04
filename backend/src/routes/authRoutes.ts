@@ -11,6 +11,9 @@ import {
   verifyEmail,
   resendVerification,
   googleAuth,
+  listSessions,
+  revokeSession,
+  revokeOtherSessions,
 } from "../controllers/authController";
 import { requireAuth } from "../middleware/auth";
 import { requireTurnstile } from "../middleware/turnstile";
@@ -41,6 +44,9 @@ router.post(
 router.post("/refresh", cookieOriginGuard, refreshLimiter, refresh);
 router.post("/logout", cookieOriginGuard, logoutLimiter, logout);
 router.get("/me", requireAuth, me);
+router.get("/sessions", refreshLimiter, requireAuth, listSessions);
+router.post("/sessions/revoke-others", cookieOriginGuard, requireAuth, logoutLimiter, revokeOtherSessions);
+router.delete("/sessions/:id", cookieOriginGuard, requireAuth, logoutLimiter, revokeSession);
 router.patch("/profile", cookieOriginGuard, requireAuth, updateProfile);
 router.put("/profile", cookieOriginGuard, requireAuth, updateProfile);
 router.post(
