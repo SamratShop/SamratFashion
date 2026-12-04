@@ -76,16 +76,16 @@ export function DevicesSection() {
 
   const handleRevokeSession = async (session: ActiveDeviceSession) => {
     setActionError(null);
-    if (session.isCurrent) {
-      const confirmed = await appConfirm({
-        title: "Log out this device?",
-        description: "You will be signed out on this browser and redirected to the login page.",
-        confirmLabel: "Log out",
-        cancelLabel: "Cancel",
-        variant: "danger",
-      });
-      if (!confirmed) return;
-    }
+    const confirmed = await appConfirm({
+      title: session.isCurrent ? "Log out this device?" : `Log out ${session.device}?`,
+      description: session.isCurrent
+        ? "You will be signed out on this browser and redirected to the login page."
+        : "This device will be signed out immediately and will need to sign in again.",
+      confirmLabel: "Log out",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
 
     setRevokingId(session.id);
     try {

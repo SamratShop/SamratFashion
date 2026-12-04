@@ -198,6 +198,18 @@ async function runAccountDevicesTests() {
     assert.strictEqual(sessionBAfter?.revokedAt, undefined);
     pass("7. (c) DELETE of another user's session returns 404 and leaves it active");
 
+    // (d0) revoke-others without refreshToken cookie fails closed (400) and preserves sessions
+    const revokeOthersNoRefresh = await req("POST", "/api/auth/sessions/revoke-others", undefined, {
+      Cookie: `accessToken=${login2.cookies.accessToken}`,
+    });
+    assert.strictEqual(revokeOthersNoRefresh.status, 400);
+    const stillTwoSessions = await Session.find({
+      userId: userA._id,
+      revokedAt: { $exists: false },
+    }).lean();
+    assert.strictEqual(stillTwoSessions.length, 2);
+    pass("8a. revoke-others without refreshToken cookie fails closed (400) without revoking sessions");
+
     // (d) POST /api/auth/sessions/revoke-others keeps current session and revokes the rest
     const revokeOthersRes = await req("POST", "/api/auth/sessions/revoke-others", undefined, {
       Cookie: cookieHeaderDevice2,

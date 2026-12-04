@@ -559,6 +559,7 @@ export const listSessions = async (req: Request, res: Response, next: NextFuncti
       expiresAt: { $gt: new Date() },
     })
       .sort({ lastUsedAt: -1 })
+      .limit(50)
       .select("_id tokenHash lastUsedAt createdAt userAgent ip")
       .lean();
 
@@ -640,15 +641,24 @@ export const revokeOtherSessions = async (req: Request, res: Response, next: Nex
     const currentTokenHash =
       typeof rawRefresh === "string" && rawRefresh.trim() ? sha256Hex(rawRefresh) : null;
 
-    const filter: Record<string, unknown> = {
-      userId,
-      revokedAt: { $exists: false },
-    };
-    if (currentTokenHash) {
-      filter.tokenHash = { $ne: currentTokenHash };
+    if (!currentTokenHash) {
+      return next(
+        new AppError(
+          "Current device session could not be identified. Please sign in again.",
+          400,
+          "CURRENT_SESSION_REQUIRED"
+        )
+      );
     }
 
-    const result = await Session.updateMany(filter, { $set: { revokedAt: new Date() } });
+    const result = await Session.updateMany(
+      {
+        userId,
+        revokedAt: { $exists: false },
+        tokenHash: { $ne: currentTokenHash },
+      },
+      { $set: { revokedAt: new Date() } }
+    );
 
     res.status(200).json({
       success: true,
