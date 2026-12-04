@@ -3,13 +3,16 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import mongoose from "mongoose";
-import { User, UserRole, UserStatus } from "../models/User";
+import { User, IUser, UserRole, UserStatus } from "../models/User";
 import { Session } from "../models/Session";
 import { EmailVerificationToken } from "../models/EmailVerificationToken";
 import { PasswordResetToken } from "../models/PasswordResetToken";
+import { PhoneOtpToken } from "../models/PhoneOtpToken";
 import { emailService } from "../services/emailService";
+import { otpService } from "../services/otpProvider";
 import { AppError } from "../utils/AppError";
 import { getJwtAccessSecret } from "../config/env";
+import { normalizeIndianPhone, phoneLookupCandidates } from "../utils/phone";
 import {
   registerSchema,
   loginSchema,
@@ -18,6 +21,11 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   googleAuthSchema,
+  sendPhoneOtpSchema,
+  verifyPhoneOtpSchema,
+  loginOtpSchema,
+  phoneResetPasswordSchema,
+  setPasswordSchema,
   checkPwnedPassword,
 } from "../utils/validation";
 import { OAuth2Client } from "google-auth-library";
@@ -112,10 +120,15 @@ const createRefreshSession = async (
 export const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const validatedData = registerSchema.parse(req.body);
-    const normalizedEmail = validatedData.email.trim().toLowerCase();
+    const normalizedEmail = validatedData.email
+      ? validatedData.email.trim().toLowerCase()
+      : undefined;
+    const normalizedPhone = validatedData.phone
+      ? normalizeIndianPhone(validatedData.phone) || undefined
+      : undefined;
 
-    // N-M7: Check against breached passwords
-    if (await checkPwnedPassword(validatedData.password)) {
+    // N-M7: Check against breached passwords (only when a password is provided)
+    if (validatedData.password && (await checkPwnedPassword(validatedData.password))) {
       return next(
         new AppError(
           "This password has appeared in a known data breach. Please choose a more secure password.",
@@ -125,32 +138,37 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
       );
     }
 
-    const existingUser = await User.findOne({ 
-      $or: [
-        { email: normalizedEmail },
-        ...(validatedData.phone ? [{ phone: validatedData.phone }] : [])
-      ]
-    });
+    const orClauses = [
+      ...(normalizedEmail ? [{ email: normalizedEmail }] : []),
+      ...(normalizedPhone ? [{ phone: { $in: phoneLookupCandidates(normalizedPhone) } }] : []),
+    ];
+    const existingUser = orClauses.length > 0 ? await User.findOne({ $or: orClauses }) : null;
 
     if (existingUser) {
       // N-M3: Prevent user enumeration by returning generic success
       return res.status(201).json({
         success: true,
-        message: "Registration successful. Please verify your email with the code sent to your inbox.",
+        message: normalizedEmail
+          ? "Registration successful. Please verify your email with the code sent to your inbox."
+          : "Registration successful. Please verify your mobile number via WhatsApp OTP.",
         data: {
-          requiresVerification: true,
+          requiresVerification: Boolean(normalizedEmail),
+          requiresPhoneVerification: Boolean(normalizedPhone),
         },
       });
     }
 
-    const salt = await bcrypt.genSalt(12);
-    const passwordHash = await bcrypt.hash(validatedData.password, salt);
+    let passwordHash: string | undefined;
+    if (validatedData.password) {
+      const salt = await bcrypt.genSalt(12);
+      passwordHash = await bcrypt.hash(validatedData.password, salt);
+    }
 
     const newUser = await User.create({
       name: validatedData.name,
-      email: normalizedEmail,
-      phone: validatedData.phone,
-      passwordHash,
+      ...(normalizedEmail ? { email: normalizedEmail } : {}),
+      ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+      ...(passwordHash ? { passwordHash } : {}),
       role: UserRole.CUSTOMER,
       status: UserStatus.ACTIVE,
       emailVerified: false,
@@ -158,42 +176,50 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
       tokenVersion: 0,
     });
 
-    // Generate 6-digit OTP and direct token for email verification
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    const verificationToken = crypto.randomBytes(32).toString("hex");
-    const verificationExpiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+    if (normalizedEmail) {
+      // Generate 6-digit OTP and direct token for email verification
+      const otp = crypto.randomInt(100000, 1000000).toString();
+      const verificationToken = crypto.randomBytes(32).toString("hex");
+      const verificationExpiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-    // N-M1: Store HMAC-SHA256(otp) and sha256(token) at rest with failed-attempts counter
-    await EmailVerificationToken.create({
-      userId: newUser._id,
-      email: normalizedEmail,
-      otp: hashOtp(otp),
-      token: sha256Hex(verificationToken),
-      failedAttempts: 0,
-      expiresAt: verificationExpiresAt,
-    });
+      // N-M1: Store HMAC-SHA256(otp) and sha256(token) at rest with failed-attempts counter
+      await EmailVerificationToken.create({
+        userId: newUser._id,
+        email: normalizedEmail,
+        otp: hashOtp(otp),
+        token: sha256Hex(verificationToken),
+        failedAttempts: 0,
+        expiresAt: verificationExpiresAt,
+      });
 
-    await emailService.sendVerificationEmail(
-      normalizedEmail,
-      otp,
-      verificationToken,
-      newUser._id.toString(),
-      newUser.name
-    );
+      await emailService.sendVerificationEmail(
+        normalizedEmail,
+        otp,
+        verificationToken,
+        newUser._id.toString(),
+        newUser.name
+      );
+    }
 
-    // N-M9 & N-H2: Do not issue cookies or return accessToken before email verification
+    // N-M9 & N-H2: Do not issue cookies or return accessToken before verification
     res.status(201).json({
       success: true,
-      message: "Registration successful. Please verify your email with the code sent to your inbox.",
+      message: normalizedEmail
+        ? "Registration successful. Please verify your email with the code sent to your inbox."
+        : "Registration successful. Please verify your mobile number via WhatsApp OTP.",
       data: {
         user: {
           id: newUser._id,
           name: newUser.name,
-          email: newUser.email,
+          email: newUser.email || "",
+          phone: newUser.phone || "",
           role: newUser.role,
           emailVerified: false,
+          phoneVerified: false,
+          hasPassword: Boolean(newUser.passwordHash),
         },
-        requiresVerification: true,
+        requiresVerification: Boolean(normalizedEmail),
+        requiresPhoneVerification: Boolean(normalizedPhone),
       },
     });
   } catch (error) {
@@ -201,12 +227,59 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
   }
 };
 
+const issueLoginSession = async (user: IUser, req: Request, res: Response) => {
+  // Reset lockout counters on successful credentials
+  user.failedLoginAttempts = 0;
+  user.lockedUntil = undefined;
+  user.lastLoginAt = new Date();
+  await user.save();
+
+  // N-L10: Revoke other existing sessions upon login to prevent session fixation / concurrency leaks
+  await Session.updateMany(
+    { userId: user._id, revokedAt: { $exists: false } },
+    { $set: { revokedAt: new Date() } }
+  );
+
+  const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
+  const familyId = crypto.randomBytes(16).toString("hex");
+  await createRefreshSession(user._id, refreshToken, familyId, req);
+
+  res.cookie("accessToken", accessToken, accessTokenCookieOptions);
+  res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);
+
+  // N-H2: Do not return accessToken in body — rely solely on httpOnly cookies
+  res.status(200).json({
+    success: true,
+    data: {
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email || "",
+        phone: user.phone || "",
+        role: user.role,
+        emailVerified: user.emailVerified,
+        phoneVerified: user.phoneVerified,
+        hasPassword: Boolean(user.passwordHash),
+      },
+    },
+  });
+};
+
 export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const validatedData = loginSchema.parse(req.body);
-    const normalizedEmail = validatedData.email.trim().toLowerCase();
+    const rawIdentifier = (validatedData.identifier ?? validatedData.email ?? "").trim();
 
-    const user = await User.findOne({ email: normalizedEmail });
+    let user = await User.findOne({ email: rawIdentifier.toLowerCase() });
+    let matchedByPhone = false;
+
+    if (!user) {
+      const canonicalPhone = normalizeIndianPhone(rawIdentifier);
+      if (canonicalPhone) {
+        user = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } });
+        matchedByPhone = Boolean(user);
+      }
+    }
 
     // N-H3: Check persistent account lockout before attempting password comparison
     if (user && user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
@@ -225,6 +298,22 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     const hashToCompare = user?.passwordHash || DUMMY_PASSWORD_HASH;
     const isPasswordValid = await bcrypt.compare(validatedData.password, hashToCompare);
 
+    // Phone password login is permitted ONLY if phoneVerified is true
+    if (matchedByPhone && user && !user.phoneVerified) {
+      return next(new AppError("Invalid email/phone or password", 401, "INVALID_CREDENTIALS"));
+    }
+
+    // Guiding message for passwordless OTP-only accounts
+    if (user && user.status === UserStatus.ACTIVE && !user.passwordHash) {
+      return next(
+        new AppError(
+          "Is account par password set nahi hai — OTP se login karo",
+          401,
+          "PASSWORD_NOT_SET"
+        )
+      );
+    }
+
     if (!user || !user.passwordHash || !isPasswordValid) {
       if (user) {
         user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
@@ -234,47 +323,15 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
         }
         await user.save();
       }
-      return next(new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS"));
+      return next(new AppError("Invalid email/phone or password", 401, "INVALID_CREDENTIALS"));
     }
 
     // N-M3: Uniform response for non-active statuses to prevent account enumeration
     if (user.status !== UserStatus.ACTIVE) {
-      return next(new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS"));
+      return next(new AppError("Invalid email/phone or password", 401, "INVALID_CREDENTIALS"));
     }
 
-    // Reset lockout counters on successful credentials
-    user.failedLoginAttempts = 0;
-    user.lockedUntil = undefined;
-    user.lastLoginAt = new Date();
-    await user.save();
-
-    // N-L10: Revoke other existing sessions upon login to prevent session fixation / concurrency leaks
-    await Session.updateMany(
-      { userId: user._id, revokedAt: { $exists: false } },
-      { $set: { revokedAt: new Date() } }
-    );
-
-    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
-    const familyId = crypto.randomBytes(16).toString("hex");
-    await createRefreshSession(user._id, refreshToken, familyId, req);
-
-    res.cookie("accessToken", accessToken, accessTokenCookieOptions);
-    res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);
-
-    // N-H2: Do not return accessToken in body — rely solely on httpOnly cookies
-    res.status(200).json({
-      success: true,
-      data: {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone || "",
-          role: user.role,
-          emailVerified: user.emailVerified,
-        },
-      },
-    });
+    await issueLoginSession(user, req, res);
   } catch (error) {
     next(error);
   }
@@ -478,7 +535,7 @@ export const me = async (req: Request, res: Response, next: NextFunction) => {
       return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
     }
 
-    const user = await User.findById(userId).select("-passwordHash");
+    const user = await User.findById(userId);
     if (!user) {
       return next(new AppError("User not found", 404, "NOT_FOUND"));
     }
@@ -489,7 +546,7 @@ export const me = async (req: Request, res: Response, next: NextFunction) => {
         user: {
           id: user._id,
           name: user.name,
-          email: user.email,
+          email: user.email || "",
           phone: user.phone || "",
           role: user.role,
           status: user.status,
@@ -497,6 +554,7 @@ export const me = async (req: Request, res: Response, next: NextFunction) => {
           customRoleId: user.customRoleId || null,
           emailVerified: user.emailVerified,
           phoneVerified: user.phoneVerified,
+          hasPassword: Boolean(user.passwordHash),
         }
       },
     });
@@ -563,7 +621,7 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
         user: {
           id: user._id,
           name: user.name,
-          email: user.email,
+          email: user.email || "",
           phone: user.phone || "",
           role: user.role,
           status: user.status,
@@ -607,7 +665,9 @@ export const forgotPassword = async (req: Request, res: Response, next: NextFunc
       bcryptHash,
       expiresAt,
     });
-    await emailService.sendPasswordResetEmail(user.email, resetToken, user._id.toString());
+    if (user.email) {
+      await emailService.sendPasswordResetEmail(user.email, resetToken, user._id.toString());
+    }
 
     const resetUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/reset-password?token=${resetToken}`;
 
@@ -837,7 +897,7 @@ export const verifyEmail = async (req: Request, res: Response, next: NextFunctio
         user: {
           id: user._id,
           name: user.name,
-          email: user.email,
+          email: user.email || "",
           role: user.role,
           emailVerified: true,
         },
@@ -981,7 +1041,7 @@ export const googleAuth = async (req: Request, res: Response, next: NextFunction
             message: "To link your Google account with your administrator profile, please enter your admin password.",
             data: {
               requiresAdminPassword: true,
-              email: user.email,
+              email: user.email || "",
             },
           });
         }
@@ -1006,7 +1066,7 @@ export const googleAuth = async (req: Request, res: Response, next: NextFunction
               message: "To link your Google account with your administrator profile, please enter your admin password.",
               data: {
                 requiresAdminPassword: true,
-                email: user.email,
+                email: user.email || "",
               },
             });
           }
@@ -1069,13 +1129,304 @@ export const googleAuth = async (req: Request, res: Response, next: NextFunction
         user: {
           id: user._id,
           name: user.name,
-          email: user.email,
+          email: user.email || "",
           role: user.role,
           avatar: user.avatar,
           customRoleId: user.customRoleId || null,
           emailVerified: user.emailVerified,
           authProvider: user.authProvider || "google",
         },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const verifyAndConsumePhoneOtp = async (
+  canonicalPhone: string,
+  otp: string,
+  onFailedAttempt?: () => Promise<void>
+) => {
+  const tokenDoc = await PhoneOtpToken.findOne({
+    phone: canonicalPhone,
+    usedAt: { $exists: false },
+    expiresAt: { $gt: new Date() },
+  }).sort({ createdAt: -1 });
+
+  if (!tokenDoc) {
+    throw new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP");
+  }
+
+  if ((tokenDoc.failedAttempts || 0) >= 5) {
+    throw new AppError(
+      "OTP locked due to too many failed attempts. Please request a new one.",
+      400,
+      "VERIFICATION_LOCKED"
+    );
+  }
+
+  const submittedHash = Buffer.from(hashOtp(otp.trim()));
+  const storedHash = Buffer.from(tokenDoc.otp);
+  const isMatch =
+    submittedHash.length === storedHash.length && crypto.timingSafeEqual(submittedHash, storedHash);
+
+  if (!isMatch) {
+    tokenDoc.failedAttempts = (tokenDoc.failedAttempts || 0) + 1;
+    await tokenDoc.save();
+    if (onFailedAttempt) {
+      await onFailedAttempt();
+    }
+    throw new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP");
+  }
+
+  const consumed = await PhoneOtpToken.findOneAndUpdate(
+    { _id: tokenDoc._id, usedAt: { $exists: false } },
+    { $set: { usedAt: new Date() } }
+  );
+
+  if (!consumed) {
+    throw new AppError("OTP has already been used. Please request a new one.", 400, "INVALID_OTP");
+  }
+};
+
+export const sendPhoneOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const validatedData = sendPhoneOtpSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    // Enforce 60-second resend cooldown
+    const recentToken = await PhoneOtpToken.findOne({
+      phone: canonicalPhone,
+      createdAt: { $gt: new Date(Date.now() - 60 * 1000) },
+    }).sort({ createdAt: -1 });
+
+    if (recentToken) {
+      return next(
+        new AppError("Please wait 60 seconds before requesting a new OTP.", 429, "OTP_COOLDOWN")
+      );
+    }
+
+    const genericMessage =
+      "If an account is associated with this number, a WhatsApp OTP has been sent.";
+
+    const user = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return res.status(200).json({
+        success: true,
+        message: genericMessage,
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    await PhoneOtpToken.create({
+      userId: user._id,
+      phone: canonicalPhone,
+      otp: hashOtp(otp),
+      failedAttempts: 0,
+      expiresAt,
+    });
+
+    await otpService.sendOtp(canonicalPhone, otp);
+
+    res.status(200).json({
+      success: true,
+      message: genericMessage,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const verifyPhoneOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const validatedData = verifyPhoneOtpSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp);
+
+    const user = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(
+        new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP")
+      );
+    }
+
+    user.phoneVerified = true;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Phone number verified successfully.",
+      data: {
+        phoneVerified: true,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const loginWithOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const validatedData = loginOtpSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    const user = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } });
+
+    if (user && user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
+      return next(
+        new AppError(
+          "Account is temporarily locked due to multiple failed login attempts. Please try again later.",
+          423,
+          "ACCOUNT_LOCKED"
+        )
+      );
+    }
+
+    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp, async () => {
+      if (user) {
+        user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+        if (user.failedLoginAttempts >= 5) {
+          const lockDurationMs = user.failedLoginAttempts >= 10 ? 60 * 60 * 1000 : 30 * 60 * 1000;
+          user.lockedUntil = new Date(Date.now() + lockDurationMs);
+        }
+        await user.save();
+      }
+    });
+
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("Invalid or expired OTP.", 401, "INVALID_CREDENTIALS"));
+    }
+
+    user.phoneVerified = true;
+    await issueLoginSession(user, req, res);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resetPasswordWithPhoneOtp = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const validatedData = phoneResetPasswordSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    if (await checkPwnedPassword(validatedData.newPassword)) {
+      return next(
+        new AppError(
+          "This password has appeared in a known data breach. Please choose a more secure password.",
+          400,
+          "COMPROMISED_PASSWORD"
+        )
+      );
+    }
+
+    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp);
+
+    const user = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("Invalid or expired OTP.", 400, "INVALID_OTP"));
+    }
+
+    const salt = await bcrypt.genSalt(12);
+    user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = undefined;
+    await user.save();
+
+    await Session.updateMany(
+      { userId: user._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Password reset successful. Please login again.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const setPassword = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const validatedData = setPasswordSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    const user = await User.findById(userId);
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("User not found", 404, "NOT_FOUND"));
+    }
+
+    if (user.passwordHash) {
+      return next(
+        new AppError(
+          "Password is already set on this account. Use forgot password to change it.",
+          400,
+          "PASSWORD_ALREADY_SET"
+        )
+      );
+    }
+
+    if (user.phone) {
+      const existingNormalized = normalizeIndianPhone(user.phone);
+      if (existingNormalized && existingNormalized !== canonicalPhone) {
+        return next(
+          new AppError("Phone number does not match your account.", 400, "PHONE_MISMATCH")
+        );
+      }
+    } else {
+      const conflict = await User.findOne({
+        phone: { $in: phoneLookupCandidates(canonicalPhone) },
+        _id: { $ne: user._id },
+      });
+      if (conflict) {
+        return next(
+          new AppError(
+            "This mobile number is already linked to another account",
+            409,
+            "PHONE_ALREADY_EXISTS"
+          )
+        );
+      }
+      user.phone = canonicalPhone;
+    }
+
+    if (await checkPwnedPassword(validatedData.newPassword)) {
+      return next(
+        new AppError(
+          "This password has appeared in a known data breach. Please choose a more secure password.",
+          400,
+          "COMPROMISED_PASSWORD"
+        )
+      );
+    }
+
+    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp);
+
+    const salt = await bcrypt.genSalt(12);
+    user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
+    user.phoneVerified = true;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Password set successfully.",
+      data: {
+        hasPassword: true,
+        phoneVerified: true,
       },
     });
   } catch (error) {

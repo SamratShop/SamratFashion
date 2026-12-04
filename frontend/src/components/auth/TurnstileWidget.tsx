@@ -236,5 +236,5 @@ export function TurnstileWidget({
   // If no site key is configured, CAPTCHA is disabled (local development).
   if (!siteKey) return null;
 
-  return <div ref={containerRef} className={className} />;
+  return <div ref={containerRef} className={`w-full max-w-full overflow-hidden flex justify-center ${className || ""}`} />;
 }

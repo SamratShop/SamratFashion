@@ -20,14 +20,14 @@ export function AuthPageShell({
 }: AuthPageShellProps) {
   return (
     <MotionProvider>
-      <div className="min-h-screen flex flex-col bg-surface">
+      <div className="min-h-dvh flex flex-col bg-surface">
         <Navbar />
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-grow flex flex-col items-center justify-center px-4 py-8 sm:py-14 outline-none"
+          className="flex-grow flex flex-col items-center justify-start sm:justify-center px-3 sm:px-4 py-5 sm:py-12 outline-none"
         >
-          <div className="w-full max-w-md mb-4">
+          <div className="w-full max-w-md mb-3 sm:mb-4">
             <Link
               href={backHref}
               className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider font-bold text-on-surface-variant hover:text-on-surface transition-colors"

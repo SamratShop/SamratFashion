@@ -1,5 +1,6 @@
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { getRateLimitStore } from "./rateLimitStore";
+import { normalizeIndianPhone } from "../utils/phone";
 
 const rateLimitResponse = (message: string) => ({
   success: false,
@@ -10,6 +11,21 @@ const rateLimitResponse = (message: string) => ({
 
 const normalizeEmailKey = (value: unknown): string =>
   typeof value === "string" ? value.trim().toLowerCase() : "";
+
+const normalizeLoginKey = (body: Record<string, unknown> | undefined): string => {
+  const raw = body?.identifier ?? body?.email ?? body?.phone;
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const phone = normalizeIndianPhone(trimmed);
+  return phone ? `phone:${phone}` : trimmed.toLowerCase();
+};
+
+const normalizePhoneKey = (body: Record<string, unknown> | undefined): string => {
+  const raw = body?.phone;
+  if (typeof raw !== "string") return "";
+  return normalizeIndianPhone(raw) || raw.trim();
+};
 
 // Login brute-force protection: 10 attempts / 15 min / IP (fail-closed on store error).
 export const loginLimiter = rateLimit({
@@ -33,9 +49,9 @@ export const loginAccountLimiter = rateLimit({
   legacyHeaders: false,
   store: getRateLimitStore("login_account", true),
   keyGenerator: (req) => {
-    const email = normalizeEmailKey((req.body as Record<string, unknown> | undefined)?.email);
-    if (email) {
-      return `login:account:${email}`;
+    const accountKey = normalizeLoginKey(req.body as Record<string, unknown> | undefined);
+    if (accountKey) {
+      return `login:account:${accountKey}`;
     }
     return `login:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },
@@ -105,6 +121,55 @@ export const resetPasswordLimiter = rateLimit({
   legacyHeaders: false,
   store: getRateLimitStore("password_reset_ip", true),
   message: rateLimitResponse("Too many password reset attempts, please try again later."),
+});
+
+// Phone OTP send protection: 20 requests / 15 min / IP (fail-closed)
+export const phoneOtpSendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => process.env.NODE_ENV === "development" && process.env.DISABLE_RATE_LIMIT === "true",
+  store: getRateLimitStore("phone_otp_send_ip", true),
+  message: rateLimitResponse("Too many OTP requests, please try again later."),
+});
+
+// Per-phone OTP send protection: 5 requests / 15 min / phone (fail-closed)
+export const phoneOtpSendAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => process.env.NODE_ENV === "development" && process.env.DISABLE_RATE_LIMIT === "true",
+  store: getRateLimitStore("phone_otp_send_account", true),
+  keyGenerator: (req) => {
+    const phone = normalizePhoneKey(req.body as Record<string, unknown> | undefined);
+    if (phone) {
+      return `phone_otp_send:${phone}`;
+    }
+    return `phone_otp_send:ip:${ipKeyGenerator(req.ip ?? "")}`;
+  },
+  message: rateLimitResponse("Too many OTP requests for this number, please try again later."),
+});
+
+// Per-phone OTP verification attempt cap: 5 failed attempts / 15 min (fail-closed)
+export const verifyPhoneAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: getRateLimitStore("verify_phone_account", true),
+  keyGenerator: (req) => {
+    const phone = normalizePhoneKey(req.body as Record<string, unknown> | undefined);
+    if (phone) {
+      return `verify_phone:${phone}`;
+    }
+    return `verify_phone:ip:${ipKeyGenerator(req.ip ?? "")}`;
+  },
+  message: rateLimitResponse(
+    "Too many failed verification attempts for this phone number, please try again later."
+  ),
 });
 
 // Backward-compatible alias
