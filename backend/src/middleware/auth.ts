@@ -104,9 +104,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
       const decoded = jwt.verify(token, getJwtAccessSecret(), { algorithms: ["HS256"] }) as JwtPayload;
       const user = await User.findById(decoded.sub).select("_id role status tokenVersion");
       const tokenVersionValid =
-        decoded.tokenVersion === undefined ||
-        user?.tokenVersion === undefined ||
-        decoded.tokenVersion === user.tokenVersion;
+        (decoded.tokenVersion ?? 0) === (user?.tokenVersion ?? 0);
       if (user && user.status === UserStatus.ACTIVE && tokenVersionValid) {
         (req as any).user = {
           id: user._id.toString(),

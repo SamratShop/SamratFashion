@@ -58,10 +58,20 @@ export class UpstashRedisStore implements Store {
 
       if (totalHits === 1) {
         const ttlMs = Math.max(1000, bucketEnd - now);
-        await fetch(`${this.url}/pexpire/${encodeURIComponent(bucketKey)}/${ttlMs}`, {
+        const pexpireUrl = `${this.url}/pexpire/${encodeURIComponent(bucketKey)}/${ttlMs}`;
+        let pexpireRes = await fetch(pexpireUrl, {
           method: "POST",
           headers: { Authorization: `Bearer ${this.token}` },
-        }).catch(() => {});
+        });
+        if (!pexpireRes.ok) {
+          pexpireRes = await fetch(pexpireUrl, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${this.token}` },
+          });
+        }
+        if (!pexpireRes.ok) {
+          throw new Error(`Upstash PEXPIRE failed with HTTP ${pexpireRes.status}`);
+        }
       }
 
       return { totalHits, resetTime: new Date(bucketEnd) };
