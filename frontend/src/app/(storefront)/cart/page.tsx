@@ -10,6 +10,7 @@ import { useWishlistStore } from "@/store/useWishlistStore";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+import { toast } from "sonner";
 
 const SignInRequiredState = dynamic(
   () => import("@/components/auth/SignInRequiredState").then((m) => m.SignInRequiredState),
@@ -120,8 +121,13 @@ export default function CartPage() {
         await toggleWishlist(productId, variantId);
       }
       await removeItem(productId, variantId, cartItemId);
-    } catch (error) {
+    } catch (error: unknown) {
       console.error("Failed to move to wishlist", error);
+      const errMsg =
+        (error as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (error instanceof Error ? error.message : "") ||
+        "Failed to move item to wishlist. Please try again.";
+      toast.error(errMsg);
     } finally {
       setMovingToWishlist(null);
     }
@@ -148,10 +154,42 @@ export default function CartPage() {
 
   const handleRemoveCoupon = async () => {
     setCouponLoading(true);
+    setCouponError("");
     try {
       await removeCoupon();
-    } catch (err) {} finally {
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err instanceof Error ? err.message : "") ||
+        "Failed to remove coupon";
+      setCouponError(msg);
+      toast.error(msg);
+    } finally {
       setCouponLoading(false);
+    }
+  };
+
+  const handleUpdateQuantity = async (productId: string, variantId: string, nextQty: number) => {
+    try {
+      await updateQuantity(productId, variantId, nextQty);
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err instanceof Error ? err.message : "") ||
+        "Failed to update item quantity";
+      toast.error(msg);
+    }
+  };
+
+  const handleRemoveItem = async (productId: string, variantId: string, cartItemId?: string) => {
+    try {
+      await removeItem(productId, variantId, cartItemId);
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err instanceof Error ? err.message : "") ||
+        "Failed to remove item";
+      toast.error(msg);
     }
   };
 
@@ -239,13 +277,13 @@ export default function CartPage() {
                       <div className="flex items-center border border-outline-variant/50 rounded h-10 bg-surface-container-lowest">
                         <button 
                           disabled={isLoading || !item.isAvailable || item.quantity <= 1}
-                          onClick={() => updateQuantity(item.productId._id, item.variantId, item.quantity - 1)}
+                          onClick={() => handleUpdateQuantity(item.productId._id, item.variantId, item.quantity - 1)}
                           className="px-3 text-on-surface-variant hover:text-primary disabled:opacity-30 h-full"
                         >-</button>
                         <span className="font-bold text-on-surface text-sm px-2 min-w-[2rem] text-center">{item.quantity}</span>
                         <button 
                           disabled={isLoading || !item.isAvailable || item.quantity >= item.variantDetails.stock}
-                          onClick={() => updateQuantity(item.productId._id, item.variantId, item.quantity + 1)}
+                          onClick={() => handleUpdateQuantity(item.productId._id, item.variantId, item.quantity + 1)}
                           className="px-3 text-on-surface-variant hover:text-primary disabled:opacity-30 h-full"
                         >+</button>
                       </div>
@@ -263,7 +301,7 @@ export default function CartPage() {
                       </button>
                       <button 
                         disabled={isLoading}
-                        onClick={() => removeItem(item.productId._id, item.variantId, item._id)}
+                        onClick={() => handleRemoveItem(item.productId._id, item.variantId, item._id)}
                         className="flex items-center gap-1.5 text-on-surface-variant hover:text-error transition-colors disabled:opacity-50 py-1.5 px-2 rounded-md hover:bg-surface-container"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> 

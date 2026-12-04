@@ -612,6 +612,9 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
     if (!SHIPMENT_STATUS_WHITELIST.includes(status)) {
       throw new AppError(`Invalid shipment status: ${status}`, 400);
     }
+    if (status === 'DELIVERED' && order.paymentStatus !== 'PAID') {
+      throw new AppError('Cannot mark shipment DELIVERED while order payment is not PAID', 400, 'ORDER_NOT_PAID');
+    }
     shipment.status = status;
     shipment.trackingHistory.push({
       status,

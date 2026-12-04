@@ -1792,11 +1792,12 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
       ? new mongoose.Types.ObjectId(req.user.id)
       : undefined;
 
-    const matchingOrders = await Order.find(ARCHIVABLE_FAILED_EXPIRED_FILTER)
+    const sampleOrders = await Order.find(ARCHIVABLE_FAILED_EXPIRED_FILTER)
       .select('_id orderNumber')
+      .limit(100)
       .lean();
 
-    if (matchingOrders.length === 0) {
+    if (sampleOrders.length === 0) {
       res.status(200).json({
         success: true,
         message: 'No failed or expired orders to archive.',
@@ -1805,10 +1806,9 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
       return;
     }
 
-    const matchingIds = matchingOrders.map((o) => o._id);
     const updateResult = await Order.updateMany(
       {
-        _id: { $in: matchingIds },
+        ...ARCHIVABLE_FAILED_EXPIRED_FILTER,
         isArchived: { $ne: true },
       },
       {
@@ -1828,10 +1828,10 @@ export const archiveAllExpiredOrders = async (req: AuthRequest, res: Response) =
         actorRole: req.user.role || 'ADMIN',
         action: 'ADMIN_ORDERS_ARCHIVE_EXPIRED_BATCH',
         entityType: 'ORDER',
-        entityId: matchingOrders[0]._id,
+        entityId: sampleOrders[0]._id,
         metadata: {
           archivedCount,
-          orderNumbers: matchingOrders.slice(0, 100).map((o) => o.orderNumber),
+          orderNumbers: sampleOrders.map((o) => o.orderNumber),
         },
       });
     } catch (auditErr) {

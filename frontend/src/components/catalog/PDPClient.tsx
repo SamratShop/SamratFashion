@@ -543,8 +543,13 @@ export function PDPClient({
           variantColor: selectedColor,
         });
       });
-    } catch (error) {
+    } catch (error: unknown) {
       console.error(error);
+      const errMsg =
+        (error as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (error instanceof Error ? error.message : "") ||
+        "Failed to add item to bag. Please try again.";
+      toast.error(errMsg);
     }
   };
 
@@ -580,8 +585,13 @@ export function PDPClient({
       const variantIdToUse = selectedVariant._id ? selectedVariant._id.toString() : selectedVariant.sku;
       await addItem(product._id, variantIdToUse, quantity);
       router.push("/cart");
-    } catch (error) {
+    } catch (error: unknown) {
       console.error(error);
+      const errMsg =
+        (error as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (error instanceof Error ? error.message : "") ||
+        "Failed to start checkout. Please try again.";
+      toast.error(errMsg);
     } finally {
       setIsBuyNowLoading(false);
     }
@@ -597,8 +607,13 @@ export function PDPClient({
     // switches color or size, so there is no stale-closure risk here.
     try {
       await toggleWishlist(product._id, currentVariantId);
-    } catch (error) {
+    } catch (error: unknown) {
       console.error(error);
+      const errMsg =
+        (error as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (error instanceof Error ? error.message : "") ||
+        "Failed to update wishlist. Please try again.";
+      toast.error(errMsg);
     }
   };
 
