@@ -1092,7 +1092,8 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
         productName: orderItem?.productName || 'Returned Apparel',
         quantity: item.quantity,
         unitPrice: orderItem?.unitPrice || 0,
-        sku: (orderItem as any)?.sku || 'SKU-RETURN'
+        sku: (orderItem as any)?.sku || 'SKU-RETURN',
+        productImage: (orderItem as any)?.image || undefined
       };
     }),
     packageDetails: pkg

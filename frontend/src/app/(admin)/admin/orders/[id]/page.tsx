@@ -266,6 +266,13 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [heightCmInput, setHeightCmInput] = useState("5");
   const [manualCarrierInput, setManualCarrierInput] = useState("Delhivery Express");
   const [manualAwbInput, setManualAwbInput] = useState("");
+  const [trackViaNimbusPost, setTrackViaNimbusPost] = useState(true);
+  const [syncingPayment, setSyncingPayment] = useState(false);
+  const [showManualPayForm, setShowManualPayForm] = useState(false);
+  const [manualPayMode, setManualPayMode] = useState<"UPI" | "BANK_TRANSFER" | "CASH" | "RAZORPAY_MANUAL">("UPI");
+  const [manualPayRef, setManualPayRef] = useState("");
+  const [manualPayNotes, setManualPayNotes] = useState("");
+  const [markingPaid, setMarkingPaid] = useState(false);
   const [shipmentModalError, setShipmentModalError] = useState("");
   const [shipmentAction, setShipmentAction] = useState<"pickup" | "tracking" | "cancel" | null>(null);
   const [shipmentActionError, setShipmentActionError] = useState("");
@@ -368,6 +375,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       if (dispatchMode === "MANUAL") {
         payload.carrier = manualCarrierInput.trim();
         payload.trackingNumber = manualAwbInput.trim();
+        payload.trackViaNimbusPost = trackViaNimbusPost;
       }
 
       await api.post(`/admin/orders/${orderId}/shipment`, payload, {
@@ -958,6 +966,46 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       opInFlightRef.current = false;
     }
   };
+  const handleSyncPaymentFromRazorpay = async () => {
+    if (syncingPayment || opInFlightRef.current) return;
+    setSyncingPayment(true);
+    try {
+      const res = await api.post(`/admin/orders/${orderId}/sync-payment`);
+      toast.success(res.data?.message || "Payment verified with Razorpay and order marked as PAID.");
+      await fetchOrder();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Could not verify payment with Razorpay.");
+    } finally {
+      setSyncingPayment(false);
+    }
+  };
+
+  const handleManualMarkPaid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (markingPaid || opInFlightRef.current) return;
+    if (manualPayRef.trim().length < 4) {
+      toast.error("Please enter a valid UTR / Transaction Reference ID (min 4 chars).");
+      return;
+    }
+    setMarkingPaid(true);
+    try {
+      const res = await api.post(`/admin/orders/${orderId}/mark-paid`, {
+        paymentMode: manualPayMode,
+        referenceId: manualPayRef.trim(),
+        notes: manualPayNotes.trim() || undefined,
+      });
+      toast.success(res.data?.message || "Order manually marked as PAID.");
+      setShowManualPayForm(false);
+      setManualPayRef("");
+      setManualPayNotes("");
+      await fetchOrder();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Failed to mark order as PAID.");
+    } finally {
+      setMarkingPaid(false);
+    }
+  };
+
   if (loading) return <div className="p-8 text-center text-on-surface-variant">Loading order details...</div>;
   if (error) return <div className="p-8 text-error bg-error-container/20">{error}</div>;
   if (!data) return <div className="p-8 text-on-surface-variant">Order not found</div>;
@@ -1666,6 +1714,91 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                           </span>
                         </div>
                       </div>
+
+                      {order.paymentStatus !== "PAID" && order.status !== "CANCELLED" && canManageOrdersAction && (
+                        <div className="pt-2 space-y-2.5">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={handleSyncPaymentFromRazorpay}
+                              disabled={syncingPayment || markingPaid}
+                              className="flex-1 min-w-[180px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                            >
+                              <span className={`material-symbols-outlined text-[16px] ${syncingPayment ? "animate-spin" : ""}`}>
+                                {syncingPayment ? "progress_activity" : "sync"}
+                              </span>
+                              <span>{syncingPayment ? "Verifying Razorpay..." : "Verify & Sync Razorpay"}</span>
+                            </button>
+
+                            {adminPerms?.isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setShowManualPayForm((prev) => !prev)}
+                                disabled={syncingPayment || markingPaid}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-outline-variant text-on-surface bg-surface-container-low hover:bg-surface-container text-xs font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">payments</span>
+                                <span>{showManualPayForm ? "Cancel Manual" : "Mark Paid Manually"}</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {showManualPayForm && adminPerms?.isSuperAdmin && (
+                            <form onSubmit={handleManualMarkPaid} className="p-3.5 rounded-lg border border-amber-300 bg-amber-50/70 dark:bg-amber-950/30 dark:border-amber-800 space-y-2.5 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="font-mono font-bold uppercase text-[11px] text-amber-900 dark:text-amber-200">
+                                  Super Admin Manual Payment
+                                </span>
+                                <span className="font-mono text-[10px] text-amber-800 dark:text-amber-300">Audit Logged</span>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">Mode</label>
+                                  <select
+                                    value={manualPayMode}
+                                    onChange={(e) => setManualPayMode(e.target.value as "UPI" | "BANK_TRANSFER" | "CASH" | "RAZORPAY_MANUAL")}
+                                    className="w-full px-2.5 py-1.5 rounded border border-outline-variant bg-surface text-on-surface font-mono text-xs"
+                                  >
+                                    <option value="UPI">UPI</option>
+                                    <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                                    <option value="CASH">Cash</option>
+                                    <option value="RAZORPAY_MANUAL">Razorpay (Manual Ref)</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">UTR / Reference ID *</label>
+                                  <input
+                                    type="text"
+                                    required
+                                    minLength={4}
+                                    value={manualPayRef}
+                                    onChange={(e) => setManualPayRef(e.target.value)}
+                                    placeholder="e.g. UTR4123987654"
+                                    className="w-full px-2.5 py-1.5 rounded border border-outline-variant bg-surface text-on-surface font-mono text-xs"
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">Notes (Optional)</label>
+                                <input
+                                  type="text"
+                                  value={manualPayNotes}
+                                  onChange={(e) => setManualPayNotes(e.target.value)}
+                                  placeholder="e.g. Received on store UPI QR"
+                                  className="w-full px-2.5 py-1.5 rounded border border-outline-variant bg-surface text-on-surface text-xs"
+                                />
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={markingPaid}
+                                className="w-full py-2 rounded bg-neutral-900 text-white font-bold text-xs hover:bg-neutral-800 transition-colors disabled:opacity-50 cursor-pointer"
+                              >
+                                {markingPaid ? "Marking as PAID..." : `Confirm ₹${order.total.toLocaleString("en-IN")} Paid`}
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -2271,6 +2404,91 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                           </span>
                         </div>
                       </div>
+
+                      {order.paymentStatus !== "PAID" && order.status !== "CANCELLED" && canManageOrdersAction && (
+                        <div className="pt-2 space-y-2.5">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={handleSyncPaymentFromRazorpay}
+                              disabled={syncingPayment || markingPaid}
+                              className="flex-1 min-w-[180px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                            >
+                              <span className={`material-symbols-outlined text-[16px] ${syncingPayment ? "animate-spin" : ""}`}>
+                                {syncingPayment ? "progress_activity" : "sync"}
+                              </span>
+                              <span>{syncingPayment ? "Verifying Razorpay..." : "Verify & Sync Razorpay"}</span>
+                            </button>
+
+                            {adminPerms?.isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setShowManualPayForm((prev) => !prev)}
+                                disabled={syncingPayment || markingPaid}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-outline-variant text-on-surface bg-surface-container-low hover:bg-surface-container text-xs font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">payments</span>
+                                <span>{showManualPayForm ? "Cancel Manual" : "Mark Paid Manually"}</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {showManualPayForm && adminPerms?.isSuperAdmin && (
+                            <form onSubmit={handleManualMarkPaid} className="p-3.5 rounded-lg border border-amber-300 bg-amber-50/70 dark:bg-amber-950/30 dark:border-amber-800 space-y-2.5 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="font-mono font-bold uppercase text-[11px] text-amber-900 dark:text-amber-200">
+                                  Super Admin Manual Payment
+                                </span>
+                                <span className="font-mono text-[10px] text-amber-800 dark:text-amber-300">Audit Logged</span>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">Mode</label>
+                                  <select
+                                    value={manualPayMode}
+                                    onChange={(e) => setManualPayMode(e.target.value as "UPI" | "BANK_TRANSFER" | "CASH" | "RAZORPAY_MANUAL")}
+                                    className="w-full px-2.5 py-1.5 rounded border border-outline-variant bg-surface text-on-surface font-mono text-xs"
+                                  >
+                                    <option value="UPI">UPI</option>
+                                    <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                                    <option value="CASH">Cash</option>
+                                    <option value="RAZORPAY_MANUAL">Razorpay (Manual Ref)</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">UTR / Reference ID *</label>
+                                  <input
+                                    type="text"
+                                    required
+                                    minLength={4}
+                                    value={manualPayRef}
+                                    onChange={(e) => setManualPayRef(e.target.value)}
+                                    placeholder="e.g. UTR4123987654"
+                                    className="w-full px-2.5 py-1.5 rounded border border-outline-variant bg-surface text-on-surface font-mono text-xs"
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">Notes (Optional)</label>
+                                <input
+                                  type="text"
+                                  value={manualPayNotes}
+                                  onChange={(e) => setManualPayNotes(e.target.value)}
+                                  placeholder="e.g. Received on store UPI QR"
+                                  className="w-full px-2.5 py-1.5 rounded border border-outline-variant bg-surface text-on-surface text-xs"
+                                />
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={markingPaid}
+                                className="w-full py-2 rounded bg-neutral-900 text-white font-bold text-xs hover:bg-neutral-800 transition-colors disabled:opacity-50 cursor-pointer"
+                              >
+                                {markingPaid ? "Marking as PAID..." : `Confirm ₹${order.total.toLocaleString("en-IN")} Paid`}
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {authoritativeSettled > 0 && (
@@ -2648,6 +2866,20 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                     className="w-full px-3 py-2 text-xs bg-surface-container-lowest border border-outline-variant/50 rounded-lg font-mono focus:outline-none focus:border-primary text-on-surface"
                   />
                 </div>
+                <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={trackViaNimbusPost}
+                    onChange={(e) => setTrackViaNimbusPost(e.target.checked)}
+                    className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary cursor-pointer"
+                  />
+                  <span className="text-[11px] font-mono text-on-surface leading-snug">
+                    Track live via NimbusPost{" "}
+                    <span className="block text-[10px] text-on-surface-variant font-normal">
+                      Enable if this AWB was booked on NimbusPost so live tracking &amp; status page updates work automatically.
+                    </span>
+                  </span>
+                </label>
               </div>
 
               {/* Package Dimensions & Weight */}

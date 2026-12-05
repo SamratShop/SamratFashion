@@ -94,6 +94,7 @@ export interface CreateReverseShipmentParams {
     quantity: number;
     unitPrice: number;
     sku?: string;
+    productImage?: string;
   }>;
   packageDetails: {
     weightGrams: number;

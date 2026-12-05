@@ -93,6 +93,7 @@ export interface NimbusPostCreateShipmentRequest {
     price: number;
     tax_rate?: number;
     sku?: string;
+    image?: string;
   }>;
   package: {
     weight: number; // in kilograms

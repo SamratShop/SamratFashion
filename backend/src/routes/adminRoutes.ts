@@ -17,6 +17,8 @@ import {
   updateOrderStatus,
   adminCancelOrder,
   adminCancelOrderItems,
+  syncOrderPaymentFromRazorpay,
+  markOrderManuallyPaid,
 } from '../controllers/adminController';
 
 import { 
@@ -98,6 +100,8 @@ router.patch('/orders/archive-expired', requirePermission('orders', 'manage'), a
 router.get('/orders/:id', requirePermission('orders', 'view'), getOrderById);
 router.post('/orders/:id/staff-notes', requirePermission('orders', 'manage'), addOrderStaffNote);
 router.patch('/orders/:id/status', requirePermission('orders', 'manage'), updateOrderStatus);
+router.post('/orders/:id/sync-payment', requirePermission('orders', 'manage'), syncOrderPaymentFromRazorpay);
+router.post('/orders/:id/mark-paid', requirePermission('orders', 'manage'), markOrderManuallyPaid);
 router.post('/orders/:id/cancel', requirePermission('orders', 'manage', 'canRefund'), adminCancelOrder);
 router.post('/orders/:id/cancel-items', requirePermission('orders', 'manage', 'canRefund'), adminCancelOrderItems);
 router.post('/orders/:id/refund', refundLimiter, requirePermission('orders', 'manage', 'canRefund'), initiateRefund);

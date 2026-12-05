@@ -127,10 +127,12 @@ export function ReverseShippingManager({
       );
 
       if (res.data?.success) {
-        const available = res.data.data.available || [];
+        const isQc = (c: CourierOption) => /delhivery|shadowfax|xpressbees/i.test(`${c.courierName} ${c.courierDisplayName || ""}`);
+        const available = [...(res.data.data.available || [])].sort((a, b) => Number(isQc(b)) - Number(isQc(a)));
         setCouriers(available);
         if (available.length > 0) {
-          setSelectedCourierId(available[0].courierId);
+          const preferredQc = available.find(isQc);
+          setSelectedCourierId((preferredQc || available[0]).courierId);
         }
       }
     } catch (err: unknown) {
@@ -475,31 +477,48 @@ export function ReverseShippingManager({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {couriers.map((courier) => {
                   const isSelected = selectedCourierId === courier.courierId;
+                  const qcSupported = /delhivery|shadowfax|xpressbees/i.test(`${courier.courierName} ${courier.courierDisplayName || ""}`);
                   return (
                     <div
                       key={courier.courierId}
                       onClick={() => setSelectedCourierId(courier.courierId)}
-                      className={`p-3 rounded-xl border transition-all cursor-pointer flex justify-between items-center ${
+                      className={`p-3 rounded-xl border transition-[border-color,background-color] duration-150 cursor-pointer flex justify-between items-center gap-2 ${
                         isSelected
                           ? "border-primary bg-primary/[0.04] ring-1 ring-primary"
                           : "border-outline-variant/40 bg-surface-container-lowest hover:border-outline-variant"
                       }`}
                     >
-                      <div>
-                        <p className="font-mono font-bold text-xs text-on-surface">
-                          {courier.courierDisplayName || courier.courierName}
-                        </p>
-                        <p className="text-[10px] text-neutral-500 font-mono">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-mono font-bold text-xs text-on-surface">
+                            {courier.courierDisplayName || courier.courierName}
+                          </p>
+                          {qcSupported && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[9px] font-bold uppercase">
+                              QC Supported
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-neutral-500 font-mono mt-0.5">
                           Est. Transit: {courier.tatDays ? `${courier.tatDays} Days` : "Standard"}
                         </p>
                       </div>
-                      <span className="font-mono font-bold text-xs text-on-surface">
+                      <span className="font-mono font-bold text-xs text-on-surface tabular-nums shrink-0">
                         ₹{courier.totalRateRupees.toFixed(2)}
                       </span>
                     </div>
                   );
                 })}
               </div>
+
+              {selectedCourier && !/delhivery|shadowfax|xpressbees/i.test(`${selectedCourier.courierName} ${selectedCourier.courierDisplayName || ""}`) && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-mono flex items-start gap-2">
+                  <span className="material-symbols-outlined text-[16px] text-amber-600 shrink-0 mt-0.5">warning</span>
+                  <span>
+                    Non-QC courier selected. Doorstep item/tag verification may not be performed—prefer <strong>Delhivery</strong>, <strong>Shadowfax</strong>, or <strong>XpressBees</strong> for Reverse QC.
+                  </span>
+                </div>
+              )}
 
               {/* Booking Confirmation Action */}
               <div className="p-4 bg-surface-container-low rounded-xl border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-3">

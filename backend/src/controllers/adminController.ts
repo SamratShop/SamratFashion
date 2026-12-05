@@ -13,6 +13,8 @@ import { RecoveryStatus } from '../models/RecoveryStatus';
 import { ReturnRequest } from '../models/ReturnRequest';
 import { resolveEffectivePermissions } from '../middleware/rbac';
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
+import { razorpayProvider } from '../services/payment/RazorpayProvider';
+import { processPaymentSuccess } from '../services/payment/paymentProcessor';
 import { AppError } from '../utils/AppError';
 import { isOrderArchivable } from '../utils/orderArchive';
 
@@ -2302,6 +2304,191 @@ export const cancelOrder = async (req: AuthRequest, res: Response) => {
       success: true,
       data: order,
       message: 'Order cancelled successfully'
+    });
+  } catch (error: any) {
+    handleControllerError(res, error);
+  }
+};
+
+/**
+ * Verify and sync payment status directly from Razorpay for an unpaid order.
+ * Useful when a customer paid on Razorpay but the webhook or callback was missed.
+ */
+export const syncOrderPaymentFromRazorpay = async (req: AuthRequest, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new AppError('Invalid order ID format', 400);
+    }
+
+    const order = await Order.findById(id);
+    if (!order) {
+      throw new AppError('Order not found', 404);
+    }
+
+    if (order.paymentStatus === 'PAID') {
+      return res.status(200).json({
+        success: true,
+        alreadyPaid: true,
+        data: order,
+        message: 'Order is already marked as PAID.',
+      });
+    }
+
+    const attempts = await PaymentAttempt.find({ orderId: order._id }).sort({ createdAt: -1 }).lean();
+    const rzpOrderIds = Array.from(
+      new Set(attempts.map((a) => a.razorpayOrderId).filter((val): val is string => Boolean(val)))
+    );
+
+    if (rzpOrderIds.length === 0) {
+      throw new AppError('No Razorpay order attempt found for this order. Use Manual Payment if paid offline.', 400, 'NO_RAZORPAY_ATTEMPT');
+    }
+
+    let capturedPaymentId: string | undefined;
+    let matchedRzpOrderId: string | undefined;
+    const observedStatuses: string[] = [];
+
+    for (const rzpOrderId of rzpOrderIds) {
+      const list = await razorpayProvider.fetchOrderPayments(rzpOrderId);
+      const items = Array.isArray(list?.items) ? list.items : [];
+      for (const item of items) {
+        if (item.status) observedStatuses.push(item.status);
+        if (item.status === 'captured' && item.id) {
+          capturedPaymentId = item.id;
+          matchedRzpOrderId = rzpOrderId;
+          break;
+        }
+      }
+      if (capturedPaymentId) break;
+    }
+
+    if (!capturedPaymentId || !matchedRzpOrderId) {
+      const statusSummary = observedStatuses.length > 0 ? observedStatuses.join(', ') : 'none';
+      throw new AppError(
+        `No captured payment found on Razorpay for this order (statuses seen: ${statusSummary}).`,
+        400,
+        'PAYMENT_NOT_CAPTURED'
+      );
+    }
+
+    const result = await processPaymentSuccess(matchedRzpOrderId, capturedPaymentId);
+    if (!result?.success) {
+      throw new AppError(
+        `Razorpay payment (${capturedPaymentId}) found, but settlement requires reconciliation (${result?.reason || 'UNKNOWN'}).`,
+        409,
+        result?.reason || 'RECONCILIATION_REQUIRED'
+      );
+    }
+
+    await AuditLog.create({
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      action: 'ADMIN_PAYMENT_SYNCED_RAZORPAY',
+      entityType: 'ORDER',
+      entityId: order._id,
+      metadata: {
+        razorpayOrderId: matchedRzpOrderId,
+        razorpayPaymentId: capturedPaymentId,
+        orderNumber: order.orderNumber,
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.order,
+      message: `Payment ${capturedPaymentId} verified with Razorpay and order marked as PAID.`,
+    });
+  } catch (error: any) {
+    handleControllerError(res, error);
+  }
+};
+
+/**
+ * Super-Admin-only manual payment override (e.g., offline UPI, Bank Transfer, or Cash).
+ */
+export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.user?.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError('Only Super Admin can manually mark an order as PAID.', 403, 'FORBIDDEN');
+    }
+
+    const id = req.params.id as string;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new AppError('Invalid order ID format', 400);
+    }
+
+    const ALLOWED_MODES = ['UPI', 'BANK_TRANSFER', 'CASH', 'RAZORPAY_MANUAL'] as const;
+    const rawMode = typeof req.body?.paymentMode === 'string' ? req.body.paymentMode.trim().toUpperCase() : '';
+    const referenceId = typeof req.body?.referenceId === 'string' ? req.body.referenceId.trim() : '';
+    const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 500) : '';
+
+    if (!ALLOWED_MODES.includes(rawMode as (typeof ALLOWED_MODES)[number])) {
+      throw new AppError('Invalid paymentMode. Allowed: UPI, BANK_TRANSFER, CASH, RAZORPAY_MANUAL', 400);
+    }
+    if (referenceId.length < 4 || referenceId.length > 120) {
+      throw new AppError('Valid payment reference / UTR / receipt ID (4–120 chars) is required.', 400);
+    }
+
+    const order = await Order.findById(id);
+    if (!order) {
+      throw new AppError('Order not found', 404);
+    }
+    if (order.paymentStatus === 'PAID') {
+      throw new AppError('Order is already marked as PAID.', 400);
+    }
+    if (order.status === 'CANCELLED') {
+      throw new AppError('Cannot mark a cancelled order as PAID.', 400);
+    }
+
+    const existingPayment = await Payment.findOne({ orderId: order._id });
+    if (existingPayment) {
+      existingPayment.status = 'CAPTURED';
+      existingPayment.provider = rawMode;
+      existingPayment.razorpayPaymentId = referenceId;
+      await existingPayment.save();
+    } else {
+      await Payment.create({
+        orderId: order._id,
+        userId: order.userId,
+        amount: order.total,
+        currency: order.currency || 'INR',
+        status: 'CAPTURED',
+        provider: rawMode,
+        razorpayPaymentId: referenceId,
+      });
+    }
+
+    const previousPaymentStatus = order.paymentStatus;
+    const previousStatus = order.status;
+    order.paymentStatus = 'PAID';
+    order.paymentMethod = rawMode;
+    if (order.status === 'PENDING' || order.status === 'EXPIRED') {
+      order.status = 'CONFIRMED';
+    }
+    await order.save();
+
+    await AuditLog.create({
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      action: 'ADMIN_ORDER_MANUALLY_MARKED_PAID',
+      entityType: 'ORDER',
+      entityId: order._id,
+      metadata: {
+        orderNumber: order.orderNumber,
+        previousPaymentStatus,
+        newPaymentStatus: 'PAID',
+        previousStatus,
+        newStatus: order.status,
+        paymentMode: rawMode,
+        referenceId,
+        notes: notes || undefined,
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: order,
+      message: `Order manually marked as PAID (${rawMode} • Ref: ${referenceId}).`,
     });
   } catch (error: any) {
     handleControllerError(res, error);

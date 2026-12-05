@@ -346,7 +346,8 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
         qty: item.quantity,
         price: item.unitPrice,
         tax_rate: 0,
-        sku: item.sku || 'SKU-RETURN'
+        sku: item.sku || 'SKU-RETURN',
+        ...(item.productImage ? { image: item.productImage } : {})
       })),
       package: {
         weight: weightKg,

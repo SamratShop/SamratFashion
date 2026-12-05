@@ -118,7 +118,7 @@ function isDefinitiveNoBookingError(err: unknown): boolean {
  */
 export const createShipment = catchAsync(async (req: AuthRequest, res: Response) => {
   const orderId = req.params.id as string;
-  const { weightGrams, lengthCm, widthCm, heightCm, mode, carrier: manualCarrier, trackingNumber: manualTrackingNumber } = req.body;
+  const { weightGrams, lengthCm, widthCm, heightCm, mode, carrier: manualCarrier, trackingNumber: manualTrackingNumber, trackViaNimbusPost } = req.body;
 
   if (!mongoose.Types.ObjectId.isValid(orderId)) {
     throw new AppError('Invalid order ID', 400);
@@ -188,6 +188,7 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
 
     const trimmedCarrier = manualCarrier.trim();
     const trimmedAwb = manualTrackingNumber.trim();
+    const resolvedProvider = trackViaNimbusPost ? 'nimbuspost' : 'manual';
 
     try {
       shipment = await Shipment.create({
@@ -196,7 +197,7 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
         carrier: trimmedCarrier,
         trackingNumber: trimmedAwb,
         awbNumber: trimmedAwb,
-        provider: 'manual',
+        provider: resolvedProvider,
         status: 'LABEL_CREATED',
         idempotencyKey: rawIdempotencyKey,
         trackingHistory: [
