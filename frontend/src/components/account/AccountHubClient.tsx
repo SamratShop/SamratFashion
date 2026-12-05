@@ -373,9 +373,13 @@ export default function AccountHubClient() {
         <div className="pt-2 flex justify-center sm:justify-end">
           <button
             type="button"
-            onClick={() => {
-              logout();
-              router.push("/login");
+            onClick={async () => {
+              try {
+                await logout();
+                router.push("/login");
+              } catch {
+                // Keep local state intact if server logout fails after retry
+              }
             }}
             className="w-full sm:w-auto px-6 py-3 border border-outline-variant text-error font-label-caps text-xs font-bold rounded-xl hover:bg-error-container/10 active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >

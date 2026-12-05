@@ -5,7 +5,9 @@ import {
   getRecoveryMetrics,
   triggerRecoveryCycle,
   getUnresolvedHistoricalReturns,
-  resolveHistoricalReturnReconciliation
+  resolveHistoricalReturnReconciliation,
+  getFailedCancellationOperations,
+  resolveFailedCancellationOperation,
 } from '../controllers/adminRecoveryController';
 
 const router = express.Router();
@@ -17,5 +19,7 @@ router.get('/status', requirePermission('systemHealth', 'view'), getRecoveryMetr
 router.post('/trigger', requirePermission('systemHealth', 'manage'), triggerRecoveryCycle);
 router.get('/returns/unresolved', requirePermission('returns', 'view'), getUnresolvedHistoricalReturns);
 router.post('/returns/:id/resolve', requirePermission('returns', 'manage'), resolveHistoricalReturnReconciliation);
+router.get('/cancellations/failed', requirePermission('orders', 'view'), getFailedCancellationOperations);
+router.post('/cancellations/:orderId/:operationId/resolve', requirePermission('orders', 'manage', 'canRefund'), resolveFailedCancellationOperation);
 
 export default router;

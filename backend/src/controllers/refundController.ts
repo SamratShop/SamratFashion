@@ -41,8 +41,19 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
       }
     }
 
+    const headerKey =
+      typeof req.header === 'function'
+        ? req.header('Idempotency-Key')
+        : (req.headers?.['idempotency-key'] as string | undefined);
+    const rawIdempotencyKey = headerKey || req.body?.idempotencyKey;
+    const operationId =
+      typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
+        ? rawIdempotencyKey.trim().slice(0, 128)
+        : undefined;
+
     const refund = await createInternalRefund({
       orderId,
+      operationId,
       amount: amount !== undefined && amount !== null ? Number(amount) : undefined,
       reason,
       actorId: req.user.id,

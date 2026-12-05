@@ -3,13 +3,22 @@ import dotenv from "dotenv";
 import path from "path";
 import { Category, CategoryStatus } from "../models/Category";
 import { Product, ProductStatus, ProductFit, ProductGender } from "../models/Product";
+import { isStrictProductionOrStaging } from "../config/env";
 
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 async function seedTshirtProducts() {
+  const mongoUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/samrat_fashion";
+  const isLocalUri = mongoUri.includes("127.0.0.1") || mongoUri.includes("localhost");
+
+  if (isStrictProductionOrStaging() || !isLocalUri) {
+    console.error("FATAL: Refusing to run seedTshirtProducts in strict/production/staging or against non-local MongoDB.");
+    process.exit(1);
+  }
+
   console.log("Connecting to MongoDB...");
-  await mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/samrat_fashion");
+  await mongoose.connect(mongoUri);
   console.log("Connected to MongoDB successfully.\n");
 
   try {

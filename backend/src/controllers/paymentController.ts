@@ -166,6 +166,13 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
           status: 'PENDING',
           provider: 'RAZORPAY'
         });
+      } else if (
+        payment.status !== 'CAPTURED' &&
+        payment.status !== 'REFUNDED' &&
+        Math.abs(payment.amount - order.total) >= 0.01
+      ) {
+        payment.amount = order.total;
+        await payment.save();
       }
 
       // Create Payment Attempt

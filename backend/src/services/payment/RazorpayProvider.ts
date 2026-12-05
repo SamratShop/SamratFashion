@@ -129,6 +129,7 @@ class RazorpayProvider {
       currency: 'INR',
       receipt,
       notes,
+      payment_capture: 1 as const,
     };
 
     const mockAllowed = isMockPaymentPermitted();
@@ -183,6 +184,33 @@ class RazorpayProvider {
 
       throw new AppError(`Razorpay payment creation failed: ${errorMsg}`, 502, 'PAYMENT_GATEWAY_ERROR');
     }
+  }
+
+  /**
+   * Explicitly captures an authorized Razorpay payment (P-H1 defense if dashboard auto-capture is off).
+   */
+  async capturePayment(
+    razorpayPaymentId: string,
+    amountInPaise: number,
+    currency = 'INR'
+  ): Promise<{ id: string; status: string; amount: number; currency: string }> {
+    const mockAllowed = isMockPaymentPermitted();
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    const isDummyKey = !keyId || keyId === 'dummy_key' || keyId.includes('dummy');
+    if (isDummyKey && mockAllowed) {
+      return {
+        id: razorpayPaymentId,
+        status: 'captured',
+        amount: amountInPaise,
+        currency,
+      };
+    }
+    const captured = (await this.getClient().payments.capture(
+      razorpayPaymentId,
+      amountInPaise,
+      currency
+    )) as unknown as { id: string; status: string; amount: number; currency: string };
+    return captured;
   }
 
   /**

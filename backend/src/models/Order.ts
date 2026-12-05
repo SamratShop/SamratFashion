@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { DiscountType } from './Coupon';
 
 export interface ISizeDistribution {
   size: string;
@@ -186,6 +187,9 @@ export interface IOrder extends Document {
   returnRequestLockExpiresAt?: Date;
   couponCode?: string;
   couponId?: mongoose.Types.ObjectId;
+  influencerUserId?: mongoose.Types.ObjectId | null;
+  influencerRewardType?: DiscountType | null;
+  influencerRewardValue?: number | null;
   deliveredAt?: Date;
   cancelledAt?: Date;
   cancellationReason?: string;
@@ -377,6 +381,9 @@ const OrderSchema = new Schema<IOrder>(
     // not derived from a live cart that may change after the order is placed.
     couponCode: { type: String, trim: true },
     couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
+    influencerUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+    influencerRewardType: { type: String, enum: Object.values(DiscountType) },
+    influencerRewardValue: { type: Number, min: 0.01 },
     // Snapshot of when the order was marked delivered (return-window anchor that is
     // unaffected by later status/update churn).
     deliveredAt: { type: Date },

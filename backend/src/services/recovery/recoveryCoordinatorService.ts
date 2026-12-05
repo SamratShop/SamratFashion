@@ -1270,12 +1270,41 @@ export class RecoveryCoordinatorService {
         }
       }
 
+      let expiredReservationsReleased = 0;
+      if (!hasLostLock && (await renewOrAbort('Task H (expired coupon & stock reservations)'))) {
+        try {
+          const { expireStaleCouponReservations } = await import('../coupon/couponReservationService');
+          const couponSweep = await expireStaleCouponReservations();
+          expiredReservationsReleased += couponSweep.expiredCount || 0;
+        } catch (couponSweepErr: unknown) {
+          const msg = `Coupon reservation sweep error: ${couponSweepErr instanceof Error ? couponSweepErr.message : String(couponSweepErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
+        try {
+          const stockSweep = await InventoryAllocationService.expireStaleStockReservations();
+          expiredReservationsReleased += stockSweep.releasedCount || 0;
+        } catch (stockSweepErr: unknown) {
+          const msg = `Stock reservation sweep error: ${stockSweepErr instanceof Error ? stockSweepErr.message : String(stockSweepErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
+        try {
+          const { expireStaleShipmentClaims } = await import('../../controllers/shipmentController');
+          await expireStaleShipmentClaims();
+        } catch (shipSweepErr: unknown) {
+          const msg = `Shipment claim sweep error: ${shipSweepErr instanceof Error ? shipSweepErr.message : String(shipSweepErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
+      }
+
       const durationMs = Date.now() - startTime;
       const finalStatus = hasLostLock
         ? 'ERROR'
         : errors.length === 0
         ? 'SUCCESS'
-        : (inventoryResolved + webhooksProcessed + refundsRecovered + cancellationsRecovered + expiredOrders + expiryCleanupsRecovered > 0 ? 'PARTIAL' : 'ERROR');
+        : (inventoryResolved + webhooksProcessed + refundsRecovered + cancellationsRecovered + expiredOrders + expiryCleanupsRecovered + expiredReservationsReleased > 0 ? 'PARTIAL' : 'ERROR');
 
       if (!hasLostLock) {
         await RecoveryStatus.updateOne(
@@ -1291,6 +1320,7 @@ export class RecoveryCoordinatorService {
               refundsRecoveredCount: refundsRecovered,
               cancellationsRecoveredCount: cancellationsRecovered,
               expiredOrdersCount: expiredOrders,
+              expiredReservationsReleasedCount: expiredReservationsReleased,
               executionErrors: errors
             }
           }

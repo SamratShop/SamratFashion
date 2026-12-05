@@ -12,7 +12,7 @@ import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { api } from "@/lib/api";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useAuthStore, isUserVerified } from "@/store/useAuthStore";
 import { sanitizeLoginRedirect } from "@/lib/authRedirect";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 
@@ -130,7 +130,7 @@ function RegisterForm() {
 
       if (response.data.success) {
         clearFormDraft("auth_register");
-        if (response.data.data?.user) {
+        if (response.data.data?.user && !response.data.data?.requiresVerification && isUserVerified(response.data.data.user)) {
           setUser(response.data.data.user);
         }
         router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);

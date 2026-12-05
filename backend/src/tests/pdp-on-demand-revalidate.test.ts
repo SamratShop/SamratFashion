@@ -61,7 +61,7 @@ async function runTests(): Promise<void> {
       }
     }
 
-    // 2. Defaults FRONTEND_URL to https://samratfashion.netlify.app when unset
+    // 2. Defaults FRONTEND_URL to https://virasatclub.com when unset
     {
       delete process.env.FRONTEND_URL;
       process.env.FRONTEND_REVALIDATE_SECRET = "secret-abc";
@@ -76,8 +76,8 @@ async function runTests(): Promise<void> {
 
       await triggerFrontendRevalidation("test-slug");
       check(
-        calledUrl === "https://samratfashion.netlify.app/api/revalidate",
-        "2.1 defaults FRONTEND_URL to https://samratfashion.netlify.app"
+        calledUrl === "https://virasatclub.com/api/revalidate",
+        "2.1 defaults FRONTEND_URL to https://virasatclub.com"
       );
       check(calledAuth === "Bearer secret-abc", "2.2 sends Bearer secret with default URL");
     }

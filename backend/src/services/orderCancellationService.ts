@@ -11,9 +11,11 @@ import { CreditNote, generateCreditNoteNumber } from '../models/CreditNote';
 import { AppError } from '../utils/AppError';
 import { createInternalRefund, reconcileUnknownRefund } from './payment/refundService';
 import { InventoryAllocationService } from './inventory/inventoryAllocationService';
+import { InventoryTransaction } from '../models/InventoryTransaction';
+import { StockReservation, StockReservationStatus } from '../models/StockReservation';
 import { Product } from '../models/Product';
 import { getStoreSettings } from './storeSettingsService';
-import { releaseConfirmedCouponUsage, releaseCouponReservation } from './coupon/couponReservationService';
+import { releaseConfirmedCouponUsage, releaseCouponReservation, isTransactionSupported } from './coupon/couponReservationService';
 import { restoreLoyaltyPointsForOrder } from './loyalty/loyaltyService';
 
 export type CancellationSource = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
@@ -1228,28 +1230,83 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
       updateFields.cancellationSource = source;
     }
 
-    // Optimistic concurrency write
-    const updatedOrder = await Order.findOneAndUpdate(
-      {
-        _id: order._id,
-        cancellationVersion: currentVersion,
-        status: { $nin: BLOCKED_ORDER_STATUSES },
-      } as any,
-      {
-        $set: updateFields,
-        $push: { cancellationOperations: newOperation },
-      },
-      { returnDocument: 'after', lean: false }
-    );
+    // Optimistic concurrency write + P-H2 Payment.amount sync in the same transaction when supported
+    let maybeUpdatedOrder: typeof order | null = null;
+    const syncUnpaidPaymentAmount = async (ord: typeof order, txSession?: mongoose.ClientSession) => {
+      if (ord.paymentStatus === 'PAID') return;
+      const existingPay = await Payment.findOne({ orderId: ord._id }).session(txSession || null);
+      if (!existingPay) {
+        await Payment.create(
+          [
+            {
+              orderId: ord._id,
+              userId: ord.userId,
+              amount: newTotal,
+              currency: ord.currency || 'INR',
+              status: 'PENDING',
+              provider: 'RAZORPAY',
+            },
+          ],
+          txSession ? { session: txSession } : undefined
+        );
+      } else if (existingPay.status !== 'CAPTURED' && existingPay.status !== 'REFUNDED') {
+        await Payment.updateOne(
+          { _id: existingPay._id, status: { $nin: ['CAPTURED', 'REFUNDED'] } },
+          { $set: { amount: newTotal } },
+          txSession ? { session: txSession } : undefined
+        );
+      }
+    };
 
-    if (!updatedOrder) {
+    if (isTransactionSupported()) {
+      const txSession = await mongoose.startSession();
+      try {
+        await txSession.withTransaction(async () => {
+          maybeUpdatedOrder = await Order.findOneAndUpdate(
+            {
+              _id: order._id,
+              cancellationVersion: currentVersion,
+              status: { $nin: BLOCKED_ORDER_STATUSES },
+            } as any,
+            {
+              $set: updateFields,
+              $push: { cancellationOperations: newOperation },
+            },
+            { returnDocument: 'after', lean: false, session: txSession }
+          );
+          if (maybeUpdatedOrder) {
+            await syncUnpaidPaymentAmount(maybeUpdatedOrder, txSession);
+          }
+        });
+      } finally {
+        await txSession.endSession();
+      }
+    } else {
+      maybeUpdatedOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          cancellationVersion: currentVersion,
+          status: { $nin: BLOCKED_ORDER_STATUSES },
+        } as any,
+        {
+          $set: updateFields,
+          $push: { cancellationOperations: newOperation },
+        },
+        { returnDocument: 'after', lean: false }
+      );
+      if (maybeUpdatedOrder) {
+        await syncUnpaidPaymentAmount(maybeUpdatedOrder);
+      }
+    }
+
+    if (!maybeUpdatedOrder) {
       // Concurrency conflict - retry fetching fresh document
       if (attempts >= maxAttempts) {
         throw new AppError('Order cancellation conflict. Please retry.', 409, 'CANCELLATION_CONFLICT');
       }
       continue;
     }
-
+    const updatedOrder = maybeUpdatedOrder;
 
     if (adminThresholdOverridden && thresholdAuditDetails) {
       try {
@@ -1280,6 +1337,50 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
         variantId: p.variantId,
         quantity: p.cancelQuantity,
       }));
+
+      // Reservation-aware restoration (O-H2): reduce/release StockReservation(RESERVED)
+      // before restoring so later releaseInventoryReservation cannot double-restore.
+      const qtyByVariant = new Map<string, number>();
+      for (const it of itemsToRestore) {
+        const k = it.variantId.toString();
+        qtyByVariant.set(k, (qtyByVariant.get(k) || 0) + it.quantity);
+      }
+      for (const [vIdStr, cancelQty] of qtyByVariant.entries()) {
+        if (cancelQty <= 0) continue;
+        const vId = new mongoose.Types.ObjectId(vIdStr);
+        const alreadyRestoredForOp = await InventoryTransaction.findOne({
+          operationId: opId,
+          variantId: vId,
+          type: 'RESTOCK',
+        }).lean();
+        if (alreadyRestoredForOp) continue;
+
+        const activeRes = await StockReservation.findOne({
+          orderId: updatedOrder._id,
+          variantId: vId,
+          status: StockReservationStatus.RESERVED,
+        });
+        if (activeRes) {
+          if (cancelQty >= activeRes.quantity) {
+            await StockReservation.updateOne(
+              { _id: activeRes._id, status: StockReservationStatus.RESERVED },
+              {
+                $set: {
+                  status: StockReservationStatus.RELEASED,
+                  releasedAt: new Date(),
+                  releaseReason: `${source}_ITEMS_CANCELLED`,
+                },
+                $unset: { expiresAt: 1 },
+              }
+            );
+          } else {
+            await StockReservation.updateOne(
+              { _id: activeRes._id, status: StockReservationStatus.RESERVED, quantity: { $gt: cancelQty } },
+              { $inc: { quantity: -cancelQty } }
+            );
+          }
+        }
+      }
 
       await InventoryAllocationService.restoreCancelledItemQuantities(updatedOrder._id, itemsToRestore, {
         operationId: opId,

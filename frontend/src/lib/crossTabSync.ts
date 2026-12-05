@@ -3,8 +3,7 @@
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { subscribeToSync, publish } from "@/lib/crossTabChannel";
-
-const EMPTY_SUMMARY = { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 };
+import { clearAllUserState } from "@/lib/clearUserState";
 
 let initialized = false;
 
@@ -28,10 +27,14 @@ export function initCrossTabSync(): void {
         void useWishlistStore.getState().fetchWishlist();
         break;
       case "auth-logged-out":
-        // Wipe per-user local state in this tab (the originating tab clears the
-        // server session; sibling tabs only need their local state cleared).
-        useCartStore.setState({ items: [], coupon: null, summary: EMPTY_SUMMARY, error: null });
-        useWishlistStore.setState({ items: [], error: null });
+        // Wipe all per-user local state in this tab and leave protected pages.
+        clearAllUserState();
+        if (typeof window !== "undefined") {
+          const p = window.location.pathname || "";
+          if (p.startsWith("/account") || p.startsWith("/checkout") || p.startsWith("/admin")) {
+            window.location.assign("/login");
+          }
+        }
         break;
     }
   });

@@ -2,11 +2,13 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import mongoose from "mongoose";
+import { assertRestoreTargetSafe } from "../utils/restoreGuard";
+import { AuditLog } from "../models/AuditLog";
 
 /**
  * PRODUCTION DATABASE WIPE SCRIPT (OWNER-RUN ONLY)
  *
- * Keeps 7 core operational collections:
+ * Keeps 8 core operational collections:
  *  - products
  *  - users
  *  - categories
@@ -14,9 +16,12 @@ import mongoose from "mongoose";
  *  - storesettings
  *  - counters
  *  - addresses
+ *  - roles
  *
- * Wipes 38 transactional / ephemeral / test collections (orders, payments,
- * sessions, audit logs, notifications, tickets, coupons, etc.).
+ * Wipes 43 transactional / ephemeral / test collections (orders, payments,
+ * loyaltytransactions, sessions, audit logs, notifications, tickets, coupons, etc.)
+ * and resets cached User.loyaltyPointsBalance to 0 so user balances remain
+ * consistent with the wiped loyaltytransactions ledger.
  *
  * SAFETY GUARDS:
  * 1. Requires explicit `--confirm` flag to execute deletions.
@@ -33,6 +38,7 @@ export const KEEP_COLLECTIONS = new Set([
   "storesettings",
   "counters",
   "addresses",
+  "roles",
 ]);
 
 export const DELETE_COLLECTIONS = new Set([
@@ -75,6 +81,10 @@ export const DELETE_COLLECTIONS = new Set([
   "recoverystatuses",
   "shipments",
   "workerlocks",
+  "loyaltytransactions",
+  "notificationdigeststates",
+  "pushsubscriptions",
+  "newslettersubscribers",
 ]);
 
 async function main(): Promise<void> {
@@ -85,6 +95,8 @@ async function main(): Promise<void> {
     console.error("FATAL: MONGODB_URI is not set in environment.");
     process.exit(1);
   }
+
+  assertRestoreTargetSafe({ targetDbUri: mongoUri });
 
   console.log("=================================================================");
   console.log("       VIRASAT CLUB — DATABASE WIPE & RESET SCRIPT            ");
@@ -97,6 +109,21 @@ async function main(): Promise<void> {
   if (!db) {
     console.error("FATAL: Unable to access MongoDB database instance.");
     process.exit(1);
+  }
+
+  assertRestoreTargetSafe({ targetDbUri: mongoUri, targetDbName: db.databaseName });
+
+  if (isConfirm) {
+    const dbArg = process.argv.find((a) => a.startsWith("--confirm-db="))?.slice("--confirm-db=".length)
+      || process.env.CONFIRM_DB_NAME
+      || "";
+    if (dbArg !== db.databaseName) {
+      console.error(
+        `FATAL: --confirm requires typing the exact target database name via --confirm-db=${db.databaseName} (or CONFIRM_DB_NAME).`
+      );
+      await mongoose.disconnect();
+      process.exit(1);
+    }
   }
 
   const existingCollections = await db.listCollections().toArray();
@@ -123,7 +150,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log("--- KEEP COLLECTIONS (7 collections preserved) ---");
+  console.log(`--- KEEP COLLECTIONS (${KEEP_COLLECTIONS.size} collections preserved) ---`);
   for (const name of KEEP_COLLECTIONS) {
     if (existingNames.includes(name)) {
       const count = await db.collection(name).countDocuments();
@@ -151,10 +178,25 @@ async function main(): Promise<void> {
   if (!isConfirm) {
     console.log(`DRY-RUN COMPLETED: ${totalDeletedCandidates} total documents in ${DELETE_COLLECTIONS.size} collections would be deleted.`);
     console.log("No data was modified. To execute deletions, run:");
-    console.log("  npm run db:clear -- --confirm");
+    console.log(`  npm run db:clear -- --confirm --confirm-db=${db.databaseName}`);
   } else {
-    console.log(`WIPE COMPLETED: Successfully cleared documents from target collections.`);
-    console.log("Core collections (products, users, categories, themes, storesettings, counters, addresses) remain intact.");
+    // Keep User.loyaltyPointsBalance consistent with wiped loyaltytransactions ledger
+    await db.collection("users").updateMany({}, { $set: { loyaltyPointsBalance: 0 } });
+    await AuditLog.create({
+      actorId: new mongoose.Types.ObjectId(),
+      actorRole: "SYSTEM",
+      action: "DATABASE_WIPE_EXECUTED",
+      entityType: "SYSTEM",
+      entityId: new mongoose.Types.ObjectId(),
+      metadata: {
+        databaseName: db.databaseName,
+        keptCollections: KEEP_COLLECTIONS.size,
+        deletedCollections: DELETE_COLLECTIONS.size,
+        totalDeletedDocuments: totalDeletedCandidates,
+      },
+    });
+    console.log(`WIPE COMPLETED: Successfully cleared ${totalDeletedCandidates} documents from target collections.`);
+    console.log(`Core collections (${KEEP_COLLECTIONS.size} preserved) remain intact; User.loyaltyPointsBalance reset to 0.`);
     console.log("All sessions deleted (users will need to log in again).");
     console.log("All notification logs deleted (N-C1 purge script is superseded).");
   }

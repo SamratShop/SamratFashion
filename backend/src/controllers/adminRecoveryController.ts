@@ -4,6 +4,7 @@ import { catchAsync } from '../utils/catchAsync';
 import { RecoveryCoordinatorService } from '../services/recovery/recoveryCoordinatorService';
 import { ReturnRequest } from '../models/ReturnRequest';
 import { Order } from '../models/Order';
+import { Refund } from '../models/Refund';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
@@ -88,5 +89,119 @@ export const resolveHistoricalReturnReconciliation = catchAsync(async (req: Requ
   res.status(200).json({
     success: true,
     data: returnRequest,
+  });
+});
+
+export const getFailedCancellationOperations = catchAsync(async (_req: Request, res: Response) => {
+  const orders = await Order.find({ 'cancellationOperations.status': 'FAILED' })
+    .select('_id orderNumber status paymentStatus cancellationOperations createdAt updatedAt')
+    .sort({ updatedAt: -1 })
+    .limit(50)
+    .lean();
+
+  const items = orders.map((o) => ({
+    orderId: o._id,
+    orderNumber: o.orderNumber,
+    orderStatus: o.status,
+    paymentStatus: o.paymentStatus,
+    failedOperations: (o.cancellationOperations || []).filter((op) => op.status === 'FAILED'),
+  }));
+
+  res.status(200).json({
+    success: true,
+    data: items,
+  });
+});
+
+export const resolveFailedCancellationOperation = catchAsync(async (req: Request, res: Response) => {
+  const orderId = String(req.params.orderId || '').trim();
+  const operationId = String(req.params.operationId || '').trim();
+  const { action, adminReason } = req.body as { action?: string; adminReason?: string };
+
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    throw new AppError('Invalid orderId', 400);
+  }
+  if (!operationId) {
+    throw new AppError('operationId is required', 400);
+  }
+  if (!adminReason || typeof adminReason !== 'string' || !adminReason.trim()) {
+    throw new AppError('Administrative reason is required', 400);
+  }
+  if (!action || !['RETRY', 'MARK_RESOLVED'].includes(action)) {
+    throw new AppError('Action must be RETRY or MARK_RESOLVED', 400);
+  }
+
+  const order = await Order.findById(orderId);
+  if (!order) throw new AppError('Order not found', 404);
+
+  const op = (order.cancellationOperations || []).find((c) => c.operationId === operationId);
+  if (!op) throw new AppError('Cancellation operation not found on order', 404);
+  if (op.status !== 'FAILED') {
+    throw new AppError(`Cancellation operation is ${op.status}, not FAILED`, 400);
+  }
+
+  const user = (req as { user?: { id?: string; role?: string } }).user;
+
+  if (action === 'RETRY') {
+    await Order.updateOne(
+      { _id: order._id, 'cancellationOperations.operationId': operationId },
+      {
+        $set: {
+          'cancellationOperations.$.status': 'PENDING',
+          'cancellationOperations.$.lastError': `Admin retry requested: ${adminReason.trim()}`,
+        },
+      }
+    );
+    const { reconcilePendingCancellationOperations } = await import('../services/orderCancellationService');
+    const reconcileResult = await reconcilePendingCancellationOperations(order._id.toString());
+
+    await AuditLog.create({
+      actorId: user?.id ? new mongoose.Types.ObjectId(user.id) : new mongoose.Types.ObjectId(),
+      actorRole: user?.role || 'ADMIN',
+      action: 'ADMIN_CANCELLATION_OP_RETRIED',
+      entityType: 'ORDER',
+      entityId: order._id,
+      metadata: { operationId, adminReason: adminReason.trim(), reconcileResult },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { orderId: order._id, operationId, action, reconcileResult },
+    });
+  }
+
+  const failedRefund = op.refundId
+    ? await Refund.findOne({ _id: op.refundId, status: 'FAILED' })
+    : await Refund.findOne({ orderId: order._id, status: 'FAILED' });
+  if (failedRefund) {
+    throw new AppError(
+      'Cannot mark cancellation operation resolved while its linked Refund is in FAILED status. Use action=RETRY to recover the refund first.',
+      409
+    );
+  }
+
+  await Order.updateOne(
+    { _id: order._id, 'cancellationOperations.operationId': operationId },
+    {
+      $set: {
+        'cancellationOperations.$.status': 'COMPLETED',
+        'cancellationOperations.$.completedAt': new Date(),
+        'cancellationOperations.$.lastError': `Marked resolved by admin: ${adminReason.trim()}`,
+      },
+    }
+  );
+
+  await AuditLog.create({
+    actorId: user?.id ? new mongoose.Types.ObjectId(user.id) : new mongoose.Types.ObjectId(),
+    actorRole: user?.role || 'ADMIN',
+    action: 'ADMIN_CANCELLATION_OP_RESOLVED',
+    entityType: 'ORDER',
+    entityId: order._id,
+    metadata: { operationId, adminReason: adminReason.trim() },
+  });
+
+  res.status(200).json({
+    success: true,
+    data: { orderId: order._id, operationId, action },
   });
 });

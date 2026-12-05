@@ -78,7 +78,7 @@ const FALLBACK_PRODUCTS: CatalogProduct[] = [
     name: "Classic 4-Pocket Safari Style Modi Jacket",
     slug: "classic-4-pocket-safari-style-modi-jacket",
     description:
-      "Elevate your ethnic and smart-casual wardrobe with this tailored 4-pocket Mandarin collar Nehru jacket. Crafted from a structured, breathable matte-finish fabric, this sleeveless waistcoat blends classic Indian heritage with a sharp, modern utility silhouette featuring four functional pleated flap pockets with button closures (two chest, two waist). Fit: Tailored slim-regular fit designed for effortless layering over shirts or kurtas. Occasion: Ideal for festive gatherings, weddings, formal office wear, and smart-casual outings. Care Instructions: Dry clean recommended; steam iron on low heat.",
+      "Elevate your ethnic and smart-casual wardrobe with this tailored 4-pocket Safari-style Modi jacket. Crafted from a structured, breathable matte-finish fabric, this sleeveless waistcoat blends classic Indian heritage with a sharp, modern utility silhouette featuring four functional pleated flap pockets with button closures (two chest, two waist). Fit: Tailored slim-regular fit designed for effortless layering over shirts or kurtas. Occasion: Ideal for festive gatherings, weddings, formal office wear, and smart-casual outings. Care Instructions: Dry clean recommended; steam iron on low heat.",
     basePrice: 400,
     mrp: 800,
     status: "ACTIVE",

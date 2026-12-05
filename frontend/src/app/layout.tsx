@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 import { StoreSettingsProvider } from "@/components/providers/StoreSettingsProvider";
 import { getServerStoreSettings } from "@/lib/storeSettingsServer";
+import { serverFetch } from "@/lib/serverApi";
 
 import { SITE_CONFIG, SITE_URL, GEO_METADATA_OTHER, getOrganizationJsonLd, getWebSiteJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -123,7 +124,14 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const storeSettings = await getServerStoreSettings();
+  const [storeSettings, catalogRes] = await Promise.all([
+    getServerStoreSettings(),
+    serverFetch<{ data?: { items?: Array<{ basePrice?: number; salePrice?: number; price?: number }> } }>(
+      "/catalog/products",
+      { params: { limit: 50 }, revalidate: 300 }
+    ).catch(() => null),
+  ]);
+  const catalogProducts = Array.isArray(catalogRes?.data?.items) ? catalogRes.data.items : [];
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -148,7 +156,7 @@ export default async function RootLayout({
           <AppDialogHost />
           <Toaster position="top-right" theme="light" richColors closeButton />
         </StoreSettingsProvider>
-        <JsonLd id="org-jsonld" data={getOrganizationJsonLd()} />
+        <JsonLd id="org-jsonld" data={getOrganizationJsonLd(catalogProducts)} />
         <JsonLd id="website-jsonld" data={getWebSiteJsonLd()} />
         <GoogleAnalytics />
       </body>

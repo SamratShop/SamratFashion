@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Product } from "../models/Product";
+import { Shipment } from "../models/Shipment";
 import { isStrictProductionOrStaging } from "./env";
 
 export const connectDB = async () => {
@@ -29,6 +30,14 @@ export const connectDB = async () => {
       console.error(
         "CRITICAL: could not enforce unique product SKUs. " +
         "Remove duplicate values in `products.variants.sku` and restart. " +
+        error.message
+      );
+    });
+
+    Shipment.init().catch((error: Error) => {
+      console.error(
+        "CRITICAL: could not enforce unique Shipment.orderId index. " +
+        "Check duplicate shipments in `shipments.orderId` and restart. " +
         error.message
       );
     });

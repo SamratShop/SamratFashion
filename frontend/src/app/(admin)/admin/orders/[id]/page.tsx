@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use, useCallback } from "react";
+import { useEffect, useState, use, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import Link from "next/link";
 import Image from "next/image";
@@ -17,6 +17,7 @@ import {
 } from "@/lib/trackingHistory";
 import { isOrderArchivable } from "@/lib/orderArchive";
 import { buildAdminOrderWhatsAppMessage, type WhatsAppOrderItem } from "@/lib/whatsappOrderMessage";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -250,6 +251,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [actionError, setActionError] = useState("");
 
   const [refunds, setRefunds] = useState<any[]>([]);
+  const [adminPerms, setAdminPerms] = useState<AdminPermissionsData | null>(null);
+  const opInFlightRef = useRef(false);
   const [shipment, setShipment] = useState<any>(null);
   const [fulfillment, setFulfillment] = useState<any>(null);
   const [inspectItem, setInspectItem] = useState<any | null>(null);
@@ -334,6 +337,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
   const handleDispatchShipment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (opInFlightRef.current) return;
     if (dispatchMode === "MANUAL") {
       if (!manualCarrierInput.trim()) {
         setShipmentModalError("Carrier Name is required for manual dispatch");
@@ -350,6 +354,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       return;
     }
 
+    opInFlightRef.current = true;
     setStatusLoading(true);
     setShipmentModalError("");
     try {
@@ -365,7 +370,9 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
         payload.trackingNumber = manualAwbInput.trim();
       }
 
-      await api.post(`/admin/orders/${orderId}/shipment`, payload);
+      await api.post(`/admin/orders/${orderId}/shipment`, payload, {
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
       setIsShipmentModalOpen(false);
       setManualAwbInput("");
       await fetchOrder();
@@ -373,6 +380,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       setShipmentModalError(err.response?.data?.message || "Failed to create courier shipment");
     } finally {
       setStatusLoading(false);
+      opInFlightRef.current = false;
     }
   };
 
@@ -424,6 +432,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
   useEffect(() => {
     fetchOrder();
+    fetchAdminPermissions().then(setAdminPerms).catch(() => {});
   }, [fetchOrder]);
 
   const handleStatusChange = async (newStatus: string) => {
@@ -464,28 +473,36 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleCancelOrder = async () => {
-    const reasonPrompt = await appPrompt({
-      title: "Cancel Order",
-      description: "Are you sure you want to cancel this order? Enter an optional cancellation reason:",
-      defaultValue: "Cancelled by admin",
-      placeholder: "Cancellation reason...",
-      confirmLabel: "Cancel Order",
-      variant: "danger",
-    });
-    if (reasonPrompt === null) return;
-    setOperationAction("cancel_order");
-    setStatusLoading(true);
-    setActionError("");
+    if (opInFlightRef.current) return;
+    opInFlightRef.current = true;
     try {
-      await api.post(`/admin/orders/${orderId}/cancel`, {
-        reason: reasonPrompt.trim() || "Cancelled by admin",
+      const reasonPrompt = await appPrompt({
+        title: "Cancel Order",
+        description: "Are you sure you want to cancel this order? Enter an optional cancellation reason:",
+        defaultValue: "Cancelled by admin",
+        placeholder: "Cancellation reason...",
+        confirmLabel: "Cancel Order",
+        variant: "danger",
       });
-      await fetchOrder(); // Reload
-    } catch (err: any) {
-      setActionError(err.response?.data?.message || "Failed to cancel order");
+      if (reasonPrompt === null) return;
+      setOperationAction("cancel_order");
+      setStatusLoading(true);
+      setActionError("");
+      try {
+        await api.post(
+          `/admin/orders/${orderId}/cancel`,
+          { reason: reasonPrompt.trim() || "Cancelled by admin" },
+          { headers: { "Idempotency-Key": crypto.randomUUID() } }
+        );
+        await fetchOrder(); // Reload
+      } catch (err: any) {
+        setActionError(err.response?.data?.message || "Failed to cancel order");
+      } finally {
+        setStatusLoading(false);
+        setOperationAction(null);
+      }
     } finally {
-      setStatusLoading(false);
-      setOperationAction(null);
+      opInFlightRef.current = false;
     }
   };
 
@@ -513,6 +530,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     setCancelItemsLoading(true);
     setCancelItemsError("");
     setActionError("");
+    if (opInFlightRef.current) return;
+    opInFlightRef.current = true;
     try {
       const itemsToCancel = Object.entries(adminCancelItemsMap)
         .filter(([_, qty]) => qty > 0)
@@ -524,10 +543,14 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
         return;
       }
 
-      await api.post(`/admin/orders/${orderId}/cancel-items`, {
-        items: itemsToCancel,
-        reason: adminCancelReason.trim() || "Admin cancelled items",
-      });
+      await api.post(
+        `/admin/orders/${orderId}/cancel-items`,
+        {
+          items: itemsToCancel,
+          reason: adminCancelReason.trim() || "Admin cancelled items",
+        },
+        { headers: { "Idempotency-Key": crypto.randomUUID() } }
+      );
 
       setIsCancelItemsModalOpen(false);
       await fetchOrder();
@@ -535,6 +558,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       setCancelItemsError(err.response?.data?.message || "Failed to cancel selected items");
     } finally {
       setCancelItemsLoading(false);
+      opInFlightRef.current = false;
     }
   };
 
@@ -843,74 +867,95 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleCancelShipment = async () => {
-    const confirmed = await appConfirm({
-      title: "Cancel Courier Shipment",
-      description: "Cancel this shipment with the courier? This cannot be undone.",
-      confirmLabel: "Cancel Shipment",
-      variant: "danger",
-    });
-    if (!confirmed) return;
-    setShipmentAction("cancel");
-    setShipmentActionError("");
-    setShipmentNotice("");
+    if (opInFlightRef.current) return;
+    opInFlightRef.current = true;
     try {
-      await api.post(`/admin/orders/${orderId}/shipment/cancel`);
-      setShipmentNotice("Shipment cancelled.");
-      await fetchOrder();
-    } catch (err: any) {
-      setShipmentActionError(err.response?.data?.message || "Failed to cancel shipment.");
+      const confirmed = await appConfirm({
+        title: "Cancel Courier Shipment",
+        description: "Cancel this shipment with the courier? This cannot be undone.",
+        confirmLabel: "Cancel Shipment",
+        variant: "danger",
+      });
+      if (!confirmed) return;
+      setShipmentAction("cancel");
+      setShipmentActionError("");
+      setShipmentNotice("");
+      try {
+        await api.post(
+          `/admin/orders/${orderId}/shipment/cancel`,
+          {},
+          { headers: { "Idempotency-Key": crypto.randomUUID() } }
+        );
+        setShipmentNotice("Shipment cancelled.");
+        await fetchOrder();
+      } catch (err: any) {
+        setShipmentActionError(err.response?.data?.message || "Failed to cancel shipment.");
+      } finally {
+        setShipmentAction(null);
+      }
     } finally {
-      setShipmentAction(null);
+      opInFlightRef.current = false;
     }
   };
 
   const handleIssueRefund = async () => {
-    const amountStr = await appPrompt({
-      title: "Issue Refund",
-      description: `Enter refund amount in ₹ (Order Total: ₹${order.total}):`,
-      defaultValue: String(order.total),
-      inputType: "number",
-      min: 1,
-      max: order.total,
-      step: "0.01",
-      required: true,
-      confirmLabel: "Next",
-      validate: (val) => {
-        const n = parseFloat(val);
-        if (isNaN(n) || n <= 0 || n > order.total) {
-          return `Invalid amount. Must be between ₹1 and ₹${order.total}`;
-        }
-        return null;
-      },
-    });
-    if (!amountStr) return;
-    const amount = parseFloat(amountStr);
-    if (isNaN(amount) || amount <= 0 || amount > order.total) {
-      toast.error(`Invalid amount. Must be between ₹1 and ₹${order.total}`);
-      return;
-    }
-    const reason = await appPrompt({
-      title: "Refund Reason",
-      description: "Enter reason for refund (e.g. Partial Return, Customer Compensation):",
-      defaultValue: "Partial Refund",
-      required: true,
-      confirmLabel: "Issue Refund",
-      variant: "danger",
-    });
-    if (!reason || !reason.trim()) return;
-
-    setOperationAction("refund");
-    setStatusLoading(true);
+    if (opInFlightRef.current) return;
+    opInFlightRef.current = true;
     try {
-      await api.post(`/admin/orders/${orderId}/refund`, { amount, reason: reason.trim() });
-      toast.success(`Refund of ₹${amount} initiated successfully!`);
-      await fetchOrder();
-    } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      toast.error(e.response?.data?.message || "Failed to process refund");
+      const amountStr = await appPrompt({
+        title: "Issue Refund",
+        description: `Enter refund amount in ₹ (Order Total: ₹${order.total}):`,
+        defaultValue: String(order.total),
+        inputType: "number",
+        min: 1,
+        max: order.total,
+        step: "0.01",
+        required: true,
+        confirmLabel: "Next",
+        validate: (val) => {
+          const n = parseFloat(val);
+          if (isNaN(n) || n <= 0 || n > order.total) {
+            return `Invalid amount. Must be between ₹1 and ₹${order.total}`;
+          }
+          return null;
+        },
+      });
+      if (!amountStr) return;
+      const amount = parseFloat(amountStr);
+      if (isNaN(amount) || amount <= 0 || amount > order.total) {
+        toast.error(`Invalid amount. Must be between ₹1 and ₹${order.total}`);
+        return;
+      }
+      const reason = await appPrompt({
+        title: "Refund Reason",
+        description: "Enter reason for refund (e.g. Partial Return, Customer Compensation):",
+        defaultValue: "Partial Refund",
+        required: true,
+        confirmLabel: "Issue Refund",
+        variant: "danger",
+      });
+      if (!reason || !reason.trim()) return;
+
+      const refundIdempotencyKey = crypto.randomUUID();
+      setOperationAction("refund");
+      setStatusLoading(true);
+      try {
+        await api.post(
+          `/admin/orders/${orderId}/refund`,
+          { amount, reason: reason.trim() },
+          { headers: { "Idempotency-Key": refundIdempotencyKey } }
+        );
+        toast.success(`Refund of ₹${amount} initiated successfully!`);
+        await fetchOrder();
+      } catch (err: unknown) {
+        const e = err as { response?: { data?: { message?: string } } };
+        toast.error(e.response?.data?.message || "Failed to process refund");
+      } finally {
+        setStatusLoading(false);
+        setOperationAction(null);
+      }
     } finally {
-      setStatusLoading(false);
-      setOperationAction(null);
+      opInFlightRef.current = false;
     }
   };
   if (loading) return <div className="p-8 text-center text-on-surface-variant">Loading order details...</div>;
@@ -918,6 +963,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   if (!data) return <div className="p-8 text-on-surface-variant">Order not found</div>;
 
   const { order, payment, paymentAttempts } = data;
+  const canRefundAction = can(adminPerms, "canRefund");
+  const canManageOrdersAction = canManage(adminPerms, "orders");
 
   // Order Lifecycle Timeline Stage helper
   const getTimelineStages = () => {
@@ -1039,7 +1086,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
             <span>{downloadingInvoice ? "Generating..." : "Tax Invoice"}</span>
           </button>
 
-          {order.isArchived ? (
+          {canManageOrdersAction && order.isArchived ? (
             <button
               type="button"
               onClick={() => handleToggleArchive(false)}
@@ -1052,7 +1099,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               </span>
               <span>{operationAction === "restore_order" ? "Restoring..." : "Restore Order"}</span>
             </button>
-          ) : isOrderArchivable(order) ? (
+          ) : canManageOrdersAction && isOrderArchivable(order) ? (
             <button
               type="button"
               onClick={() => handleToggleArchive(true)}
@@ -1068,7 +1115,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
           ) : null}
 
           {/* Routine Workflow Progress Actions */}
-          {order.status === 'CONFIRMED' && (
+          {canManageOrdersAction && order.status === 'CONFIRMED' && (
             <button 
               onClick={() => handleStatusChange('PROCESSING')}
               disabled={statusLoading}
@@ -1084,7 +1131,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               )}
             </button>
           )}
-          {order.status === 'PROCESSING' && (
+          {canManageOrdersAction && order.status === 'PROCESSING' && (
             <button 
               onClick={() => {
                 setDispatchMode("MANUAL");
@@ -1098,7 +1145,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               <span>Manual Dispatch (Offline)</span>
             </button>
           )}
-          {order.status === 'SHIPPED' && (
+          {canManageOrdersAction && order.status === 'SHIPPED' && (
             <button 
               onClick={async () => {
                 const confirmed = await appConfirm({
@@ -1137,12 +1184,12 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
           {/* Sensitive / Destructive Actions (Grouped & Visually Distinct) */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && (
+            {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && canManageOrdersAction && canRefundAction && (
               <button
                 type="button"
                 onClick={handleIssueRefund}
                 disabled={statusLoading}
-                className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg font-mono text-xs uppercase font-bold hover:bg-amber-500/20 transition-colors flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg font-mono text-xs uppercase font-bold hover:bg-amber-500/20 active:scale-[0.97] transition-colors flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
                 title="Initiate refund via payment gateway"
               >
                 <span className={`material-symbols-outlined text-[18px] text-amber-600 dark:text-amber-400 ${operationAction === "refund" ? "animate-spin" : ""}`}>
@@ -1151,7 +1198,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 <span>{operationAction === "refund" ? "Processing Refund..." : "Issue Refund"}</span>
               </button>
             )}
-            {['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && (
+            {['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && canManageOrdersAction && canRefundAction && (
               <>
                 <button 
                   type="button"
@@ -1358,7 +1405,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                {['UNALLOCATED', 'ALLOCATED'].includes(fulfillment.status) && (
+                {canManageOrdersAction && ['UNALLOCATED', 'ALLOCATED'].includes(fulfillment.status) && (
                   <button
                     onClick={handlePickFulfillment}
                     disabled={statusLoading}
@@ -1371,7 +1418,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   </button>
                 )}
 
-                {['PICKED'].includes(fulfillment.status) && (
+                {canManageOrdersAction && ['PICKED'].includes(fulfillment.status) && (
                   <button
                     onClick={handlePackFulfillment}
                     disabled={statusLoading}
@@ -1384,7 +1431,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   </button>
                 )}
 
-                {['PACKED'].includes(fulfillment.status) && (
+                {canManageOrdersAction && ['PACKED'].includes(fulfillment.status) && (
                   <>
                     <button
                       onClick={() => handleQCFulfillment("PASSED")}
@@ -1409,7 +1456,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   </>
                 )}
 
-                {['QC_PASSED'].includes(fulfillment.status) && (
+                {canManageOrdersAction && ['QC_PASSED'].includes(fulfillment.status) && (
                   <button
                     onClick={handleReadyToShipFulfillment}
                     disabled={statusLoading}
@@ -1434,30 +1481,34 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   const isRunningQuick = operationAction === "quick_ready_to_ship";
                   return (
                     <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                      <button
-                        type="button"
-                        onClick={handleQuickReadyToShip}
-                        disabled={statusLoading || !isPaid}
-                        title={
-                          !isPaid
-                            ? "Payment must be PAID first"
-                            : "Run Pick, Pack, QC Pass, and Ready to Ship in one click"
-                        }
-                        className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-label-caps text-xs hover:bg-emerald-700 transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                      >
-                        <span className={`material-symbols-outlined text-[16px] ${isRunningQuick ? "animate-spin" : ""}`}>
-                          {isRunningQuick ? "sync" : "bolt"}
-                        </span>
-                        <span>
-                          {isRunningQuick
-                            ? quickReadyProgress || "Picking…"
-                            : "Quick Ready to Ship"}
-                        </span>
-                      </button>
-                      {!isPaid && (
-                        <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
-                          Payment must be PAID first
-                        </span>
+                      {canManageOrdersAction && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleQuickReadyToShip}
+                            disabled={statusLoading || !isPaid}
+                            title={
+                              !isPaid
+                                ? "Payment must be PAID first"
+                                : "Run Pick, Pack, QC Pass, and Ready to Ship in one click"
+                            }
+                            className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-label-caps text-xs hover:bg-emerald-700 transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <span className={`material-symbols-outlined text-[16px] ${isRunningQuick ? "animate-spin" : ""}`}>
+                              {isRunningQuick ? "sync" : "bolt"}
+                            </span>
+                            <span>
+                              {isRunningQuick
+                                ? quickReadyProgress || "Picking…"
+                                : "Quick Ready to Ship"}
+                            </span>
+                          </button>
+                          {!isPaid && (
+                            <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
+                              Payment must be PAID first
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                   );
@@ -1480,6 +1531,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               destinationPostalCode={order.shippingAddress?.postalCode}
               fulfillment={fulfillment}
               onPackageConfirmed={fetchOrder}
+              canManageOrders={canManageOrdersAction}
             />
           )}
 
@@ -1570,7 +1622,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                               <span className="material-symbols-outlined text-[13px]">inventory_2</span>
                               <span>Verify Variant Stock</span>
                             </button>
-                            {['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && (item.quantity - (item.cancelledQuantity || 0) > 0) && (
+                            {canManageOrdersAction && canRefundAction && ['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && (item.quantity - (item.cancelledQuantity || 0) > 0) && (
                               <button
                                 type="button"
                                 onClick={() => handleOpenCancelItemsModal(item._id)}
@@ -1691,21 +1743,23 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                         disabled={shipmentAction !== null}
                         className="flex-1 min-w-0 min-h-[38px] px-3 py-2 bg-surface-bright border border-outline-variant/30 rounded-lg font-mono text-xs text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
                       />
-                      <button
-                        type="button"
-                        onClick={handleRequestPickup}
-                        disabled={shipmentAction !== null || !pickupDate}
-                        className="min-h-[38px] px-4 py-2 bg-primary text-on-primary rounded-lg font-label-caps text-[11px] uppercase font-bold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <span className={`material-symbols-outlined text-[16px] ${shipmentAction === "pickup" ? "animate-spin" : ""}`}>
-                          {shipmentAction === "pickup" ? "sync" : "event_available"}
-                        </span>
-                        {shipmentAction === "pickup"
-                          ? "Requesting..."
-                          : shipment.status === "PICKUP_REQUESTED"
-                          ? "Re-schedule Pickup"
-                          : "Schedule Pickup"}
-                      </button>
+                      {canManageOrdersAction && (
+                        <button
+                          type="button"
+                          onClick={handleRequestPickup}
+                          disabled={shipmentAction !== null || !pickupDate}
+                          className="min-h-[38px] px-4 py-2 bg-primary text-on-primary rounded-lg font-label-caps text-[11px] uppercase font-bold hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span className={`material-symbols-outlined text-[16px] ${shipmentAction === "pickup" ? "animate-spin" : ""}`}>
+                            {shipmentAction === "pickup" ? "sync" : "event_available"}
+                          </span>
+                          {shipmentAction === "pickup"
+                            ? "Requesting..."
+                            : shipment.status === "PICKUP_REQUESTED"
+                            ? "Re-schedule Pickup"
+                            : "Schedule Pickup"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1771,7 +1825,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                     </div>
                   )}
 
-                  {shipmentProviderIsIntegrated && shipment.status !== "CANCELLED" && (
+                  {canManageOrdersAction && shipmentProviderIsIntegrated && shipment.status !== "CANCELLED" && (
                     <button
                       type="button"
                       onClick={handleRefreshTracking}
@@ -1890,7 +1944,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 )}
 
                 {/* Cancel Shipment: Demoted & Positioned Safely at Bottom */}
-                {canCancelShipment && (
+                {canManageOrdersAction && canCancelShipment && (
                   <div className="pt-3 mt-3 border-t border-outline-variant/20 flex justify-end">
                     <button
                       type="button"
@@ -1924,7 +1978,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               </span>
             </div>
 
-            <form onSubmit={handleAddStaffNote} className="space-y-2.5">
+            {canManageOrdersAction && (
+              <form onSubmit={handleAddStaffNote} className="space-y-2.5">
               <textarea
                 rows={2}
                 value={staffNoteInput}
@@ -1950,6 +2005,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 </button>
               </div>
             </form>
+            )}
 
             {(() => {
               const staffNotes = [...(order.staffNotes || [])].sort(
@@ -2253,17 +2309,19 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                           <span className="text-[10px] text-amber-700/70 dark:text-amber-400/70">
                             {latestRefund?.createdAt ? `Initiated: ${new Date(latestRefund.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
                           </span>
-                          <button
-                            type="button"
-                            onClick={handleSyncRefunds}
-                            disabled={syncingRefunds}
-                            className="px-2.5 py-1 text-[11px] font-semibold bg-amber-200 hover:bg-amber-300 text-amber-900 rounded border border-amber-400/50 flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
-                          >
-                            <span className={`material-symbols-outlined text-[14px] ${syncingRefunds ? 'animate-spin' : ''}`}>
-                              sync
-                            </span>
-                            {syncingRefunds ? "Checking..." : "Sync Refund Status"}
-                          </button>
+                          {canManageOrdersAction && canRefundAction && (
+                            <button
+                              type="button"
+                              onClick={handleSyncRefunds}
+                              disabled={syncingRefunds}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-amber-200 hover:bg-amber-300 text-amber-900 rounded border border-amber-400/50 flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <span className={`material-symbols-outlined text-[14px] ${syncingRefunds ? 'animate-spin' : ''}`}>
+                                sync
+                              </span>
+                              {syncingRefunds ? "Checking..." : "Sync Refund Status"}
+                            </button>
+                          )}
                         </div>
                         {syncRefundsMessage && (
                           <div className="p-2 bg-amber-100/90 rounded text-[11px] text-amber-900 font-medium border border-amber-300/50 mt-1">
@@ -2279,7 +2337,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                           <span className="font-label-caps text-[11px] font-bold text-on-surface-variant uppercase tracking-wider block">
                             Refunds Issued ({refunds.length})
                           </span>
-                          {hasPending && !syncingRefunds && (
+                          {canManageOrdersAction && canRefundAction && hasPending && !syncingRefunds && (
                             <button
                               type="button"
                               onClick={handleSyncRefunds}
@@ -2654,13 +2712,15 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={statusLoading}
-                  className="px-5 py-2 bg-primary text-on-primary font-mono text-xs uppercase font-bold tracking-wider rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
-                >
-                  {statusLoading ? "Creating..." : "Confirm & Dispatch"}
-                </button>
+                {canManageOrdersAction && (
+                  <button
+                    type="submit"
+                    disabled={statusLoading}
+                    className="px-5 py-2 bg-primary text-on-primary font-mono text-xs uppercase font-bold tracking-wider rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                  >
+                    {statusLoading ? "Creating..." : "Confirm & Dispatch"}
+                  </button>
+                )}
               </div>
             </form>
           </div>
@@ -2822,21 +2882,23 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               >
                 Close
               </button>
-              <button
-                type="button"
-                onClick={handleAdminCancelItems}
-                disabled={cancelItemsLoading}
-                className="px-5 py-2 bg-error-container/20 text-error border border-error/30 hover:bg-error-container/30 font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
-              >
-                {cancelItemsLoading ? (
-                  <>
-                    <span className="material-symbols-outlined text-[16px] animate-spin">sync</span>
-                    <span>Cancelling Items...</span>
-                  </>
-                ) : (
-                  <span>Confirm Item Cancellation</span>
-                )}
-              </button>
+              {canManageOrdersAction && canRefundAction && (
+                <button
+                  type="button"
+                  onClick={handleAdminCancelItems}
+                  disabled={cancelItemsLoading}
+                  className="px-5 py-2 bg-error-container/20 text-error border border-error/30 hover:bg-error-container/30 font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  {cancelItemsLoading ? (
+                    <>
+                      <span className="material-symbols-outlined text-[16px] animate-spin">sync</span>
+                      <span>Cancelling Items...</span>
+                    </>
+                  ) : (
+                    <span>Confirm Item Cancellation</span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>

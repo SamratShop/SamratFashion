@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 const SLUG_PATTERN = /^[a-z0-9-]+$/i;
 
 function isAuthorized(request: NextRequest): boolean {
-  const expectedSecret = process.env.REVALIDATE_SECRET?.trim();
+  const expectedSecret = process.env.FRONTEND_REVALIDATE_SECRET?.trim();
   if (!expectedSecret) {
     return false;
   }

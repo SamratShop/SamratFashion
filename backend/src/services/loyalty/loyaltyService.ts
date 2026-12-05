@@ -14,6 +14,7 @@ import { AppError } from "../../utils/AppError";
 import { CUSTOMER_LOYALTY_EARN_RATE, getReturnWindowDays } from "../../utils/returnWindow";
 import { getStoreSettings } from "../storeSettingsService";
 import { isTransactionSupported } from "../coupon/couponReservationService";
+import { isStrictProductionOrStaging } from "../../config/env";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -67,6 +68,14 @@ async function runWithOptionalTransaction<T>(
   fn: (session?: mongoose.ClientSession) => Promise<T>
 ): Promise<T> {
   if (!isTransactionSupported()) {
+    if (isStrictProductionOrStaging()) {
+      throw new AppError(
+        "Database transactions are required for loyalty ledger operations in strict environments",
+        500,
+        "TRANSACTIONS_REQUIRED"
+      );
+    }
+    console.warn("[LOYALTY] MongoDB transactions unsupported; executing non-transactional fallback");
     return fn(undefined);
   }
   const session = await mongoose.startSession();
@@ -117,14 +126,15 @@ export async function reserveLoyaltyPointsForOrder(params: {
 
     const balanceAfter = ledgerBalance - points;
     if (!updatedUser) {
-      const refreshedUser = await User.findByIdAndUpdate(
-        userObjId,
-        { $set: { loyaltyPointsBalance: balanceAfter } },
-        { returnDocument: "after", session: session || undefined }
-      );
-      if (!refreshedUser) {
+      const userExists = await User.exists({ _id: userObjId }).session(session || null);
+      if (!userExists) {
         throw new AppError("User not found", 404, "NOT_FOUND");
       }
+      throw new AppError(
+        "Insufficient loyalty balance or concurrent redemption in progress",
+        400,
+        "INSUFFICIENT_LOYALTY_POINTS"
+      );
     }
 
     try {
@@ -218,14 +228,17 @@ export async function restoreLoyaltyPointsForOrder(
       const currentLedger = await getLedgerBalance(redeemTx.userId, session);
       const balanceAfter = currentLedger + delta;
 
-      await LoyaltyTransaction.updateOne(
-        { _id: existingReversal._id },
+      const updatedRev = await LoyaltyTransaction.findOneAndUpdate(
+        { _id: existingReversal._id, points: existingReversal.points },
         {
           $inc: { points: delta },
           $set: { balanceAfter, reason },
         },
-        { session: session || undefined }
+        { session: session || undefined, returnDocument: "after" }
       );
+      if (!updatedRev) {
+        throw new AppError("Concurrent loyalty restore detected; please retry", 409, "LOYALTY_CONFLICT");
+      }
 
       await User.updateOne(
         { _id: redeemTx.userId },
@@ -258,7 +271,13 @@ export async function restoreLoyaltyPointsForOrder(
       );
     } catch (err) {
       if (isMongoDuplicateKeyError(err)) {
-        return { restored: 0 };
+        const dupRow = await LoyaltyTransaction.findOne({
+          orderId: orderObjId,
+          userId: redeemTx.userId,
+          type: LoyaltyTransactionType.REVERSAL,
+          source: LoyaltyTransactionSource.ORDER_CANCELLATION,
+        }).session(session || null);
+        return { restored: dupRow ? Math.max(0, dupRow.points) : 0 };
       }
       throw err;
     }
@@ -374,13 +393,24 @@ export async function creditLoyaltyForOrder(
     return { customerCredited: 0, influencerCredited: 0 };
   }
 
-  // Earn base = final amount actually paid after coupon discount and after points redeemed
+  // Earn base = product subtotal after coupon discount, loyalty points redeemed, and cancelled value (excludes shipping)
   const storeSettings = await getStoreSettings();
   const earnRate =
     typeof storeSettings.customerLoyaltyEarnPercent === "number"
       ? Math.min(100, Math.max(0, storeSettings.customerLoyaltyEarnPercent)) / 100
       : CUSTOMER_LOYALTY_EARN_RATE;
-  const earnBase = Math.max(0, order.total);
+  const effSubtotal =
+    order.initialSubtotal !== undefined && order.initialSubtotal > 0
+      ? order.initialSubtotal
+      : (order.subtotal || 0);
+  const effDiscount =
+    order.initialDiscount !== undefined ? order.initialDiscount : (order.discount || 0);
+  const effPoints =
+    order.initialLoyaltyPointsUsed !== undefined
+      ? order.initialLoyaltyPointsUsed
+      : (order.loyaltyPointsUsed || 0);
+  const cancelledVal = (order.items || []).reduce((s, it) => s + (it.cancelledValue || 0), 0);
+  const earnBase = Math.max(0, effSubtotal - effDiscount - effPoints - cancelledVal);
   const customerPoints = Math.floor(earnBase * earnRate);
 
   let customerCredited = 0;
@@ -397,12 +427,18 @@ export async function creditLoyaltyForOrder(
 
   let influencerCredited = 0;
   if (order.couponId) {
-    const coupon = await Coupon.findById(order.couponId).lean();
-    if (coupon && coupon.influencerUserId && coupon.influencerUserId.toString() !== order.userId.toString()) {
-      const rewardType = coupon.influencerRewardType || storeSettings.defaultInfluencerRewardType || DiscountType.PERCENTAGE;
+    // Prefer checkout-time influencer snapshot on Order; fall back to live Coupon only for legacy pre-snapshot orders
+    const hasSnapshot = order.influencerUserId !== undefined;
+    const legacyCoupon = hasSnapshot ? null : await Coupon.findById(order.couponId).lean();
+    const influencerUserId = hasSnapshot ? order.influencerUserId : legacyCoupon?.influencerUserId;
+    const snapRewardType = hasSnapshot ? order.influencerRewardType : legacyCoupon?.influencerRewardType;
+    const snapRewardValue = hasSnapshot ? order.influencerRewardValue : legacyCoupon?.influencerRewardValue;
+
+    if (influencerUserId && influencerUserId.toString() !== order.userId.toString()) {
+      const rewardType = snapRewardType || storeSettings.defaultInfluencerRewardType || DiscountType.PERCENTAGE;
       const rawRewardValue =
-        typeof coupon.influencerRewardValue === "number" && coupon.influencerRewardValue > 0
-          ? coupon.influencerRewardValue
+        typeof snapRewardValue === "number" && snapRewardValue > 0
+          ? snapRewardValue
           : (storeSettings.defaultInfluencerRewardValue ?? 5);
       const rewardValue =
         rewardType === DiscountType.PERCENTAGE ? Math.min(100, rawRewardValue) : rawRewardValue;
@@ -415,12 +451,12 @@ export async function creditLoyaltyForOrder(
 
         if (influencerPoints > 0) {
           const granted = await grantEarnTransaction({
-            userId: new mongoose.Types.ObjectId(coupon.influencerUserId.toString()),
+            userId: new mongoose.Types.ObjectId(influencerUserId.toString()),
             orderId: orderObjId,
-            couponId: new mongoose.Types.ObjectId(coupon._id.toString()),
+            couponId: new mongoose.Types.ObjectId(order.couponId.toString()),
             source: LoyaltyTransactionSource.INFLUENCER_COMMISSION,
             points: influencerPoints,
-            reason: `Influencer reward (${coupon.code}) on order ${order.orderNumber}`,
+            reason: `Influencer reward (${order.couponCode || legacyCoupon?.code || 'COUPON'}) on order ${order.orderNumber}`,
           });
           if (granted) influencerCredited = influencerPoints;
         }
@@ -483,14 +519,17 @@ export async function clawbackEarnedLoyaltyForOrder(
       const balanceAfter = Math.max(0, currentLedger - delta);
 
       if (existingClawback) {
-        await LoyaltyTransaction.updateOne(
-          { _id: existingClawback._id },
+        const updatedClaw = await LoyaltyTransaction.findOneAndUpdate(
+          { _id: existingClawback._id, points: existingClawback.points },
           {
             $inc: { points: -delta },
             $set: { balanceAfter, reason },
           },
-          { session: session || undefined }
+          { session: session || undefined, returnDocument: "after" }
         );
+        if (!updatedClaw) {
+          throw new AppError("Concurrent loyalty clawback detected; please retry", 409, "LOYALTY_CONFLICT");
+        }
       } else {
         try {
           await LoyaltyTransaction.create(
@@ -620,14 +659,9 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
 
   const earnRatePercent =
     typeof storeSettings.customerLoyaltyEarnPercent === "number"
-      ? Math.min(100, Math.max(0, storeSettings.customerLoyaltyEarnPercent))
+      ? Math.min(100, Math.max(0, storeSettings.customerLoyaltyEarnPercent)) / 100 * 100
       : CUSTOMER_LOYALTY_EARN_RATE * 100;
   const earnRate = earnRatePercent / 100;
-
-  // Keep cached User.loyaltyPointsBalance aligned
-  await User.updateOne({ _id: userObjId }, { $set: { loyaltyPointsBalance: balance } }).catch((err) => {
-    console.error(`[LOYALTY] Failed to sync cached loyaltyPointsBalance for user ${userObjId}:`, err);
-  });
 
   const creditedOrderIds = new Set(
     ledgerRows

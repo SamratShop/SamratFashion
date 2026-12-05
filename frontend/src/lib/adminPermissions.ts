@@ -164,6 +164,14 @@ export function getModuleForPath(pathname: string): AdminModule | "team" | null 
     return "dashboard";
   }
 
+  // Secondary routes that map to an existing admin module
+  if (cleanPath === "/admin/influencers" || cleanPath.startsWith("/admin/influencers/")) {
+    return "coupons";
+  }
+  if (cleanPath === "/admin/cms/banners" || cleanPath.startsWith("/admin/cms/banners/")) {
+    return "banners";
+  }
+
   // Match sub-routes
   for (const { module, href } of ORDERED_MODULE_ROUTES) {
     if (href === "/admin") continue;
@@ -239,4 +247,24 @@ export async function resolveAdminLandingRoute(): Promise<string> {
   } catch {
     return "/admin";
   }
+}
+
+export type SensitiveActionKey = keyof AdminPermissionsData["sensitiveActions"];
+
+export function canManage(
+  permData: AdminPermissionsData | null | undefined,
+  module: AdminModule
+): boolean {
+  if (!permData) return false;
+  if (permData.isSuperAdmin) return true;
+  return permData.permissions?.[module] === "manage";
+}
+
+export function can(
+  permData: AdminPermissionsData | null | undefined,
+  action: SensitiveActionKey
+): boolean {
+  if (!permData) return false;
+  if (permData.isSuperAdmin) return true;
+  return Boolean(permData.sensitiveActions?.[action]);
 }

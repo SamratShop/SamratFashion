@@ -12,6 +12,7 @@ export interface IRecoveryStatus extends Document {
   refundsRecoveredCount: number;
   cancellationsRecoveredCount?: number;
   expiredOrdersCount?: number;
+  expiredReservationsReleasedCount?: number;
   activeLocksCount: number;
   executionErrors: string[];
   createdAt: Date;
@@ -36,6 +37,7 @@ const recoveryStatusSchema = new Schema<IRecoveryStatus>(
     refundsRecoveredCount: { type: Number, default: 0 },
     cancellationsRecoveredCount: { type: Number, default: 0 },
     expiredOrdersCount: { type: Number, default: 0 },
+    expiredReservationsReleasedCount: { type: Number, default: 0 },
     activeLocksCount: { type: Number, default: 0 },
     executionErrors: [{ type: String }],
   },

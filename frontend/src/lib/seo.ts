@@ -8,7 +8,7 @@ export const SITE_CONFIG = {
   legalName: "Virasat Club",
   url: SITE_URL,
   description:
-    "Shop tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
+    "Shop tailored Indian menswear, classic Nehru jackets, Safari-style Modi vests, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
   defaultTitle: "Virasat Club | Premium Indian Menswear & Apparel",
   titleTemplate: "%s | Virasat Club",
   telephone: "+91-62621-27724",
@@ -46,7 +46,9 @@ export const GEO_METADATA_OTHER = {
  * Returns Schema.org JSON-LD for Organization & Local/Online Clothing Store.
  * Establishes Google Knowledge Graph entity and Indian geo-location trust.
  */
-export function getOrganizationJsonLd() {
+export function getOrganizationJsonLd(
+  products?: Array<{ basePrice?: number; salePrice?: number; price?: number }>
+) {
   return {
     "@context": "https://schema.org",
     "@type": ["ClothingStore", "OnlineStore"],
@@ -59,8 +61,7 @@ export function getOrganizationJsonLd() {
     description: SITE_CONFIG.description,
     telephone: SITE_CONFIG.telephone,
     email: SITE_CONFIG.email,
-    // Live catalog range is ₹400 (Modi jacket) to ₹500 (Nehru jacket). Update this string if the catalog range changes.
-    priceRange: "₹400 - ₹500",
+    priceRange: formatPriceRangeFromProducts(products || []),
     currenciesAccepted: "INR",
     paymentAccepted: "UPI, Credit Card, Debit Card, Net Banking, Wallets, Razorpay",
     address: {
@@ -397,7 +398,7 @@ export function getCategoryFaqs(categorySlug?: string): Array<{ q: string; a: st
   return [
     {
       q: "What garments are included in the Virasat Club menswear collection?",
-      a: "Our collection features tailored 4-pocket Nehru jackets, coti, Modi vests, and festive Indian menswear handcrafted with breathable woven textures and structured bandhgala collars.",
+      a: "Our collection features tailored Nehru jackets, 4-pocket Safari-style Modi vests, coti, and festive Indian menswear handcrafted with breathable woven textures and structured bandhgala collars.",
     },
     {
       q: "How do I select the right garment size?",
@@ -499,12 +500,30 @@ export function getFaqPageJsonLd(faqs: Array<{ q: string; a: string }>, descript
   };
 }
 
+export function formatPriceRangeFromProducts(
+  products: Array<{ basePrice?: number; salePrice?: number; price?: number }>
+): string {
+  const prices = products
+    .map((p) => {
+      const val = typeof p.salePrice === "number" && p.salePrice > 0 ? p.salePrice : p.basePrice ?? p.price;
+      return typeof val === "number" && Number.isFinite(val) && val > 0 ? Math.round(val) : null;
+    })
+    .filter((v): v is number => v !== null);
+  if (prices.length === 0) return "₹899 - ₹1,049";
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const fmt = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+  return min === max ? fmt(min) : `${fmt(min)} - ${fmt(max)}`;
+}
+
 /**
- * Returns the standard 5 FAQs for product detail pages (PDP),
+ * Returns 5 FAQs tailored to the product type (Safari/Modi jacket vs Nehru jacket),
  * dynamically incorporating actual variant sizes for the product.
- * Each answer is tailored to a featured-snippet friendly 40-60 word length.
  */
 export function getProductFaqs(product?: {
+  name?: string;
+  slug?: string;
+  category?: { name?: string; slug?: string } | string;
   variants?: Array<{ size?: string }>;
 }): Array<{ q: string; a: string }> {
   const sizes = Array.from(
@@ -515,11 +534,17 @@ export function getProductFaqs(product?: {
     )
   );
   const sizeText = sizes.length > 0 ? ` (sizes ${sizes.join(", ")})` : "";
+  const descriptor = `${product?.slug || ""} ${product?.name || ""} ${
+    typeof product?.category === "string" ? product.category : product?.category?.slug || product?.category?.name || ""
+  }`.toLowerCase();
+  const isSafari = /safari|modi|olive/.test(descriptor);
+  const isNehru = !isSafari && /nehru/.test(descriptor);
+  const garmentLabel = isSafari ? "Safari jacket" : isNehru ? "Nehru jacket" : "jacket";
 
   return [
     {
-      q: "How do I choose the right Nehru jacket size?",
-      a: `To choose your ideal Nehru jacket size, measure around the fullest part of your chest over a shirt or lightweight kurta and consult our Size Guide${sizeText}. For a modern tailored silhouette, select your exact chest measurement; if you prefer comfortable layering over heavier festive garments, consider choosing one size up.`,
+      q: `How do I choose the right ${garmentLabel} size?`,
+      a: `To choose your ideal ${garmentLabel} size, measure around the fullest part of your chest over a shirt or lightweight kurta and consult our Size Guide${sizeText}. For a modern tailored silhouette, select your exact chest measurement; if you prefer comfortable layering over heavier festive garments, consider choosing one size up.`,
     },
     {
       q: "What is the return policy?",
@@ -534,8 +559,8 @@ export function getProductFaqs(product?: {
       a: "We offer 100% encrypted prepaid checkout powered by Razorpay. We accept all major UPI applications (Google Pay, PhonePe, Paytm, BHIM), all credit and debit cards (Visa, MasterCard, RuPay), NetBanking, and mobile wallets. Cash on Delivery is currently unavailable to guarantee swift contactless express dispatch across India.",
     },
     {
-      q: "How do I care for my Nehru jacket?",
-      a: "Dry clean recommended to preserve the collar canvas fusing, shoulder posture, and textured weave of your Nehru jacket. Alternatively, gentle hand wash in cold water using mild liquid detergent is suitable. Always dry in shade and warm iron on the reverse side.",
+      q: `How do I care for my ${garmentLabel}?`,
+      a: `Dry clean recommended to preserve the collar canvas fusing, shoulder posture, and textured weave of your ${garmentLabel}. Alternatively, gentle hand wash in cold water using mild liquid detergent is suitable. Always dry in shade and warm iron on the reverse side.`,
     },
   ];
 }

@@ -92,8 +92,9 @@ export async function triggerFrontendRevalidation(slug?: string): Promise<void> 
     });
 
     if (!response.ok) {
+      const bodySnippet = await response.text().catch(() => "");
       console.error(
-        `[Revalidate] Frontend revalidation failed for slug "${cleanSlug}": HTTP ${response.status}`
+        `[Revalidate] Frontend revalidation failed for slug "${cleanSlug}": HTTP ${response.status} ${bodySnippet.slice(0, 200)}`
       );
     }
   } catch (error) {

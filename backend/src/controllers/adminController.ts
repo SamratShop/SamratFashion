@@ -2222,10 +2222,14 @@ export const adminCancelOrderItems = async (req: AuthRequest, res: Response) => 
       overrideReason = reasonCandidate;
     }
 
+    const headerIdemKey = typeof req.headers?.['idempotency-key'] === 'string'
+      ? req.headers['idempotency-key'].trim().slice(0, 128)
+      : undefined;
+
     const result = await cancelOrderItemsWithRefund({
       orderId: id,
       items,
-      operationId: body.operationId,
+      operationId: headerIdemKey || body.operationId,
       actorId: req.user.id,
       actorRole: req.user.role,
       reason: body.reason || 'Admin cancelled items',

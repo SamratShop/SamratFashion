@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import axios from "axios";
 import { api } from "@/lib/api";
 import { appConfirm } from "@/lib/dialog";
+import { fetchAdminPermissions, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 import {
   type RawProduct,
   type RawVariant,
@@ -183,6 +184,13 @@ function AdminProductsContent() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [actionSuccess, setActionSuccess] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+
+  useEffect(() => {
+    fetchAdminPermissions().then(setPerms).catch(() => {});
+  }, []);
+
+  const canManageProducts = canManage(perms, "products");
 
   // Expanded product IDs for inline variant drawers
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -492,18 +500,20 @@ function AdminProductsContent() {
             >
               <span className="material-symbols-outlined text-[18px]">warehouse</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => handleDeleteProduct(p._id, p.name)}
-              disabled={deletingId === p._id}
-              className="p-2.5 bg-surface-container border border-outline-variant/40 text-outline hover:text-error hover:border-error/40 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0 disabled:opacity-50 cursor-pointer"
-              title="Delete Product"
-              aria-label="Delete Product"
-            >
-              <span className="material-symbols-outlined text-[18px]">
-                {deletingId === p._id ? "hourglass_empty" : "delete"}
-              </span>
-            </button>
+            {canManageProducts && (
+              <button
+                type="button"
+                onClick={() => handleDeleteProduct(p._id, p.name)}
+                disabled={deletingId === p._id}
+                className="p-2.5 bg-surface-container border border-outline-variant/40 text-outline hover:text-error hover:border-error/40 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0 disabled:opacity-50 cursor-pointer"
+                title="Delete Product"
+                aria-label="Delete Product"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {deletingId === p._id ? "hourglass_empty" : "delete"}
+                </span>
+              </button>
+            )}
           </div>
 
           {isExpanded && (
@@ -773,18 +783,20 @@ function AdminProductsContent() {
                           <span className="material-symbols-outlined text-[18px]">warehouse</span>
                         </Link>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProduct(p._id, p.name)}
-                          disabled={deletingId === p._id}
-                          className="p-1.5 text-outline hover:text-error hover:bg-error-container/10 rounded transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error cursor-pointer"
-                          title="Delete Product"
-                          aria-label={`Delete ${p.name}`}
-                        >
-                          <span className="material-symbols-outlined text-[18px]">
-                            {deletingId === p._id ? "hourglass_empty" : "delete"}
-                          </span>
-                        </button>
+                        {canManageProducts && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(p._id, p.name)}
+                            disabled={deletingId === p._id}
+                            className="p-1.5 text-outline hover:text-error hover:bg-error-container/10 rounded transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error cursor-pointer"
+                            title="Delete Product"
+                            aria-label={`Delete ${p.name}`}
+                          >
+                            <span className="material-symbols-outlined text-[18px]">
+                              {deletingId === p._id ? "hourglass_empty" : "delete"}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -29,6 +29,7 @@ import pricingRoutes from "./routes/pricingRoutes";
 import healthRoutes from "./routes/healthRoutes";
 import opsRoutes from "./routes/opsRoutes";
 import loyaltyRoutes from "./routes/loyaltyRoutes";
+import newsletterRoutes from "./routes/newsletterRoutes";
 
 import { validateProductionEnv, validateMandatorySecrets, isStrictProductionOrStaging } from "./config/env";
 import { globalLimiter, catalogLimiter, webhookLimiter } from "./middleware/rateLimiters";
@@ -242,6 +243,7 @@ app.use("/uploads", (err: any, _req: Request, res: Response, next: NextFunction)
 // Health Routes
 app.use("/health", healthRoutes);
 app.use("/api/health", healthRoutes);
+app.use("/api/v1/health", healthRoutes);
 
 // Operational health + cron-triggered recovery (shared-secret authenticated).
 // Required on serverless hosts where the embedded scheduler cannot run.
@@ -269,6 +271,7 @@ app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/addresses", addressRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/loyalty", loyaltyRoutes);
+app.use("/api/newsletter", newsletterRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/pricing", pricingRoutes);
 app.use("/api/reviews", reviewRoutes);

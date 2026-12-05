@@ -390,6 +390,74 @@ export async function processSupportedWebhookEvent(
 ): Promise<WebhookProcessingResult> {
   const pObj = payload.payload as Record<string, unknown> | undefined;
 
+  if (eventType === 'payment.authorized') {
+    const paymentEntity = (pObj?.payment as Record<string, unknown> | undefined)?.entity as {
+      order_id?: unknown;
+      id?: unknown;
+      amount?: unknown;
+      currency?: unknown;
+    } | undefined;
+    if (
+      typeof paymentEntity?.order_id !== 'string' ||
+      !paymentEntity.order_id ||
+      typeof paymentEntity.id !== 'string' ||
+      !paymentEntity.id
+    ) {
+      return {
+        outcome: 'RECONCILIATION_REQUIRED',
+        reason: 'Authorized payment event is missing its gateway order or payment identity',
+      };
+    }
+
+    const gatewayOrderId = paymentEntity.order_id;
+    const gatewayPaymentId = paymentEntity.id;
+    const gatewayCurrency =
+      typeof paymentEntity.currency === 'string' && paymentEntity.currency.trim()
+        ? paymentEntity.currency.trim().toUpperCase()
+        : 'INR';
+
+    const attempt = await PaymentAttempt.findOne({ razorpayOrderId: gatewayOrderId }).lean();
+    if (!attempt) {
+      console.error(
+        `[WEBHOOK] CRITICAL: payment.authorized for unknown gateway order ${gatewayOrderId} (payment ${gatewayPaymentId}); manual reconciliation required.`
+      );
+      return {
+        outcome: 'RECONCILIATION_REQUIRED',
+        reason: `No local PaymentAttempt found for authorized order ${gatewayOrderId}`,
+      };
+    }
+
+    const paymentDoc = await Payment.findById(attempt.paymentId);
+    if (paymentDoc && paymentDoc.status === 'PENDING') {
+      paymentDoc.status = 'AUTHORIZED';
+      await paymentDoc.save();
+    }
+
+    const amountInPaise =
+      typeof paymentEntity.amount === 'number' && Number.isFinite(paymentEntity.amount) && paymentEntity.amount > 0
+        ? Math.round(paymentEntity.amount)
+        : Math.round((attempt.amount || 0) * 100);
+
+    try {
+      await razorpayProvider.capturePayment(gatewayPaymentId, amountInPaise, gatewayCurrency);
+    } catch (capErr: unknown) {
+      const msg = capErr instanceof Error ? capErr.message : String(capErr);
+      return {
+        outcome: 'RETRYABLE',
+        reason: `Failed to capture authorized payment ${gatewayPaymentId}: ${msg}`,
+      };
+    }
+
+    const result = await processPaymentSuccess(gatewayOrderId, gatewayPaymentId);
+    if (!result) {
+      return {
+        outcome: 'RETRYABLE',
+        reason: `No matching payment record found for authorized order ${gatewayOrderId}`,
+      };
+    }
+    return { outcome: 'PROCESSED' };
+  }
+
   if (eventType === 'payment.captured' || eventType === 'order.paid') {
     const paymentEntity = (pObj?.payment as Record<string, unknown> | undefined)?.entity as {
       order_id?: unknown;

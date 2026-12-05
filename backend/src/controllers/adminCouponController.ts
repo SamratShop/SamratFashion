@@ -7,7 +7,7 @@ import {
   LoyaltyTransactionStatus,
   LoyaltyTransactionType,
 } from "../models/LoyaltyTransaction";
-import { User } from "../models/User";
+import { User, UserRole } from "../models/User";
 import { AuditLog } from "../models/AuditLog";
 import { AppError } from "../utils/AppError";
 import { normalizeIndianPhone, phoneLookupCandidates } from "../utils/phone";
@@ -23,7 +23,7 @@ async function resolveInfluencerByIdentifier(rawIdentifier: string) {
 
   let user = null;
   if (trimmed.includes("@")) {
-    user = await User.findOne({ email: trimmed.toLowerCase() }).select("_id name email phone");
+    user = await User.findOne({ email: trimmed.toLowerCase() }).select("_id name email phone role");
   } else {
     const canonicalPhone = normalizeIndianPhone(trimmed);
     if (!canonicalPhone) {
@@ -34,7 +34,7 @@ async function resolveInfluencerByIdentifier(rawIdentifier: string) {
       );
     }
     user = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } }).select(
-      "_id name email phone"
+      "_id name email phone role"
     );
   }
 
@@ -43,6 +43,14 @@ async function resolveInfluencerByIdentifier(rawIdentifier: string) {
       "No user found for the provided influencer email or mobile number",
       404,
       "INFLUENCER_NOT_FOUND"
+    );
+  }
+
+  if (user.role !== UserRole.CUSTOMER) {
+    throw new AppError(
+      "Only customer accounts can be linked as coupon influencers",
+      400,
+      "INVALID_INFLUENCER_ROLE"
     );
   }
 

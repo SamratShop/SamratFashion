@@ -5,6 +5,7 @@ import {
   SITE_URL,
   GEO_METADATA_OTHER,
   getOrganizationJsonLd,
+  formatPriceRangeFromProducts,
   getWebSiteJsonLd,
   getBreadcrumbJsonLd,
   getProductJsonLd,
@@ -35,7 +36,13 @@ test("getOrganizationJsonLd produces valid Schema.org Organization & ClothingSto
   const jsonLd = getOrganizationJsonLd();
   assert.strictEqual(jsonLd["@context"], "https://schema.org");
   assert.deepStrictEqual(jsonLd["@type"], ["ClothingStore", "OnlineStore"]);
-  assert.strictEqual(jsonLd.priceRange, "₹400 - ₹500");
+  assert.strictEqual(jsonLd.priceRange, "₹899 - ₹1,049");
+  assert.strictEqual(
+    formatPriceRangeFromProducts([{ basePrice: 899 }, { basePrice: 1049 }]),
+    "₹899 - ₹1,049"
+  );
+  const wiredJsonLd = getOrganizationJsonLd([{ basePrice: 1200 }, { basePrice: 2500 }]);
+  assert.strictEqual(wiredJsonLd.priceRange, "₹1,200 - ₹2,500");
   assert.strictEqual(jsonLd.currenciesAccepted, "INR");
   assert.strictEqual(jsonLd.address["@type"], "PostalAddress");
   assert.strictEqual(jsonLd.address.addressCountry, "IN");
@@ -197,6 +204,8 @@ test("getFaqPageJsonLd produces valid FAQPage Schema", () => {
 
 test("getProductFaqs generates 5 PDP FAQs with dynamically derived sizes", () => {
   const productWithVariants = {
+    name: "Classic Mandarin Collar Textured Nehru Jacket",
+    slug: "classic-mandarin-collar-textured-nehru-jacket",
     variants: [
       { size: "S", color: "Warm White" },
       { size: "M", color: "Warm White" },
@@ -212,4 +221,12 @@ test("getProductFaqs generates 5 PDP FAQs with dynamically derived sizes", () =>
   assert.ok(faqs[2].a.includes("Orders are dispatched within 24–48 hours"));
   assert.ok(faqs[3].a.includes("Cash on Delivery is currently unavailable"));
   assert.ok(faqs[4].a.includes("Dry clean recommended"));
+
+  const safariFaqs = getProductFaqs({
+    name: "Olive Safari Style Modi Jacket",
+    slug: "olive-safari-style-modi-jacket",
+    variants: [{ size: "M" }],
+  });
+  assert.strictEqual(safariFaqs[0].q, "How do I choose the right Safari jacket size?");
+  assert.strictEqual(safariFaqs[4].q, "How do I care for my Safari jacket?");
 });

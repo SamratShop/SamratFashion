@@ -97,3 +97,17 @@ export function sanitizeProductDescriptionHtml(html: string): string {
     KEEP_CONTENT: true,
   });
 }
+
+/**
+ * Strips all HTML tags (including <script>, <style>, <iframe>) from a
+ * product description before plain-text splitting/rendering on the PDP.
+ */
+export function stripProductDescriptionTags(html: string): string {
+  if (!html) return "";
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [],
+    ALLOWED_ATTR: [],
+    FORBID_TAGS,
+    KEEP_CONTENT: true,
+  });
+}

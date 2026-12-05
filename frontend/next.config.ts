@@ -192,8 +192,22 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
+    const explicitBackendOrigin = process.env.BACKEND_API_ORIGIN?.trim().replace(/\/+$/, "");
+    if (isProduction && explicitBackendOrigin && apiOrigin) {
+      let parsedBackendOrigin = "";
+      try {
+        parsedBackendOrigin = new URL(explicitBackendOrigin).origin;
+      } catch {
+        throw new Error(`Invalid BACKEND_API_ORIGIN: ${explicitBackendOrigin}`);
+      }
+      if (parsedBackendOrigin !== apiOrigin) {
+        throw new Error(
+          `BACKEND_API_ORIGIN (${parsedBackendOrigin}) must match NEXT_PUBLIC_API_URL origin (${apiOrigin})`
+        );
+      }
+    }
     const backendOrigin = (
-      process.env.BACKEND_API_ORIGIN || "https://samratfashion-tbec.onrender.com"
+      explicitBackendOrigin || apiOrigin || "https://samratfashion-tbec.onrender.com"
     ).replace(/\/+$/, "");
     return [
       {

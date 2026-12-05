@@ -30,7 +30,7 @@ test("pdf-lib merges multiple shipping label PDFs into a single multi-page PDF p
   assert.equal(Math.round(parsed.getPage(2).getHeight()), 842);
 });
 
-test("AdminSidebar keeps all 24 navigation items and collapses only Operations & Reporting by default", () => {
+test("AdminSidebar keeps all 25 navigation items and collapses only Operations & Reporting by default", () => {
   const sidebarPath = path.resolve(
     process.cwd(),
     "src/app/(admin)/admin/AdminSidebar.tsx"
@@ -41,7 +41,7 @@ test("AdminSidebar keeps all 24 navigation items and collapses only Operations &
   const navMatch = src.match(/export const navGroups[\s\S]*?\n\];/);
   assert.ok(navMatch, "navGroups definition exists");
   const hrefMatches = navMatch[0].match(/href:\s*"\/admin[^"]*"/g) || [];
-  assert.equal(hrefMatches.length, 24, "All 24 sidebar items remain intact");
+  assert.equal(hrefMatches.length, 25, "All 25 sidebar items remain intact");
 
   // Only Operations & Reporting is collapsible, defaults to false, persisted in localStorage
   assert.ok(src.includes('group.title === "Operations & Reporting"'));

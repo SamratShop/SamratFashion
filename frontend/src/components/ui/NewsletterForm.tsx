@@ -2,15 +2,22 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ArrowRight } from "lucide-react";
+import { CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
+import { api } from "@/lib/api";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 
 export function NewsletterForm() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const trimmed = email.trim();
     if (!trimmed) {
       setError("Please enter your email address");
@@ -21,14 +28,28 @@ export function NewsletterForm() {
       setError("Please enter a valid email address");
       return;
     }
+    if (captchaRequired && !captchaToken) {
+      setError("Please complete the security verification below.");
+      return;
+    }
 
     setError("");
+    setIsSubmitting(true);
     try {
-      localStorage.setItem("threadvibe_newsletter_email", trimmed);
-    } catch {
-      // Ignore localStorage availability errors
+      await api.post("/newsletter/subscribe", {
+        email: trimmed,
+        source: "footer",
+        captchaToken: captchaToken || undefined,
+      });
+      setIsSubmitted(true);
+    } catch (err: unknown) {
+      setCaptchaToken("");
+      setCaptchaResetKey((k) => k + 1);
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(msg || "Could not subscribe right now. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsSubmitted(true);
   };
 
   if (isSubmitted) {
@@ -88,12 +109,26 @@ export function NewsletterForm() {
         />
         <button
           type="submit"
+          disabled={isSubmitting}
+          aria-busy={isSubmitting}
           aria-label="Subscribe to exclusive drops"
-          className="bg-primary text-white px-5 h-11 rounded-r-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary/90 active:scale-95 transition-all shrink-0 min-h-[44px] cursor-pointer"
+          className="bg-primary text-white px-5 h-11 rounded-r-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary/90 active:scale-[0.97] transition-transform duration-150 ease-out shrink-0 min-h-[44px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
         >
-          JOIN
+          {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "JOIN"}
         </button>
       </div>
+      {captchaRequired && (
+        <div className="pt-1">
+          <TurnstileWidget
+            action="newsletter"
+            resetKey={captchaResetKey}
+            onToken={(tok) => {
+              setCaptchaToken(tok);
+              if (error) setError("");
+            }}
+          />
+        </div>
+      )}
       {error && (
         <p id="newsletter-error" role="alert" className="text-red-400 font-mono text-[11px] pt-0.5">
           {error}

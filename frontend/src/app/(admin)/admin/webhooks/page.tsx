@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback, Fragment } from "react";
+import { useEffect, useState, useCallback, useRef, Fragment } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { appConfirm } from "@/lib/dialog";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 import { Radio, ChevronLeft, ChevronRight, Search, RotateCw, Loader2, ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
@@ -56,8 +57,19 @@ export default function AdminWebhooksPage() {
     });
   };
 
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+  const actionInFlightRef = useRef(false);
+
+  useEffect(() => {
+    fetchAdminPermissions().then(setPerms).catch(() => {});
+  }, []);
+
+  const canManageWebhooks = canManage(perms, "webhooks") && can(perms, "canManageWebhooks");
+
   const handleRetry = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setRetryingId(id);
     setActionMessage(null);
     setRowErrors((prev) => {
@@ -66,7 +78,11 @@ export default function AdminWebhooksPage() {
       return next;
     });
     try {
-      const res = await api.post(`/admin/webhooks/${id}/retry`);
+      const res = await api.post(
+        `/admin/webhooks/${id}/retry`,
+        {},
+        { headers: { "Idempotency-Key": crypto.randomUUID() } }
+      );
       if (res.data?.success) {
         setActionMessage(res.data.message || "Webhook reprocessed successfully");
         await fetchWebhooks();
@@ -81,43 +97,54 @@ export default function AdminWebhooksPage() {
       setRowErrors((prev) => ({ ...prev, [id]: msg }));
     } finally {
       setRetryingId(null);
+      actionInFlightRef.current = false;
     }
   };
 
   const handleResolve = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const confirmed = await appConfirm({
-      title: "Resolve Webhook Failure",
-      description: "Mark webhook as resolved? It will be cleared from active failures and logged in audit.",
-      confirmLabel: "Mark Resolved",
-      variant: "danger",
-    });
-    if (!confirmed) {
-      return;
-    }
-    setResolvingId(id);
-    setActionMessage(null);
-    setRowErrors((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     try {
-      const res = await api.post(`/admin/webhooks/${id}/resolve`, {});
-      if (res.data?.success) {
-        setActionMessage(res.data.message || "Webhook marked as resolved");
-        await fetchWebhooks();
+      const confirmed = await appConfirm({
+        title: "Resolve Webhook Failure",
+        description: "Mark webhook as resolved? It will be cleared from active failures and logged in audit.",
+        confirmLabel: "Mark Resolved",
+        variant: "danger",
+      });
+      if (!confirmed) {
+        return;
       }
-    } catch (err: unknown) {
-      let msg = "Failed to resolve webhook";
-      if (err && typeof err === "object" && "response" in err) {
-        const resp = err.response as { data?: { message?: string } };
-        if (resp?.data?.message) msg = resp.data.message;
+      setResolvingId(id);
+      setActionMessage(null);
+      setRowErrors((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      try {
+        const res = await api.post(
+          `/admin/webhooks/${id}/resolve`,
+          {},
+          { headers: { "Idempotency-Key": crypto.randomUUID() } }
+        );
+        if (res.data?.success) {
+          setActionMessage(res.data.message || "Webhook marked as resolved");
+          await fetchWebhooks();
+        }
+      } catch (err: unknown) {
+        let msg = "Failed to resolve webhook";
+        if (err && typeof err === "object" && "response" in err) {
+          const resp = err.response as { data?: { message?: string } };
+          if (resp?.data?.message) msg = resp.data.message;
+        }
+        setActionMessage(`Error: ${msg}`);
+        setRowErrors((prev) => ({ ...prev, [id]: msg }));
+      } finally {
+        setResolvingId(null);
       }
-      setActionMessage(`Error: ${msg}`);
-      setRowErrors((prev) => ({ ...prev, [id]: msg }));
     } finally {
-      setResolvingId(null);
+      actionInFlightRef.current = false;
     }
   };
 
@@ -295,28 +322,32 @@ export default function AdminWebhooksPage() {
                       <span>Reconcile</span>
                       <ArrowRight className="w-3 h-3" />
                     </Link>
-                    <button
-                      type="button"
-                      disabled={retryingId === evt._id || resolvingId === evt._id}
-                      onClick={(e) => handleRetry(evt._id, e)}
-                      className="px-2.5 py-1 bg-neutral-900 text-white hover:bg-neutral-800 text-[11px] font-mono font-bold rounded inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                    >
-                      {retryingId === evt._id ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <RotateCw className="w-3 h-3" />
-                      )}
-                      <span>Retry</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resolvingId === evt._id || retryingId === evt._id}
-                      onClick={(e) => handleResolve(evt._id, e)}
-                      className="px-2.5 py-1 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-mono font-bold rounded border border-emerald-300 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                    >
-                      {resolvingId === evt._id ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-                      <span>Resolve</span>
-                    </button>
+                    {canManageWebhooks && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={retryingId === evt._id || resolvingId === evt._id}
+                          onClick={(e) => handleRetry(evt._id, e)}
+                          className="px-2.5 py-1 bg-neutral-900 text-white hover:bg-neutral-800 text-[11px] font-mono font-bold rounded inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                        >
+                          {retryingId === evt._id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RotateCw className="w-3 h-3" />
+                          )}
+                          <span>Retry</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resolvingId === evt._id || retryingId === evt._id}
+                          onClick={(e) => handleResolve(evt._id, e)}
+                          className="px-2.5 py-1 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-mono font-bold rounded border border-emerald-300 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                        >
+                          {resolvingId === evt._id ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                          <span>Resolve</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -420,30 +451,34 @@ export default function AdminWebhooksPage() {
                               <span>Reconcile</span>
                               <ArrowRight className="w-3 h-3" />
                             </Link>
-                            <button
-                              type="button"
-                              disabled={retryingId === evt._id || resolvingId === evt._id}
-                              onClick={(e) => handleRetry(evt._id, e)}
-                              className="px-2 py-1 bg-neutral-900 text-white hover:bg-neutral-800 text-[10px] font-mono font-bold rounded inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                              title="Retry Webhook Processing"
-                            >
-                              {retryingId === evt._id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <RotateCw className="w-3 h-3" />
-                              )}
-                              <span>Retry</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={resolvingId === evt._id || retryingId === evt._id}
-                              onClick={(e) => handleResolve(evt._id, e)}
-                              className="px-2 py-1 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[10px] font-mono font-bold rounded border border-emerald-300 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-                              title="Resolve Orphaned / Settled Webhook"
-                            >
-                              {resolvingId === evt._id ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-                              <span>Resolve</span>
-                            </button>
+                            {canManageWebhooks && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={retryingId === evt._id || resolvingId === evt._id}
+                                  onClick={(e) => handleRetry(evt._id, e)}
+                                  className="px-2 py-1 bg-neutral-900 text-white hover:bg-neutral-800 text-[10px] font-mono font-bold rounded inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                  title="Retry Webhook Processing"
+                                >
+                                  {retryingId === evt._id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <RotateCw className="w-3 h-3" />
+                                  )}
+                                  <span>Retry</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={resolvingId === evt._id || retryingId === evt._id}
+                                  onClick={(e) => handleResolve(evt._id, e)}
+                                  className="px-2 py-1 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[10px] font-mono font-bold rounded border border-emerald-300 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                  title="Resolve Orphaned / Settled Webhook"
+                                >
+                                  {resolvingId === evt._id ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                                  <span>Resolve</span>
+                                </button>
+                              </>
+                            )}
                           </div>
                         ) : (
                           <span className="text-neutral-400 font-mono text-[11px]">—</span>

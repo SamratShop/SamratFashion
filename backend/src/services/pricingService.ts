@@ -59,8 +59,13 @@ export class PricingService {
 
     const normalizedVariantPrice = Math.round(Number(variant.additionalPrice || 0));
     snapshot.variantPrice = normalizedVariantPrice;
-    const unitPrice = snapshot.basePrice + snapshot.variantPrice;
-    snapshot.subtotal = unitPrice * parsedQty;
+    const rawUnitPrice = snapshot.basePrice + snapshot.variantPrice;
+    const discountPct = Number(product.discount || 0);
+    const effectiveUnitPrice =
+      discountPct > 0 && discountPct <= 100
+        ? Math.max(0, Math.round(rawUnitPrice * (1 - discountPct / 100)))
+        : rawUnitPrice;
+    snapshot.subtotal = effectiveUnitPrice * parsedQty;
     snapshot.shipping = 0;
     snapshot.total = snapshot.subtotal + snapshot.tax;
     return snapshot;
