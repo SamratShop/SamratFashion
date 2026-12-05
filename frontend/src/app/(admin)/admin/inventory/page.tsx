@@ -223,32 +223,31 @@ export default function AdminInventoryPage() {
   return (
     <div className="flex flex-col gap-element-gap md:gap-gutter">
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="material-symbols-outlined text-primary text-[24px]">inventory_2</span>
-            <h1 className="font-headline-lg text-headline-lg text-on-background font-bold tracking-tight">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="material-symbols-outlined text-primary text-[24px] shrink-0">inventory_2</span>
+            <h1 className="font-headline-lg text-headline-md sm:text-headline-lg text-on-background font-bold tracking-tight truncate">
               Physical Inventory
             </h1>
           </div>
-          <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl">
-            Real-time stock auditing, colorway &amp; size matrix, and precision stock adjustments across all SKUs.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
           <button
             onClick={() => fetchProducts(false)}
             disabled={refreshing || loading}
-            className="flex items-center gap-2 px-3.5 py-2 border border-outline-variant/30 text-on-surface bg-surface-container-lowest font-label-caps text-label-caps rounded-lg hover:bg-surface-container-high transition-colors disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 border border-outline-variant/30 text-on-surface bg-surface-container-lowest font-label-caps text-xs sm:text-label-caps rounded-lg hover:bg-surface-container-high transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 shadow-xs shrink-0 cursor-pointer"
             title="Refresh Stock Data"
           >
             <span className={`material-symbols-outlined text-[18px] ${refreshing ? "animate-spin" : ""}`}>
               refresh
             </span>
-            <span>Refresh</span>
+            <span className="hidden xs:inline sm:inline">Refresh</span>
           </button>
         </div>
+
+        <p className="font-body-md text-xs sm:text-body-md text-on-surface-variant max-w-2xl">
+          Real-time stock auditing, colorway &amp; size matrix, and precision stock adjustments across all SKUs.
+        </p>
       </div>
 
       {/* Error / Success Notifications */}
@@ -287,7 +286,7 @@ export default function AdminInventoryPage() {
             <span className="font-label-caps text-label-caps">Total Products</span>
             <span className="material-symbols-outlined text-[18px] opacity-60">checkroom</span>
           </div>
-          <span className="font-headline-lg text-headline-lg font-bold text-on-surface">
+          <span className="font-headline-lg text-headline-lg font-bold text-on-surface tabular-nums">
             {loading ? "—" : stats.totalProducts}
           </span>
           <span className="text-xs text-on-surface-variant mt-1 font-body-sm">
@@ -301,7 +300,7 @@ export default function AdminInventoryPage() {
             <span className="font-label-caps text-label-caps">Total SKUs</span>
             <span className="material-symbols-outlined text-[18px] opacity-60">qr_code_2</span>
           </div>
-          <span className="font-headline-lg text-headline-lg font-bold text-on-surface">
+          <span className="font-headline-lg text-headline-lg font-bold text-on-surface tabular-nums">
             {loading ? "—" : stats.totalVariants}
           </span>
           <span className="text-xs text-on-surface-variant mt-1 font-body-sm">
@@ -315,7 +314,7 @@ export default function AdminInventoryPage() {
             <span className="font-label-caps text-label-caps">Total Units</span>
             <span className="material-symbols-outlined text-primary text-[18px]">warehouse</span>
           </div>
-          <span className="font-headline-lg text-headline-lg font-bold text-primary">
+          <span className="font-headline-lg text-headline-lg font-bold text-primary tabular-nums">
             {loading ? "—" : stats.totalUnits.toLocaleString("en-IN")}
           </span>
           <span className="text-xs text-on-surface-variant mt-1 font-body-sm">
@@ -337,7 +336,7 @@ export default function AdminInventoryPage() {
             <span className="material-symbols-outlined text-secondary text-[18px]">warning</span>
           </div>
           <span
-            className={`font-headline-lg text-headline-lg font-bold ${
+            className={`font-headline-lg text-headline-lg font-bold tabular-nums ${
               stats.lowStockCount > 0 ? "text-secondary" : "text-on-surface"
             }`}
           >
@@ -352,7 +351,7 @@ export default function AdminInventoryPage() {
         {/* Out of Stock Badge */}
         <button
           onClick={() => setStockFilter(stockFilter === "OUT_OF_STOCK" ? "" : "OUT_OF_STOCK")}
-          className={`text-left bg-surface-container-lowest border rounded-xl p-4 flex flex-col justify-between transition-all shadow-xs cursor-pointer ${
+          className={`col-span-2 sm:col-span-1 text-left bg-surface-container-lowest border rounded-xl p-4 flex flex-col justify-between transition-[border-color,box-shadow] duration-150 shadow-xs cursor-pointer ${
             stockFilter === "OUT_OF_STOCK"
               ? "border-error ring-2 ring-error/30"
               : "border-outline-variant/30 hover:border-error/50"
@@ -363,7 +362,7 @@ export default function AdminInventoryPage() {
             <span className="material-symbols-outlined text-error text-[18px]">error_outline</span>
           </div>
           <span
-            className={`font-headline-lg text-headline-lg font-bold ${
+            className={`font-headline-lg text-headline-lg font-bold tabular-nums ${
               stats.outOfStockCount > 0 ? "text-error" : "text-on-surface"
             }`}
           >
@@ -402,12 +401,12 @@ export default function AdminInventoryPage() {
           </div>
 
           {/* Filters & Actions */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             {/* Stock Status Filter */}
             <select
               value={stockFilter || ""}
               onChange={(e) => setStockFilter(e.target.value as FilterOptions["stockStatus"])}
-              className="px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer"
+              className="col-span-2 sm:w-auto px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer"
             >
               <option value="">Stock Status: All</option>
               <option value="NEEDS_ATTENTION">Needs Attention (Low or OOS)</option>
@@ -420,7 +419,7 @@ export default function AdminInventoryPage() {
             <select
               value={colorFilter}
               onChange={(e) => setColorFilter(e.target.value)}
-              className="px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer"
+              className="col-span-1 sm:w-auto px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer min-w-0"
             >
               <option value="">Colour: All ({uniqueColors.length})</option>
               {uniqueColors.map((color) => (
@@ -434,7 +433,7 @@ export default function AdminInventoryPage() {
             <select
               value={sizeFilter}
               onChange={(e) => setSizeFilter(e.target.value)}
-              className="px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer"
+              className="col-span-1 sm:w-auto px-3 py-2 bg-surface-container-low border border-outline-variant/30 rounded-lg font-label-caps text-xs text-on-surface focus:outline-none focus:border-primary transition-colors cursor-pointer min-w-0"
             >
               <option value="">Size: All ({uniqueSizes.length})</option>
               {uniqueSizes.map((size) => (
@@ -444,39 +443,43 @@ export default function AdminInventoryPage() {
               ))}
             </select>
 
-            {/* Clear Filters Button */}
-            {activeFiltersCount > 0 && (
-              <button
-                onClick={clearAllFilters}
-                className="flex items-center gap-1.5 px-3 py-2 text-primary hover:bg-primary-container/10 border border-primary/20 rounded-lg font-label-caps text-xs transition-colors"
-                title="Clear all active filters"
-              >
-                <span className="material-symbols-outlined text-[16px]">filter_alt_off</span>
-                <span>Reset ({activeFiltersCount})</span>
-              </button>
-            )}
+            {/* Reset + Expand / Collapse row on mobile */}
+            <div className="col-span-2 sm:col-span-1 flex items-center justify-between sm:justify-start gap-1">
+              {activeFiltersCount > 0 ? (
+                <button
+                  onClick={clearAllFilters}
+                  className="flex items-center gap-1.5 px-3 py-2 text-primary hover:bg-primary-container/10 border border-primary/20 rounded-lg font-label-caps text-xs transition-colors"
+                  title="Clear all active filters"
+                >
+                  <span className="material-symbols-outlined text-[16px]">filter_alt_off</span>
+                  <span>Reset ({activeFiltersCount})</span>
+                </button>
+              ) : (
+                <span className="sm:hidden" />
+              )}
 
-            <div className="h-6 w-px bg-outline-variant/30 mx-1 hidden sm:block" />
+              <div className="h-6 w-px bg-outline-variant/30 mx-1 hidden sm:block" />
 
-            {/* Expand / Collapse All Toggle */}
-            <div className="flex items-center gap-1">
-              <button
-                onClick={expandAll}
-                className="px-2.5 py-2 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-lg font-label-caps text-xs transition-colors flex items-center gap-1"
-                title="Expand all product matrices"
-              >
-                <span className="material-symbols-outlined text-[16px]">unfold_more</span>
-                <span className="hidden sm:inline">Expand All</span>
-              </button>
+              {/* Expand / Collapse All Toggle */}
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={expandAll}
+                  className="px-2.5 py-2 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-lg font-label-caps text-xs transition-colors flex items-center gap-1"
+                  title="Expand all product matrices"
+                >
+                  <span className="material-symbols-outlined text-[16px]">unfold_more</span>
+                  <span className="hidden sm:inline">Expand All</span>
+                </button>
 
-              <button
-                onClick={collapseAll}
-                className="px-2.5 py-2 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-lg font-label-caps text-xs transition-colors flex items-center gap-1"
-                title="Collapse all product matrices"
-              >
-                <span className="material-symbols-outlined text-[16px]">unfold_less</span>
-                <span className="hidden sm:inline">Collapse All</span>
-              </button>
+                <button
+                  onClick={collapseAll}
+                  className="px-2.5 py-2 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-lg font-label-caps text-xs transition-colors flex items-center gap-1"
+                  title="Collapse all product matrices"
+                >
+                  <span className="material-symbols-outlined text-[16px]">unfold_less</span>
+                  <span className="hidden sm:inline">Collapse All</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -613,16 +616,18 @@ export default function AdminInventoryPage() {
                     </button>
 
                     {/* Thumbnail */}
-                    <div className="w-12 h-12 bg-surface-container-high rounded-lg overflow-hidden shrink-0 border border-outline-variant/30 flex items-center justify-center">
-                      {product.image ? (
+                    <div className="w-12 h-12 bg-surface-container-high rounded-lg overflow-hidden shrink-0 border border-outline-variant/30 flex items-center justify-center relative">
+                      <span className="material-symbols-outlined text-[22px] text-outline">image</span>
+                      {product.image && (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={product.image}
-                          alt={product.name}
-                          className="w-full h-full object-cover"
+                          alt=""
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                          className="absolute inset-0 w-full h-full object-cover"
                         />
-                      ) : (
-                        <span className="material-symbols-outlined text-[22px] text-outline">image</span>
                       )}
                     </div>
 
@@ -658,9 +663,9 @@ export default function AdminInventoryPage() {
                           />
                         ))}
                       </div>
-                      <span className="text-xs text-on-surface-variant font-label-caps">
+                      <span className="text-xs text-on-surface-variant font-label-caps tabular-nums">
                         {product.colorways.length} {product.colorways.length === 1 ? "Color" : "Colors"} ·{" "}
-                        {product.totalVariants} SKUs
+                        {product.totalVariants} {product.totalVariants === 1 ? "SKU" : "SKUs"}
                       </span>
                     </div>
 
