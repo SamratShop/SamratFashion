@@ -199,14 +199,14 @@ export default function CartPage() {
       tabIndex={-1}
       className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 outline-none"
     >
-      <div className="flex items-baseline justify-between mb-8 border-b border-outline-variant/30 pb-4">
+      <div className="flex items-baseline justify-between mb-5 sm:mb-8 border-b border-outline-variant/30 pb-3 sm:pb-4">
         <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
-        <span className="font-mono text-xs text-neutral-500 font-bold uppercase">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
+        <span className="font-mono text-xs text-neutral-500 font-bold uppercase tabular-nums">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
       </div>
       
-      <div className="flex flex-col lg:flex-row gap-12">
+      <div className="flex flex-col lg:flex-row gap-8 lg:gap-12">
         {/* Cart Items */}
-        <div className="w-full lg:w-2/3 flex flex-col gap-6">
+        <div className="w-full lg:w-2/3 flex flex-col gap-3.5 sm:gap-5">
           {items.map((item, idx) => {
             const itemHref = item.productId?.slug
               ? `/shop/${item.productId.slug}${item.variantDetails?.color ? `?color=${encodeURIComponent(item.variantDetails.color)}` : ''}`
@@ -219,8 +219,8 @@ export default function CartPage() {
             const optimizedThumbnail = rawImg.startsWith("http") ? optimizeCloudinaryUrl(rawImg, 240) : rawImg;
 
             return (
-              <div key={`${item.productId._id}-${item.variantId}-${idx}`} className={`flex gap-3 sm:gap-6 bg-surface-container-lowest border border-outline-variant/20 rounded-lg p-3 sm:p-4 ${!item.isAvailable ? 'opacity-70' : ''}`}>
-                <Link href={itemHref} className="w-20 sm:w-28 md:w-32 aspect-[3/4] relative rounded overflow-hidden shrink-0 bg-surface-container">
+              <div key={`${item.productId._id}-${item.variantId}-${idx}`} className={`flex gap-3 sm:gap-5 bg-surface-container-lowest border border-outline-variant/20 rounded-lg p-2.5 sm:p-4 ${!item.isAvailable ? 'opacity-70' : ''}`}>
+                <Link href={itemHref} className="w-16 sm:w-24 md:w-28 aspect-[3/4] relative rounded overflow-hidden shrink-0 self-start bg-surface-container">
                   <Image
                     src={optimizedThumbnail}
                     alt={item.productId.name}
@@ -228,44 +228,45 @@ export default function CartPage() {
                     priority={idx === 0}
                     loading={idx === 0 ? "eager" : "lazy"}
                     fetchPriority={idx === 0 ? "high" : "auto"}
-                    sizes="(max-width: 640px) 80px, (max-width: 768px) 112px, 128px"
+                    sizes="(max-width: 640px) 64px, (max-width: 768px) 96px, 112px"
                     className="object-cover"
                   />
                 </Link>
 
                 {/* Product Info */}
-                <div className="flex flex-col flex-grow">
-                  <div className="flex justify-between items-start gap-4">
-                    <Link href={itemHref} className="font-headline-sm text-on-surface hover:text-primary transition-colors line-clamp-2">
+                <div className="flex flex-col flex-grow min-w-0">
+                  <div className="flex justify-between items-start gap-2 sm:gap-4">
+                    <Link href={itemHref} className="font-headline-sm text-sm sm:text-base leading-snug text-on-surface hover:text-primary transition-colors line-clamp-2">
                       {item.productId.name} {item.isCustomized && "(Custom)"}
                     </Link>
-                    <span className="font-price-lg text-on-surface whitespace-nowrap">
+                    <span className="font-price-lg text-sm sm:text-base text-on-surface whitespace-nowrap tabular-nums shrink-0">
                       ₹{unitPriceInRupees.toLocaleString("en-IN")} {item.isCustomized && <span className="text-xs font-normal text-on-surface-variant">/pc</span>}
                     </span>
                   </div>
                   
-                  <div className="text-sm text-on-surface-variant mt-1 space-y-1">
+                  <div className="text-xs sm:text-sm text-on-surface-variant mt-1">
                     {item.isCustomized && item.customConfigurations ? (
                       item.customConfigurations.map((config: any, cIdx: number) => (
-                        <div key={cIdx} className="flex flex-col gap-1 mt-2">
+                        <div key={cIdx} className="flex flex-col gap-0.5 mt-1">
                           <p className="font-bold text-on-surface">Color: {config.color}</p>
                           <p className="text-xs">Sizes: {config.sizeDistribution.map((d: any) => `${d.size} (${d.quantity})`).join(', ')}</p>
                         </div>
                       ))
                     ) : (
-                      <>
-                        {item.variantDetails?.color && <p>Color: {item.variantDetails.color}</p>}
-                        {item.variantDetails?.size && <p>Size: {item.variantDetails.size}</p>}
-                      </>
+                      <p className="flex flex-wrap items-center gap-x-2">
+                        {item.variantDetails?.color && <span>Color: {item.variantDetails.color}</span>}
+                        {item.variantDetails?.color && item.variantDetails?.size && <span aria-hidden="true" className="text-outline-variant">·</span>}
+                        {item.variantDetails?.size && <span>Size: {item.variantDetails.size}</span>}
+                      </p>
                     )}
-                    {!item.isAvailable && <p className="text-error font-bold mt-1">Out of stock</p>}
+                    {!item.isAvailable && <p className="text-error font-bold mt-0.5">Out of stock</p>}
                   </div>
 
-                  <div className="mt-auto pt-4 flex flex-wrap justify-between items-end gap-4">
+                  <div className="mt-auto pt-2.5 sm:pt-4 flex flex-wrap justify-between items-center gap-2">
                     {/* Quantity */}
                     {item.isCustomized ? (
                       <div className="flex flex-col gap-1">
-                        <span className="font-bold text-on-surface text-sm">Total Qty: {item.quantity}</span>
+                        <span className="font-bold text-on-surface text-xs sm:text-sm tabular-nums">Total Qty: {item.quantity}</span>
                         <Link 
                           href={itemHref}
                           className="text-primary text-xs font-bold uppercase hover:underline"
@@ -274,27 +275,29 @@ export default function CartPage() {
                         </Link>
                       </div>
                     ) : (
-                      <div className="flex items-center border border-outline-variant/50 rounded h-10 bg-surface-container-lowest">
+                      <div className="flex items-center border border-outline-variant/50 rounded h-8 sm:h-10 bg-surface-container-lowest">
                         <button 
                           disabled={isLoading || !item.isAvailable || item.quantity <= 1}
                           onClick={() => handleUpdateQuantity(item.productId._id, item.variantId, item.quantity - 1)}
-                          className="px-3 text-on-surface-variant hover:text-primary disabled:opacity-30 h-full"
+                          className="px-2.5 sm:px-3 text-on-surface-variant hover:text-primary active:scale-[0.95] transition-transform duration-150 disabled:opacity-30 h-full cursor-pointer"
+                          aria-label="Decrease quantity"
                         >-</button>
-                        <span className="font-bold text-on-surface text-sm px-2 min-w-[2rem] text-center">{item.quantity}</span>
+                        <span className="font-bold text-on-surface text-xs sm:text-sm px-1.5 sm:px-2 min-w-[1.5rem] sm:min-w-[2rem] text-center tabular-nums">{item.quantity}</span>
                         <button 
                           disabled={isLoading || !item.isAvailable || item.quantity >= item.variantDetails.stock}
                           onClick={() => handleUpdateQuantity(item.productId._id, item.variantId, item.quantity + 1)}
-                          className="px-3 text-on-surface-variant hover:text-primary disabled:opacity-30 h-full"
+                          className="px-2.5 sm:px-3 text-on-surface-variant hover:text-primary active:scale-[0.95] transition-transform duration-150 disabled:opacity-30 h-full cursor-pointer"
+                          aria-label="Increase quantity"
                         >+</button>
                       </div>
                     )}
 
                     {/* Actions */}
-                    <div className="flex items-center gap-3 text-xs font-mono">
+                    <div className="flex items-center gap-1.5 sm:gap-3 text-[11px] sm:text-xs font-mono">
                       <button 
                         disabled={isLoading || movingToWishlist === item.variantId}
                         onClick={() => handleMoveToWishlist(item.productId._id, item.variantId, item._id)}
-                        className="flex items-center gap-1.5 text-on-surface-variant hover:text-primary transition-colors disabled:opacity-50 py-1.5 px-2 rounded-md hover:bg-surface-container"
+                        className="flex items-center gap-1 text-on-surface-variant hover:text-primary active:scale-[0.97] transition-colors disabled:opacity-50 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-md hover:bg-surface-container cursor-pointer"
                       >
                         <Heart className="w-3.5 h-3.5" /> 
                         <span>{movingToWishlist === item.variantId ? 'MOVING...' : 'WISHLIST'}</span>
@@ -302,7 +305,7 @@ export default function CartPage() {
                       <button 
                         disabled={isLoading}
                         onClick={() => handleRemoveItem(item.productId._id, item.variantId, item._id)}
-                        className="flex items-center gap-1.5 text-on-surface-variant hover:text-error transition-colors disabled:opacity-50 py-1.5 px-2 rounded-md hover:bg-surface-container"
+                        className="flex items-center gap-1 text-on-surface-variant hover:text-error active:scale-[0.97] transition-colors disabled:opacity-50 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-md hover:bg-surface-container cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> 
                         <span>REMOVE</span>
