@@ -84,8 +84,8 @@ export const validateProductionEnv = (): void => {
     }
     if (!process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID === "dummy_key" || process.env.RAZORPAY_KEY_ID.includes("dummy")) {
       missing.push("RAZORPAY_KEY_ID");
-    } else if (process.env.RAZORPAY_KEY_ID.startsWith("rzp_test_")) {
-      throw new Error("SECURITY_CONFIG_ERROR: RAZORPAY_KEY_ID cannot use rzp_test_ keys in production/staging environments.");
+    } else if (!process.env.RAZORPAY_KEY_ID.startsWith("rzp_live_")) {
+      throw new Error("SECURITY_CONFIG_ERROR: RAZORPAY_KEY_ID must use a live key (rzp_live_*) in production/staging environments (rzp_test_ and non-live keys are forbidden).");
     }
     if (!process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_KEY_SECRET === "dummy_secret") {
       missing.push("RAZORPAY_KEY_SECRET");
@@ -183,14 +183,14 @@ export const validateProductionEnv = (): void => {
       missing.push(`IMAGE_PROVIDER '${imageProvider}' is unsupported in production (must be 'cloudinary')`);
     }
 
+    const revalSecret = process.env.FRONTEND_REVALIDATE_SECRET?.trim();
+    if (!revalSecret || revalSecret.includes("replace_with_random")) {
+      missing.push("FRONTEND_REVALIDATE_SECRET");
+    }
+
     if (missing.length > 0) {
       console.error(`FATAL ERROR: Missing required environment variables: ${missing.join(", ")}`);
       throw new Error(`CONFIG_ERROR: Missing required environment variables: ${missing.join(", ")}`);
-    }
-
-    const revalSecret = (process.env.FRONTEND_REVALIDATE_SECRET || process.env.REVALIDATE_SECRET || "").trim();
-    if (!revalSecret || revalSecret.includes("replace_with_random")) {
-      console.warn("[CONFIG WARNING] Neither FRONTEND_REVALIDATE_SECRET nor REVALIDATE_SECRET is configured; on-demand PDP cache revalidation will be skipped.");
     }
   }
 };

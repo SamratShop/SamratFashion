@@ -68,9 +68,9 @@ export async function triggerFrontendRevalidation(slug?: string): Promise<void> 
   const cleanSlug = typeof slug === "string" ? slug.trim() : "";
   if (!cleanSlug) return;
 
-  const secret = (process.env.FRONTEND_REVALIDATE_SECRET || process.env.REVALIDATE_SECRET)?.trim();
+  const secret = process.env.FRONTEND_REVALIDATE_SECRET?.trim();
   if (!secret) {
-    console.warn("[Revalidate] Skipping frontend revalidation: FRONTEND_REVALIDATE_SECRET / REVALIDATE_SECRET is not set.");
+    console.warn("[Revalidate] Skipping frontend revalidation: FRONTEND_REVALIDATE_SECRET is not set.");
     return;
   }
 
@@ -92,8 +92,9 @@ export async function triggerFrontendRevalidation(slug?: string): Promise<void> 
     });
 
     if (!response.ok) {
+      const bodySnippet = await response.text().catch(() => "");
       console.error(
-        `[Revalidate] Frontend revalidation failed for slug "${cleanSlug}": HTTP ${response.status}`
+        `[Revalidate] Frontend revalidation failed for slug "${cleanSlug}": HTTP ${response.status} ${bodySnippet.slice(0, 200)}`
       );
     }
   } catch (error) {

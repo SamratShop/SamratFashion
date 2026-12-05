@@ -418,8 +418,11 @@ export async function processSupportedWebhookEvent(
 
     const attempt = await PaymentAttempt.findOne({ razorpayOrderId: gatewayOrderId }).lean();
     if (!attempt) {
+      console.error(
+        `[WEBHOOK] CRITICAL: payment.authorized for unknown gateway order ${gatewayOrderId} (payment ${gatewayPaymentId}); manual reconciliation required.`
+      );
       return {
-        outcome: 'IGNORED',
+        outcome: 'RECONCILIATION_REQUIRED',
         reason: `No local PaymentAttempt found for authorized order ${gatewayOrderId}`,
       };
     }
