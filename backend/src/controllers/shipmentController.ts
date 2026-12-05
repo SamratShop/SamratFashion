@@ -20,6 +20,7 @@ import {
   DELIVERABLE_ORDER_STATUSES,
   evaluateShipmentTransition,
   TERMINAL_ORDER_STATUSES,
+  TERMINAL_SHIPMENT_STATUSES,
 } from '../services/logistics/shipmentStateMachine';
 
 interface AuthRequest extends Request {
@@ -625,6 +626,18 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
 
   const shipment = await Shipment.findOne({ orderId: order._id });
   if (!shipment) throw new AppError('Shipment not found for this order', 404);
+
+  const hasTrackingMutation =
+    carrier !== undefined || trackingNumber !== undefined || trackingUrl !== undefined;
+  const hasStatusMutation = status !== undefined && status !== shipment.status;
+
+  if (TERMINAL_SHIPMENT_STATUSES.has(shipment.status) && (hasStatusMutation || hasTrackingMutation)) {
+    throw new AppError(
+      `Shipment is in terminal state ${shipment.status} and cannot be modified`,
+      400,
+      'INVALID_SHIPMENT_TRANSITION'
+    );
+  }
 
   if (status) {
     // Only accept known carrier states matching Shipment.ts enum

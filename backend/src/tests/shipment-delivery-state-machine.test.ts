@@ -40,6 +40,7 @@ import { DelhiveryLogisticsProvider } from '../services/logistics/DelhiveryLogis
 import { nimbusPostClient } from '../services/logistics/NimbusPostClient';
 import { logisticsService } from '../services/logistics/logisticsService';
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
+import { getPaymentHealthReport } from '../services/payment/paymentHealthService';
 import { notificationService } from '../services/notifications/notificationService';
 
 let passed = 0;
@@ -965,10 +966,220 @@ async function runTests() {
       );
       const refundsAfterDup = await Refund.find({ orderId: settleOrder._id });
       check(refundsAfterDup.length === 1, '6.9 Second RTO event creates NO second refund');
+
+      // ─────────────────────────────────────────────────────────────────────────────
+      // SECTION 8: R1 (FAILED NO-CAPTURE + HEALTH), R2 (full_cancel_ KEY), ITEM 3 (TERMINAL TRACKING)
+      // ─────────────────────────────────────────────────────────────────────────────
+      console.log('\n[SECTION 8: R1, R2, AND TERMINAL SHIPMENT TRACKING GUARD]');
+
+      // 8.6-8.7 (R2): Refund gatewayIdempotencyKey matches sweeper's full_cancel_ lookup key
+      const expectedOpHash = crypto
+        .createHash('sha256')
+        .update(`${settleOrder._id}_full_cancel_${settleOrder._id}`)
+        .digest('hex')
+        .slice(0, 24);
+      const expectedRefundKey = `rfnd_op_${expectedOpHash}`;
+      check(
+        refundsAfterDup[0].gatewayIdempotencyKey === expectedRefundKey,
+        '8.6 Refund gatewayIdempotencyKey uses full_cancel_<orderId> (not rto_settlement_)'
+      );
+      const sweeperFoundRefund = await Refund.findOne({
+        orderId: settleOrder._id,
+        $or: [
+          { gatewayIdempotencyKey: expectedRefundKey },
+          { idempotencyKey: new RegExp(`^${expectedRefundKey}`) },
+        ],
+      });
+      check(
+        sweeperFoundRefund !== null && sweeperFoundRefund._id.toString() === refundsAfterDup[0]._id.toString(),
+        '8.7 Sweeper-style lookup by full_cancel_ finds the exact RTO refund'
+      );
     } finally {
       (razorpayProvider as any).createRefund = origCreateRefund;
       (notificationService as any).notify = origNotify;
     }
+
+    // 8.1-8.4 (R1): PAID RTO order with NO CAPTURED payment -> FAILED, refundAmount preserved, health surfaced, isRefundPending: true
+    const noCapOrder = await Order.create({
+      orderNumber: `ORD-RTO-NOCAP-${Date.now()}`,
+      userId: rtoCustomer._id,
+      items: [
+        {
+          productId: testProd._id,
+          variantId: prodVariantId,
+          productName: testProd.name,
+          productImage: '/placeholder.png',
+          quantity: 1,
+          unitPrice: 750,
+          lineTotal: 750,
+          selectedSize: testProd.variants[0].size,
+          selectedColor: testProd.variants[0].color,
+        },
+      ],
+      shippingAddress: settleOrder.shippingAddress,
+      subtotal: 750,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 750,
+      currency: 'INR',
+      status: 'SHIPPED',
+      paymentStatus: 'PAID',
+    });
+    cleanupOrderIds.push(noCapOrder._id as mongoose.Types.ObjectId);
+    const noCapAwb = `AWB-NOCAP-${Date.now()}`;
+    const noCapShip = await Shipment.create({
+      orderId: noCapOrder._id,
+      userId: rtoCustomer._id,
+      carrier: 'NimbusPost',
+      trackingNumber: noCapAwb,
+      awbNumber: noCapAwb,
+      provider: 'nimbuspost',
+      status: 'IN_TRANSIT',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(noCapShip._id as mongoose.Types.ObjectId);
+
+    const capturedNotifs: any[] = [];
+    const origNotifyR1 = notificationService.notify.bind(notificationService);
+    (notificationService as any).notify = (params: any) => {
+      capturedNotifs.push(params);
+      return origNotifyR1(params);
+    };
+    try {
+      const whNoCapPayload = {
+        awbNumber: noCapAwb,
+        status: 'RTO',
+        timestamp: Date.now(),
+        providerEventId: `evt_rto_nocap_${Date.now()}`,
+      };
+      cleanupEventLogs.push(whNoCapPayload.providerEventId);
+      await runController(
+        handleLogisticsWebhook,
+        { headers: { 'x-logistics-signature': signPayload(whNoCapPayload) }, body: whNoCapPayload },
+        createMockRes()
+      );
+    } finally {
+      (notificationService as any).notify = origNotifyR1;
+    }
+
+    const noCapOrderAfter = await Order.findById(noCapOrder._id);
+    const noCapOp = noCapOrderAfter?.cancellationOperations?.find(
+      (op) => op.operationId === `full_cancel_${noCapOrder._id}`
+    );
+    check(noCapOp?.status === 'FAILED', '8.1 PAID RTO with no CAPTURED payment marks op FAILED (not COMPLETED or PENDING)');
+    check(noCapOp?.refundAmount === 750, '8.2 PAID RTO no-capture op preserves refundAmount === order.total (750)');
+
+    const healthReport = await getPaymentHealthReport();
+    check(
+      healthReport.recovery.failedCancellations >= 1 &&
+        healthReport.alerts.some((a) => a.includes('FAILED state') && a.includes('cancellation operation')),
+      '8.3 getPaymentHealthReport counts failedCancellations and emits critical alert'
+    );
+
+    const noCapCancelNotif = capturedNotifs.find(
+      (n) => n.eventType === 'ORDER_CANCELLED' && n.entityId?.toString() === noCapOrder._id.toString()
+    );
+    check(
+      noCapCancelNotif?.data?.isRefundPending === true,
+      '8.4 Customer ORDER_CANCELLED notification sets isRefundPending: true for PAID no-capture RTO'
+    );
+
+    // 8.5 (R1 regression guard): Unpaid RTO order -> op still COMPLETED
+    const unpaidRtoOrder = await Order.create(
+      buildOrderPayload(adminId, 'RTO-UNP-OK', { status: 'SHIPPED', paymentStatus: 'PENDING' })
+    );
+    cleanupOrderIds.push(unpaidRtoOrder._id as mongoose.Types.ObjectId);
+    const unpaidRtoAwb = `AWB-RTO-UNP-${Date.now()}`;
+    const unpaidRtoShip = await Shipment.create({
+      orderId: unpaidRtoOrder._id,
+      userId: adminId,
+      carrier: 'NimbusPost',
+      trackingNumber: unpaidRtoAwb,
+      awbNumber: unpaidRtoAwb,
+      provider: 'nimbuspost',
+      status: 'IN_TRANSIT',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(unpaidRtoShip._id as mongoose.Types.ObjectId);
+
+    const whUnpaidRtoPayload = {
+      awbNumber: unpaidRtoAwb,
+      status: 'RTO',
+      timestamp: Date.now(),
+      providerEventId: `evt_rto_unp_ok_${Date.now()}`,
+    };
+    cleanupEventLogs.push(whUnpaidRtoPayload.providerEventId);
+    await runController(
+      handleLogisticsWebhook,
+      { headers: { 'x-logistics-signature': signPayload(whUnpaidRtoPayload) }, body: whUnpaidRtoPayload },
+      createMockRes()
+    );
+    const unpaidRtoOrderAfter = await Order.findById(unpaidRtoOrder._id);
+    const unpaidRtoOp = unpaidRtoOrderAfter?.cancellationOperations?.find(
+      (op) => op.operationId === `full_cancel_${unpaidRtoOrder._id}`
+    );
+    check(unpaidRtoOp?.status === 'COMPLETED', '8.5 Unpaid RTO order still settles as COMPLETED');
+
+    // 8.8-8.9 (Item 3): Terminal shipments immutable to tracking-only edits; non-terminal allows AWB correction
+    const origCancAwb = cancPendShip.awbNumber;
+    const errTermTrackEdit = await runController(
+      updateShipment,
+      {
+        params: { id: cancPendOrder._id.toString() },
+        body: { carrier: 'TamperedCarrier', trackingNumber: 'AWB-TAMPERED' },
+        user: { id: adminId.toString(), role: 'ADMIN' },
+      },
+      createMockRes()
+    );
+    const cancShipAfterTrackEdit = await Shipment.findById(cancPendShip._id);
+    check(
+      errTermTrackEdit?.statusCode === 400 &&
+        errTermTrackEdit?.code === 'INVALID_SHIPMENT_TRANSITION' &&
+        cancShipAfterTrackEdit?.awbNumber === origCancAwb,
+      '8.8 Tracking-only edit on CANCELLED shipment rejected with 400 and AWB unchanged'
+    );
+
+    const nonTermOrder = await Order.create(
+      buildOrderPayload(adminId, 'NONTERM-AWB', { status: 'SHIPPED', paymentStatus: 'PAID' })
+    );
+    cleanupOrderIds.push(nonTermOrder._id as mongoose.Types.ObjectId);
+    const nonTermShip = await Shipment.create({
+      orderId: nonTermOrder._id,
+      userId: adminId,
+      carrier: 'NimbusPost',
+      trackingNumber: `AWB-ORIG-${Date.now()}`,
+      awbNumber: `AWB-ORIG-${Date.now()}`,
+      provider: 'nimbuspost',
+      status: 'IN_TRANSIT',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(nonTermShip._id as mongoose.Types.ObjectId);
+
+    const resNonTermTrackEdit = createMockRes();
+    const errNonTermTrackEdit = await runController(
+      updateShipment,
+      {
+        params: { id: nonTermOrder._id.toString() },
+        body: { carrier: 'CorrectedCarrier', trackingNumber: 'AWB-CORRECTED-123' },
+        user: { id: adminId.toString(), role: 'ADMIN' },
+      },
+      resNonTermTrackEdit
+    );
+    const nonTermShipAfter = await Shipment.findById(nonTermShip._id);
+    check(
+      errNonTermTrackEdit === null &&
+        resNonTermTrackEdit.statusCode === 200 &&
+        nonTermShipAfter?.awbNumber === 'AWB-CORRECTED-123' &&
+        nonTermShipAfter?.carrier === 'CorrectedCarrier',
+      '8.9 Tracking-only edit on IN_TRANSIT shipment succeeds with 200 and updates AWB/carrier'
+    );
   } catch (err) {
     console.error('Unhandled test exception:', err);
     failed++;

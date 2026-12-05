@@ -520,11 +520,13 @@ export async function settleRtoCancellation(
   let refund: IRefund | null = null;
   let refundError: string | null = null;
   let creditNoteCreated = false;
+  let refundSkippedUnpaid = false;
   let refundSkippedNoCapture = false;
+  let refundAlreadySettledElsewhere = false;
 
   if (order.paymentStatus !== 'PAID') {
-    refundSkippedNoCapture = true;
-    console.warn(`[RTO_SETTLEMENT] Skipping refund and credit note for order ${order.orderNumber}: order.paymentStatus=${order.paymentStatus}`);
+    refundSkippedUnpaid = true;
+    console.warn(`[RTO_SETTLEMENT] Skipping refund and credit note for unpaid order ${order.orderNumber}: order.paymentStatus=${order.paymentStatus}`);
   } else {
     const payment = await Payment.findOne({ orderId: order._id });
     const attempt = payment
@@ -534,7 +536,7 @@ export async function settleRtoCancellation(
     if (!payment || payment.status !== 'CAPTURED' || !attempt?.razorpayPaymentId) {
       refundSkippedNoCapture = true;
       console.warn(
-        `[RTO_SETTLEMENT] Skipping refund and credit note for order ${order.orderNumber}: paymentStatus=${payment?.status || 'NONE'}, hasRazorpayPaymentId=${Boolean(attempt?.razorpayPaymentId)}`
+        `[RTO_SETTLEMENT] Skipping refund and credit note for PAID order ${order.orderNumber} (no CAPTURED payment/razorpayPaymentId): paymentStatus=${payment?.status || 'NONE'}, hasRazorpayPaymentId=${Boolean(attempt?.razorpayPaymentId)}`
       );
     } else {
       try {
@@ -547,7 +549,7 @@ export async function settleRtoCancellation(
         if (refundAmount > 0) {
           refund = await createInternalRefund({
             orderId: order._id.toString(),
-            operationId: `rto_settlement_${order._id}`,
+            operationId: fullCancelOpId,
             amount: refundAmount,
             reason: `RTO Order Cancellation: ${reason}`,
             actorId: options.actorId || order.userId.toString(),
@@ -555,6 +557,9 @@ export async function settleRtoCancellation(
           });
         } else if ((payment.pendingRefundAmount || 0) > 0) {
           refundError = 'A previous refund attempt is still pending and will be reconciled automatically.';
+        } else {
+          // Payment was already fully refunded elsewhere (remainingRefundable === 0 and no pending refund)
+          refundAlreadySettledElsewhere = true;
         }
 
         if (refund) {
@@ -582,13 +587,19 @@ export async function settleRtoCancellation(
   }
 
   // 5. Update cancellationOperations entry status
-  const refundIsSettled = Boolean(refundSkippedNoCapture || refund?.status === 'PROCESSED');
-  const opStatus: 'COMPLETED' | 'PENDING' = !inventoryError && refundIsSettled ? 'COMPLETED' : 'PENDING';
+  const refundIsSettled = Boolean(
+    refundSkippedUnpaid || refundAlreadySettledElsewhere || refund?.status === 'PROCESSED'
+  );
+  const opStatus: 'COMPLETED' | 'PENDING' | 'FAILED' = refundSkippedNoCapture
+    ? 'FAILED'
+    : !inventoryError && refundIsSettled
+      ? 'COMPLETED'
+      : 'PENDING';
   await Order.updateOne(
     { _id: order._id, 'cancellationOperations.operationId': fullCancelOpId },
     {
       $set: {
-        'cancellationOperations.$.refundAmount': refund ? refund.amount : (refundSkippedNoCapture ? 0 : (order.total || 0)),
+        'cancellationOperations.$.refundAmount': refund ? refund.amount : (order.total || 0),
         'cancellationOperations.$.refundId': refund?._id,
         'cancellationOperations.$.status': opStatus,
         'cancellationOperations.$.inventoryRestored': !inventoryError,
@@ -614,7 +625,9 @@ export async function settleRtoCancellation(
         rtoSettlement: true,
         refundId: refund?._id,
         refundStatus: refund?.status,
+        refundSkippedUnpaid,
         refundSkippedNoCapture,
+        refundAlreadySettledElsewhere,
         refundError,
         inventoryError,
       },
@@ -640,7 +653,10 @@ export async function settleRtoCancellation(
           orderNumber: order.orderNumber,
           total: order.total,
           reason,
-          isRefundPending: refund ? refund.status !== 'PROCESSED' : false,
+          isRefundPending: Boolean(refundSkippedNoCapture || (refund && refund.status !== 'PROCESSED')),
+          ...(refundSkippedNoCapture
+            ? { refundPendingReason: 'Refund requires manual review (no captured payment found)' }
+            : {}),
           userId: order.userId,
         },
       });
