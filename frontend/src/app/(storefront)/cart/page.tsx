@@ -10,6 +10,7 @@ import { useWishlistStore } from "@/store/useWishlistStore";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 
 const SignInRequiredState = dynamic(
@@ -27,6 +28,7 @@ export default function CartPage() {
   const [couponCodeInput, setCouponCodeInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponLoading, setCouponLoading] = useState(false);
+  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number>(5);
 
   // Parallel fetch on mount: initiate cart fetch immediately
   // alongside the auth check with skipAuthExpired flag to prevent unauthenticated
@@ -38,6 +40,14 @@ export default function CartPage() {
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
       if (items.length === 0) fetchCart();
+      api
+        .get("/loyalty/me")
+        .then((res) => {
+          if (res.data?.success && typeof res.data.data?.earnRatePercent === "number") {
+            setLoyaltyEarnRatePercent(res.data.data.earnRatePercent);
+          }
+        })
+        .catch(() => {});
     }
   }, [authLoading, isAuthenticated, items.length, fetchCart]);
 
@@ -192,6 +202,10 @@ export default function CartPage() {
       toast.error(msg);
     }
   };
+
+  const estimatedEarnPoints = Math.floor(
+    Math.max(0, Math.round(summary.total)) * (loyaltyEarnRatePercent / 100)
+  );
 
   return (
     <main
@@ -395,6 +409,16 @@ export default function CartPage() {
               </div>
               <p className="text-xs text-neutral-600 text-right">(Inclusive of all taxes)</p>
             </div>
+
+            {estimatedEarnPoints > 0 && (
+              <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2 tabular-nums">
+                <span>You&apos;ll earn on this order</span>
+                <span className="font-bold">
+                  +{estimatedEarnPoints.toLocaleString("en-IN")} pts (₹
+                  {estimatedEarnPoints.toLocaleString("en-IN")})
+                </span>
+              </div>
+            )}
 
             <button 
               onClick={() => router.push('/checkout')}
