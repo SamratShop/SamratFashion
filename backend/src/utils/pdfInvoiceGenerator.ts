@@ -54,6 +54,13 @@ function transliterateDevanagari(input: string): string {
  * name uses Devanagari/non-Latin script, prefer a Latin fallback (e.g. shipping
  * name) or transliterate so the PDF never prints tofu boxes (▯▯▯).
  */
+export function resolvePdfSafeText(text?: string | null, fallback = ''): string {
+  const clean = (text || '').trim();
+  if (!clean) return fallback;
+  if (!HAS_UNSUPPORTED_PDF_GLYPHS.test(clean)) return clean;
+  return transliterateDevanagari(clean) || fallback;
+}
+
 export function resolvePdfSafeName(primary?: string, fallback?: string): string {
   const cleanPrimary = (primary || '').trim();
   const cleanFallback = (fallback || '').trim();
@@ -302,17 +309,19 @@ export function renderInvoiceDocument(
   const ship = invoice.shippingAddressSnapshot;
   const cust = invoice.customerSnapshot;
 
-  // Build Shipping Address lines
-  const addressParts: string[] = [ship.addressLine1];
+  // Build Shipping Address lines (transliterate Devanagari/non-Latin glyphs to avoid tofu boxes)
+  const addressParts: string[] = [resolvePdfSafeText(ship.addressLine1)];
   if (ship.addressLine2 && ship.addressLine2.trim()) {
-    addressParts.push(ship.addressLine2.trim());
+    addressParts.push(resolvePdfSafeText(ship.addressLine2));
   }
   if (ship.landmark && ship.landmark.trim()) {
-    addressParts.push(`Landmark: ${ship.landmark.trim()}`);
+    addressParts.push(`Landmark: ${resolvePdfSafeText(ship.landmark)}`);
   }
-  addressParts.push(`${ship.city}, ${ship.state} - ${ship.postalCode}`);
-  addressParts.push(ship.country || 'India');
-  const fullShippingAddress = addressParts.join(', ');
+  const citySafe = resolvePdfSafeText(ship.city);
+  const stateSafe = resolvePdfSafeText(ship.state);
+  addressParts.push(`${citySafe}, ${stateSafe} - ${ship.postalCode}`);
+  addressParts.push(resolvePdfSafeText(ship.country || 'India', 'India'));
+  const fullShippingAddress = addressParts.filter(Boolean).join(', ');
 
   const billedName = resolvePdfSafeName(cust.name, ship.fullName);
   const billedEmail = `Email: ${cust.email || 'N/A'}`;

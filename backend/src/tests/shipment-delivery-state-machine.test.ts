@@ -30,6 +30,7 @@ import { Refund } from '../models/Refund';
 import { Invoice, InvoiceStatus } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
 import { createShipment, cancelShipment, refreshTracking, updateShipment } from '../controllers/shipmentController';
+import { AppError } from '../utils/AppError';
 import { markReadyToShip } from '../controllers/fulfillmentController';
 import { handleLogisticsWebhook } from '../controllers/logisticsWebhookController';
 import {
@@ -1357,14 +1358,55 @@ async function runTests() {
       );
       const staleShipAfter = await Shipment.findOne({ orderId: staleOrder._id });
       if (staleShipAfter) cleanupShipmentIds.push(staleShipAfter._id as mongoose.Types.ObjectId);
-      await expireStaleShipmentClaims();
+      const unconsumedStaleOrder = await Order.create(
+        buildOrderPayload(adminId, 'STALE_SWEEP', { status: 'PROCESSING', paymentStatus: 'PAID' })
+      );
+      cleanupOrderIds.push(unconsumedStaleOrder._id as mongoose.Types.ObjectId);
+      const sweptClaim = await Shipment.create({
+        orderId: unconsumedStaleOrder._id,
+        userId: rtoCustomer._id,
+        carrier: 'PENDING',
+        trackingNumber: `PENDING_SWEEP_${unconsumedStaleOrder._id}`,
+        awbNumber: `PENDING_SWEEP_${unconsumedStaleOrder._id}`,
+        provider: 'nimbuspost',
+        status: 'PENDING',
+        claimedAt: new Date(Date.now() - 20 * 60_000),
+        createdBy: adminId,
+        updatedBy: adminId,
+      });
+      cleanupShipmentIds.push(sweptClaim._id as mongoose.Types.ObjectId);
+      const reconOrder = await Order.create(
+        buildOrderPayload(adminId, 'STALE_RECON_KEEP', { status: 'PROCESSING', paymentStatus: 'PAID' })
+      );
+      cleanupOrderIds.push(reconOrder._id as mongoose.Types.ObjectId);
+      const reconClaim = await Shipment.create({
+        orderId: reconOrder._id,
+        userId: rtoCustomer._id,
+        carrier: 'PENDING',
+        trackingNumber: `PENDING_RECON_${reconOrder._id}`,
+        awbNumber: `PENDING_RECON_${reconOrder._id}`,
+        provider: 'nimbuspost',
+        status: 'PENDING',
+        needsReconciliation: true,
+        claimedAt: new Date(Date.now() - 20 * 60_000),
+        createdBy: adminId,
+        updatedBy: adminId,
+      });
+      cleanupShipmentIds.push(reconClaim._id as mongoose.Types.ObjectId);
+
+      const sweepResult = await expireStaleShipmentClaims();
+      const sweptAfter = await Shipment.findById(sweptClaim._id);
+      const reconAfter = await Shipment.findById(reconClaim._id);
       const stillLabelCreated = await Shipment.findById(staleShipAfter?._id);
       check(
         errStale === null &&
           rStale.statusCode === 201 &&
           staleShipAfter?.status === 'LABEL_CREATED' &&
+          sweepResult.deletedCount >= 1 &&
+          sweptAfter === null &&
+          reconAfter?.status === 'PENDING' &&
           stillLabelCreated?.status === 'LABEL_CREATED',
-        '9.4 Stale PENDING claim does not block retry and sweeper never deletes LABEL_CREATED'
+        '9.4 Stale PENDING claim does not block retry, sweeper deletes expired PENDING claims, and preserves needsReconciliation + LABEL_CREATED'
       );
 
       // 9.5 Ambiguous provider timeout preserves PENDING claim with needsReconciliation: true
@@ -1385,9 +1427,7 @@ async function runTests() {
       (logisticsService as any).getProvider = () => ({
         name: 'nimbuspost',
         createShipment: async () => {
-          const timeoutErr: any = new Error('timeout of 10000ms exceeded');
-          timeoutErr.code = 'ECONNABORTED';
-          throw timeoutErr;
+          throw new AppError('NimbusPost API request timed out. Please try again.', 504, 'GATEWAY_TIMEOUT');
         },
       });
       const rAmbig = createMockRes();
@@ -1456,6 +1496,92 @@ async function runTests() {
           !([m1Code, m2Code].includes(500)) &&
           ([m1Code, m2Code].includes(409) || m1Code === 200 || m2Code === 200),
         '9.6 Concurrent MANUAL dispatch returns graceful 201 + 409/200 (no 500)'
+      );
+
+      // 9.7 Same-status refreshTracking merges new scans and deduplicates by providerEventId or scan content within 60s
+      const dedupeOrder = await Order.create(
+        buildOrderPayload(adminId, 'TRACK_DEDUPE', { status: 'SHIPPED', paymentStatus: 'PAID' })
+      );
+      cleanupOrderIds.push(dedupeOrder._id as mongoose.Types.ObjectId);
+      const dedupeShip = await Shipment.create({
+        orderId: dedupeOrder._id,
+        userId: rtoCustomer._id,
+        carrier: 'Delhivery Surface',
+        trackingNumber: `AWB-DEDUPE-${Date.now()}`,
+        awbNumber: `AWB-DEDUPE-${Date.now()}`,
+        provider: 'nimbuspost',
+        status: 'IN_TRANSIT',
+        createdBy: adminId,
+        updatedBy: adminId,
+      });
+      cleanupShipmentIds.push(dedupeShip._id as mongoose.Types.ObjectId);
+
+      const scan1Ts = new Date('2026-12-03T10:18:00.000Z');
+      const scan2Ts = new Date('2026-12-03T14:30:00.000Z');
+      let trackCall = 0;
+      (logisticsService as any).getProvider = () => ({
+        name: 'nimbuspost',
+        getTracking: async () => {
+          trackCall += 1;
+          if (trackCall === 1) {
+            return {
+              status: 'IN_TRANSIT',
+              history: [
+                {
+                  status: 'IN_TRANSIT',
+                  location: 'Allahabad_Rasulabad_H',
+                  description: 'Bag Received at Facility',
+                  timestamp: scan1Ts,
+                  providerEventId: 'nimbus_awb_scan_1',
+                },
+              ],
+            };
+          }
+          return {
+            status: 'IN_TRANSIT',
+            history: [
+              {
+                status: 'IN_TRANSIT',
+                location: '  allahabad_rasulabad_h  ',
+                description: 'Bag Received at Facility',
+                timestamp: new Date(scan1Ts.getTime() + 15_000),
+                providerEventId: 'nimbus_awb_scan_1_rekeyed',
+              },
+              {
+                status: 'IN_TRANSIT',
+                location: 'Lucknow Hub',
+                description: 'Trip Arrived',
+                timestamp: scan2Ts,
+                providerEventId: 'nimbus_awb_scan_2',
+              },
+            ],
+          };
+        },
+      });
+
+      const rTrack1 = createMockRes();
+      const errTrack1 = await runController(
+        refreshTracking as any,
+        { params: { id: dedupeOrder._id.toString() }, user: { id: adminId.toString(), role: 'ADMIN' } },
+        rTrack1
+      );
+      const shipAfterTrack1 = await Shipment.findById(dedupeShip._id);
+
+      const rTrack2 = createMockRes();
+      const errTrack2 = await runController(
+        refreshTracking as any,
+        { params: { id: dedupeOrder._id.toString() }, user: { id: adminId.toString(), role: 'ADMIN' } },
+        rTrack2
+      );
+      const shipAfterTrack2 = await Shipment.findById(dedupeShip._id);
+
+      check(
+        errTrack1 === null &&
+          errTrack2 === null &&
+          (shipAfterTrack1?.trackingHistory.length || 0) === 1 &&
+          (shipAfterTrack2?.trackingHistory.length || 0) === 2 &&
+          shipAfterTrack2?.trackingHistory[1]?.description === 'Trip Arrived',
+        '9.7 Same-status refreshTracking appends new scans and deduplicates matching scans within 60s'
       );
     } finally {
       (logisticsService as any).getProvider = origGetProviderE5;

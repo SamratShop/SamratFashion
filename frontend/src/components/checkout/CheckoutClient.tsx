@@ -358,7 +358,11 @@ export function CheckoutClient() {
       ? Math.min(loyaltyBalance, maxRedeemablePoints)
       : 0;
   const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
-  const estimatedEarnPoints = Math.floor(finalPayableTotal * (loyaltyEarnRatePercent / 100));
+  const earnableOrderSubtotal = Math.max(
+    0,
+    Math.round(summary.subtotal) - Math.round(summary.discount || 0) - loyaltyPointsApplied
+  );
+  const estimatedEarnPoints = Math.floor(earnableOrderSubtotal * (loyaltyEarnRatePercent / 100));
 
   const buildItemSignature = (list: any[] | undefined): string =>
     (list || [])
@@ -891,11 +895,16 @@ export function CheckoutClient() {
             </div>
 
             {estimatedEarnPoints > 0 && (
-              <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 flex items-center justify-between gap-2 tabular-nums">
-                <span>You&apos;ll earn on this order</span>
-                <span className="font-bold">
-                  +{estimatedEarnPoints.toLocaleString("en-IN")} pts (₹{estimatedEarnPoints.toLocaleString("en-IN")})
-                </span>
+              <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Estimated reward</span>
+                  <span className="font-bold">
+                    ~+{estimatedEarnPoints.toLocaleString("en-IN")} pts (₹{estimatedEarnPoints.toLocaleString("en-IN")})
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-emerald-700/90">
+                  Credits after delivery &amp; 7-day return window
+                </p>
               </div>
             )}
 
