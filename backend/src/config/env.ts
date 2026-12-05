@@ -187,5 +187,10 @@ export const validateProductionEnv = (): void => {
       console.error(`FATAL ERROR: Missing required environment variables: ${missing.join(", ")}`);
       throw new Error(`CONFIG_ERROR: Missing required environment variables: ${missing.join(", ")}`);
     }
+
+    const revalSecret = (process.env.FRONTEND_REVALIDATE_SECRET || process.env.REVALIDATE_SECRET || "").trim();
+    if (!revalSecret || revalSecret.includes("replace_with_random")) {
+      console.warn("[CONFIG WARNING] Neither FRONTEND_REVALIDATE_SECRET nor REVALIDATE_SECRET is configured; on-demand PDP cache revalidation will be skipped.");
+    }
   }
 };

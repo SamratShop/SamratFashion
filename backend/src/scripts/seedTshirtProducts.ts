@@ -8,8 +8,18 @@ dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 async function seedTshirtProducts() {
+  const isProd = (process.env.NODE_ENV || "").toLowerCase() === "production";
+  const mongoUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/samrat_fashion";
+  const isLocalUri = mongoUri.includes("127.0.0.1") || mongoUri.includes("localhost");
+  const hasForceFlag = process.argv.includes("--force");
+
+  if ((isProd || !isLocalUri) && !hasForceFlag) {
+    console.error("FATAL: Refusing to run seedTshirtProducts against production or non-local MongoDB without --force.");
+    process.exit(1);
+  }
+
   console.log("Connecting to MongoDB...");
-  await mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/samrat_fashion");
+  await mongoose.connect(mongoUri);
   console.log("Connected to MongoDB successfully.\n");
 
   try {

@@ -33,6 +33,7 @@ export const KEEP_COLLECTIONS = new Set([
   "storesettings",
   "counters",
   "addresses",
+  "roles",
 ]);
 
 export const DELETE_COLLECTIONS = new Set([
@@ -75,6 +76,9 @@ export const DELETE_COLLECTIONS = new Set([
   "recoverystatuses",
   "shipments",
   "workerlocks",
+  "loyaltytransactions",
+  "notificationdigeststates",
+  "pushsubscriptions",
 ]);
 
 async function main(): Promise<void> {
