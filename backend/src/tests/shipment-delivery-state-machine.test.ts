@@ -6,17 +6,41 @@ dotenv.config();
 
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import { connectSafeTestDb } from './testHelpers';
+import axios from 'axios';
+import { connectSafeTestDb, createTestProduct } from './testHelpers';
 import { IOrder, Order } from '../models/Order';
 import { Shipment } from '../models/Shipment';
 import { Fulfillment, FulfillmentStatus } from '../models/Fulfillment';
 import { AuditLog } from '../models/AuditLog';
 import { LogisticsEventLog } from '../models/LogisticsEventLog';
-import { LoyaltyTransaction } from '../models/LoyaltyTransaction';
+import {
+  LoyaltyTransaction,
+  LoyaltyTransactionSource,
+  LoyaltyTransactionStatus,
+  LoyaltyTransactionType,
+} from '../models/LoyaltyTransaction';
+import { User, UserRole, UserStatus } from '../models/User';
+import { Product } from '../models/Product';
+import { InventoryTransaction } from '../models/InventoryTransaction';
+import { Coupon, CouponStatus, DiscountType } from '../models/Coupon';
+import { CouponUsage, CouponUsageStatus } from '../models/CouponUsage';
+import { Payment } from '../models/Payment';
+import { PaymentAttempt } from '../models/PaymentAttempt';
+import { Refund } from '../models/Refund';
+import { Invoice, InvoiceStatus } from '../models/Invoice';
+import { CreditNote } from '../models/CreditNote';
 import { createShipment, refreshTracking, updateShipment } from '../controllers/shipmentController';
+import { markReadyToShip } from '../controllers/fulfillmentController';
 import { handleLogisticsWebhook } from '../controllers/logisticsWebhookController';
-import { mapNimbusTrackingStatus } from '../services/logistics/NimbusPostLogisticsProvider';
+import {
+  mapNimbusTrackingStatus,
+  NimbusPostLogisticsProvider,
+} from '../services/logistics/NimbusPostLogisticsProvider';
+import { DelhiveryLogisticsProvider } from '../services/logistics/DelhiveryLogisticsProvider';
+import { nimbusPostClient } from '../services/logistics/NimbusPostClient';
 import { logisticsService } from '../services/logistics/logisticsService';
+import { razorpayProvider } from '../services/payment/RazorpayProvider';
+import { notificationService } from '../services/notifications/notificationService';
 
 let passed = 0;
 let failed = 0;
@@ -126,6 +150,9 @@ async function runTests() {
   const cleanupOrderIds: mongoose.Types.ObjectId[] = [];
   const cleanupShipmentIds: mongoose.Types.ObjectId[] = [];
   const cleanupFulfillmentIds: mongoose.Types.ObjectId[] = [];
+  const cleanupProductIds: mongoose.Types.ObjectId[] = [];
+  const cleanupUserIds: mongoose.Types.ObjectId[] = [];
+  const cleanupCouponIds: mongoose.Types.ObjectId[] = [];
   const cleanupEventLogs: string[] = [];
 
   const origDelhiverySecret = process.env.DELHIVERY_WEBHOOK_SECRET;
@@ -256,6 +283,7 @@ async function runTests() {
     check(mapNimbusTrackingStatus('rto') === 'RTO', '4.4 "rto" maps to RTO (not DELIVERED)');
     check(mapNimbusTrackingStatus('rto delivered') === 'RTO', '4.5 "rto delivered" maps to RTO (not DELIVERED)');
     check(mapNimbusTrackingStatus('delivered') === 'DELIVERED', '4.6 "delivered" maps to DELIVERED');
+    check(mapNimbusTrackingStatus('shipped') === 'SHIPPED', '4.9 "shipped" maps to SHIPPED in provider mapper');
 
     const cancelledOrder = await Order.create(
       buildOrderPayload(adminId, 'CANC-REF', { status: 'CANCELLED', paymentStatus: 'PAID' })
@@ -277,11 +305,20 @@ async function runTests() {
 
     const origGetProvider = logisticsService.getProvider.bind(logisticsService);
     let mockTrackingStatus = 'DELIVERED';
+    let mockTrackingHistory: any[] = [
+      {
+        status: 'DELIVERED',
+        location: 'Doorstep',
+        description: 'Fake delivered scan',
+        timestamp: new Date(),
+        providerEventId: `evt_fake_deliv_${Date.now()}`,
+      },
+    ];
     (logisticsService as any).getProvider = () => ({
       name: 'nimbuspost',
       getTracking: async () => ({
         status: mockTrackingStatus,
-        history: [],
+        history: mockTrackingHistory,
       }),
     });
 
@@ -298,6 +335,7 @@ async function runTests() {
       check(reloadedCancOrder?.status === 'CANCELLED', '2.1 CANCELLED order stays CANCELLED after "delivered" refreshTracking');
       check(reloadedCancShip?.status === 'IN_TRANSIT', '2.2 Shipment on CANCELLED order does NOT flip to DELIVERED on refreshTracking');
       check(loyaltyForCanc.length === 0, '2.3 No loyalty credited for CANCELLED order');
+      check((reloadedCancShip?.trackingHistory.length || 0) === 0, '2.5 Rejected "delivered" scan for CANCELLED order appends NO history row');
 
       const resManualCanc = createMockRes();
       const errManualCanc = await runController(
@@ -327,6 +365,15 @@ async function runTests() {
       cleanupShipmentIds.push(shippedShipment._id as mongoose.Types.ObjectId);
 
       mockTrackingStatus = mapNimbusTrackingStatus('undelivered');
+      mockTrackingHistory = [
+        {
+          status: 'NDR',
+          location: 'Hub',
+          description: 'Customer unavailable',
+          timestamp: new Date(),
+          providerEventId: `evt_ndr_${Date.now()}`,
+        },
+      ];
       const resUndeliv = createMockRes();
       await runController(
         refreshTracking,
@@ -336,8 +383,10 @@ async function runTests() {
       const afterUndelivOrder = await Order.findById(shippedOrder._id);
       const afterUndelivShip = await Shipment.findById(shippedShipment._id);
       check(afterUndelivOrder?.status === 'SHIPPED' && afterUndelivShip?.status === 'NDR', '4.7 refreshTracking with "undelivered" sets shipment NDR and keeps order SHIPPED');
+      check((afterUndelivShip?.trackingHistory.length || 0) === 1, '2.6 Accepted refreshTracking transition appends exactly one history row');
 
       mockTrackingStatus = mapNimbusTrackingStatus('delivered');
+      mockTrackingHistory = [];
       const resDeliv = createMockRes();
       await runController(
         refreshTracking,
@@ -497,6 +546,429 @@ async function runTests() {
     } finally {
       (logisticsService as any).getProvider = origGetProvider;
     }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // ITEM 2, 3, 5, 6: WEBHOOK NDR, updateShipment GATES, markReadyToShip, PREPAID PROVIDERS
+    // ─────────────────────────────────────────────────────────────────────────────
+    console.log('\n[ITEMS 2, 3, 5, 6: WEBHOOK NDR, updateShipment GATES, markReadyToShip, PREPAID]');
+
+    // Webhook "not delivered" -> NDR
+    const ndrAwb = `AWB-NDR-${Date.now()}`;
+    const ndrOrder = await Order.create(
+      buildOrderPayload(adminId, 'NDR-WH', { status: 'SHIPPED', paymentStatus: 'PAID' })
+    );
+    cleanupOrderIds.push(ndrOrder._id as mongoose.Types.ObjectId);
+    const ndrShipment = await Shipment.create({
+      orderId: ndrOrder._id,
+      userId: adminId,
+      carrier: 'NimbusPost',
+      trackingNumber: ndrAwb,
+      awbNumber: ndrAwb,
+      provider: 'nimbuspost',
+      status: 'OUT_FOR_DELIVERY',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(ndrShipment._id as mongoose.Types.ObjectId);
+
+    const whNdrPayload = {
+      awbNumber: ndrAwb,
+      status: 'not delivered',
+      timestamp: Date.now(),
+      providerEventId: `evt_wh_ndr_${Date.now()}`,
+    };
+    cleanupEventLogs.push(whNdrPayload.providerEventId);
+    await runController(
+      handleLogisticsWebhook,
+      { headers: { 'x-logistics-signature': signPayload(whNdrPayload) }, body: whNdrPayload },
+      createMockRes()
+    );
+    const shipAfterNdr = await Shipment.findById(ndrShipment._id);
+    check(shipAfterNdr?.status === 'NDR', '2.7 Webhook "not delivered" maps to NDR');
+
+    // updateShipment transition gates: DELIVERED -> SHIPPED and CANCELLED -> PENDING rejected; valid forward works
+    const delivShipOrder = await Order.create(
+      buildOrderPayload(adminId, 'UPD-DELIV', { status: 'DELIVERED', paymentStatus: 'PAID' })
+    );
+    cleanupOrderIds.push(delivShipOrder._id as mongoose.Types.ObjectId);
+    const delivShip = await Shipment.create({
+      orderId: delivShipOrder._id,
+      userId: adminId,
+      carrier: 'NimbusPost',
+      trackingNumber: `AWB-UD-${Date.now()}`,
+      awbNumber: `AWB-UD-${Date.now()}`,
+      provider: 'nimbuspost',
+      status: 'DELIVERED',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(delivShip._id as mongoose.Types.ObjectId);
+
+    const errDelivToShipped = await runController(
+      updateShipment,
+      { params: { id: delivShipOrder._id.toString() }, body: { status: 'SHIPPED' }, user: { id: adminId.toString(), role: 'ADMIN' } },
+      createMockRes()
+    );
+    check(errDelivToShipped?.statusCode === 400 && errDelivToShipped?.code === 'INVALID_SHIPMENT_TRANSITION', '3.4 updateShipment rejects DELIVERED -> SHIPPED');
+
+    const cancPendOrder = await Order.create(
+      buildOrderPayload(adminId, 'UPD-CANC', { status: 'CANCELLED', paymentStatus: 'PAID' })
+    );
+    cleanupOrderIds.push(cancPendOrder._id as mongoose.Types.ObjectId);
+    const cancPendShip = await Shipment.create({
+      orderId: cancPendOrder._id,
+      userId: adminId,
+      carrier: 'NimbusPost',
+      trackingNumber: `AWB-UC-${Date.now()}`,
+      awbNumber: `AWB-UC-${Date.now()}`,
+      provider: 'nimbuspost',
+      status: 'CANCELLED',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(cancPendShip._id as mongoose.Types.ObjectId);
+
+    const errCancToPending = await runController(
+      updateShipment,
+      { params: { id: cancPendOrder._id.toString() }, body: { status: 'PENDING' }, user: { id: adminId.toString(), role: 'ADMIN' } },
+      createMockRes()
+    );
+    check(errCancToPending?.statusCode === 400 && errCancToPending?.code === 'INVALID_SHIPMENT_TRANSITION', '3.5 updateShipment rejects CANCELLED -> PENDING');
+
+    const resForwardUpd = createMockRes();
+    const errForwardUpd = await runController(
+      updateShipment,
+      { params: { id: ndrOrder._id.toString() }, body: { status: 'DELIVERED' }, user: { id: adminId.toString(), role: 'ADMIN' } },
+      resForwardUpd
+    );
+    const ndrShipAfterDeliv = await Shipment.findById(ndrShipment._id);
+    check(errForwardUpd === null && resForwardUpd.statusCode === 200 && ndrShipAfterDeliv?.status === 'DELIVERED', '3.6 updateShipment valid forward transition NDR -> DELIVERED succeeds');
+
+    // Item 5: markReadyToShip PAID check before getOrCreateFulfillment
+    const unpaidRtsOrder = await Order.create(
+      buildOrderPayload(adminId, 'RTS-UNP', { status: 'CONFIRMED', paymentStatus: 'PENDING' })
+    );
+    cleanupOrderIds.push(unpaidRtsOrder._id as mongoose.Types.ObjectId);
+    const resUnpaidRts = createMockRes();
+    await markReadyToShip(
+      { params: { id: unpaidRtsOrder._id.toString() }, user: { id: adminId.toString(), role: 'ADMIN' } } as any,
+      resUnpaidRts
+    );
+    const unpaidRtsFulfillment = await Fulfillment.findOne({ orderId: unpaidRtsOrder._id });
+    check(resUnpaidRts.statusCode === 400 && unpaidRtsFulfillment === null, '5.4 Unpaid markReadyToShip returns 400 and creates NO fulfillment row');
+
+    const paidRtsOrder = await Order.create(
+      buildOrderPayload(adminId, 'RTS-PAID', { status: 'PROCESSING', paymentStatus: 'PAID' })
+    );
+    cleanupOrderIds.push(paidRtsOrder._id as mongoose.Types.ObjectId);
+    const paidRtsFul = await Fulfillment.create({
+      orderId: paidRtsOrder._id,
+      userId: adminId,
+      status: FulfillmentStatus.QC_PASSED,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Test Tee',
+          selectedSize: 'M',
+          selectedColor: 'Black',
+          quantityOrdered: 1,
+          quantityPicked: 1,
+          quantityPacked: 1,
+        },
+      ],
+      qc: { status: 'PASSED' },
+      createdBy: adminId,
+      updatedBy: adminId,
+    });
+    cleanupFulfillmentIds.push(paidRtsFul._id as mongoose.Types.ObjectId);
+    const resPaidRts = createMockRes();
+    await markReadyToShip(
+      { params: { id: paidRtsOrder._id.toString() }, user: { id: adminId.toString(), role: 'ADMIN' } } as any,
+      resPaidRts
+    );
+    check(resPaidRts.statusCode === 200 && resPaidRts.data?.data?.status === FulfillmentStatus.READY_TO_SHIP, '5.5 PAID + QC-passed markReadyToShip succeeds with 200');
+
+    // Item 6: Dead COD mapping always sends Prepaid even with nonzero codAmount
+    const origNimbusWh = nimbusPostClient.getPrimaryWarehouseId;
+    const origNimbusCreate = nimbusPostClient.createShipment;
+    const origAxiosPost = axios.post;
+    const origDelhiveryToken = process.env.DELHIVERY_API_TOKEN;
+    process.env.DELHIVERY_API_TOKEN = 'test_delhivery_token';
+    let capturedNimbusPaymentMode: string | undefined;
+    let capturedDelhiveryPayload: any;
+    (nimbusPostClient as any).getPrimaryWarehouseId = async () => 1;
+    (nimbusPostClient as any).createShipment = async (payload: any) => {
+      capturedNimbusPaymentMode = payload.payment_mode;
+      return { data: { booking: { awb: 'AWB-NP-PRE', order_id: 1, courier_name: 'MockNP' } } };
+    };
+    (axios as any).post = async (_url: string, data: string) => {
+      const parsed = new URLSearchParams(data);
+      capturedDelhiveryPayload = JSON.parse(parsed.get('data') || '{}');
+      return { data: { packages: [{ waybill: 'AWB-DL-PRE' }] } };
+    };
+    try {
+      const np = new NimbusPostLogisticsProvider();
+      await np.createShipment({
+        orderId: 'o1',
+        orderNumber: 'ORD-NP',
+        recipient: { fullName: 'A', phone: '9876543210', addressLine1: '1', city: 'C', state: 'S', postalCode: '560001', country: 'India' },
+        items: [{ productName: 'T', quantity: 1, unitPrice: 100 }],
+        codAmount: 500,
+      });
+      const dl = new DelhiveryLogisticsProvider();
+      await dl.createShipment({
+        orderId: 'o2',
+        orderNumber: 'ORD-DL',
+        recipient: { fullName: 'A', phone: '9876543210', addressLine1: '1', city: 'C', state: 'S', postalCode: '560001', country: 'India' },
+        items: [{ productName: 'T', quantity: 1, unitPrice: 100 }],
+        codAmount: 500,
+      });
+      check(capturedNimbusPaymentMode === 'prepaid', '7.1 NimbusPost always sends payment_mode: prepaid even with nonzero codAmount');
+      check(
+        capturedDelhiveryPayload?.shipments?.[0]?.payment_mode === 'Prepaid' &&
+          capturedDelhiveryPayload?.shipments?.[0]?.cod_amount === 0,
+        '7.2 Delhivery always sends payment_mode: Prepaid and cod_amount: 0'
+      );
+    } finally {
+      (nimbusPostClient as any).getPrimaryWarehouseId = origNimbusWh;
+      (nimbusPostClient as any).createShipment = origNimbusCreate;
+      (axios as any).post = origAxiosPost;
+      process.env.DELHIVERY_API_TOKEN = origDelhiveryToken;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // ITEM 1 FOLLOW-UP: FULL RTO SETTLEMENT (§6.x)
+    // ─────────────────────────────────────────────────────────────────────────────
+    console.log('\n[ITEM 1 FOLLOW-UP: FULL RTO SETTLEMENT (§6.x)]');
+
+    const rtoCustomer = await User.create({
+      name: 'RTO Customer',
+      email: `rto_customer_${Date.now()}@example.com`,
+      passwordHash: 'hash123',
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+    });
+    cleanupUserIds.push(rtoCustomer._id as mongoose.Types.ObjectId);
+
+    const createdProd = await createTestProduct({
+      name: `RTO Tee ${Date.now()}`,
+      variants: [{ size: 'M', color: 'Black', stock: 5 }],
+    });
+    const testProd = createdProd.product;
+    cleanupProductIds.push(testProd._id as mongoose.Types.ObjectId);
+    const prodVariantId = testProd.variants[0]._id as mongoose.Types.ObjectId;
+
+    const rtoCoupon = await Coupon.create({
+      code: `RTOCPN${Date.now()}`.slice(0, 16),
+      discountType: DiscountType.FIXED,
+      discountValue: 100,
+      usedCount: 1,
+      reservedCount: 0,
+      status: CouponStatus.ACTIVE,
+    });
+    cleanupCouponIds.push(rtoCoupon._id as mongoose.Types.ObjectId);
+
+    const settleOrder = await Order.create({
+      orderNumber: `ORD-RTO-SETTLE-${Date.now()}`,
+      userId: rtoCustomer._id,
+      items: [
+        {
+          productId: testProd._id,
+          variantId: prodVariantId,
+          productName: testProd.name,
+          productImage: '/placeholder.png',
+          quantity: 2,
+          unitPrice: 500,
+          lineTotal: 1000,
+          selectedSize: testProd.variants[0].size,
+          selectedColor: testProd.variants[0].color,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'RTO Customer',
+        phone: '9876543210',
+        addressLine1: '123 Main St',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        postalCode: '560001',
+        country: 'India',
+        addressType: 'HOME',
+      },
+      subtotal: 1000,
+      discount: 100,
+      shipping: 0,
+      tax: 0,
+      total: 900,
+      loyaltyPointsUsed: 50,
+      currency: 'INR',
+      status: 'SHIPPED',
+      paymentStatus: 'PAID',
+      couponCode: rtoCoupon.code,
+      couponId: rtoCoupon._id,
+    });
+    cleanupOrderIds.push(settleOrder._id as mongoose.Types.ObjectId);
+
+    await InventoryTransaction.create({
+      productId: testProd._id,
+      variantId: prodVariantId,
+      type: 'SALE',
+      quantity: 2,
+      reason: 'Order payment captured',
+      orderId: settleOrder._id,
+    });
+
+    await CouponUsage.create({
+      couponId: rtoCoupon._id,
+      userId: rtoCustomer._id,
+      orderId: settleOrder._id,
+      discountAmount: 100,
+      status: CouponUsageStatus.CONFIRMED,
+      confirmedAt: new Date(),
+    });
+
+    await LoyaltyTransaction.create({
+      userId: rtoCustomer._id,
+      orderId: settleOrder._id,
+      type: LoyaltyTransactionType.REDEEM,
+      source: LoyaltyTransactionSource.CHECKOUT_REDEMPTION,
+      points: -50,
+      balanceAfter: 0,
+      status: LoyaltyTransactionStatus.CREDITED,
+      reason: 'Redeemed at checkout',
+    });
+
+    const settlePayment = await Payment.create({
+      orderId: settleOrder._id,
+      userId: rtoCustomer._id,
+      amount: 900,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+    });
+    await PaymentAttempt.create({
+      orderId: settleOrder._id,
+      paymentId: settlePayment._id,
+      amount: 900,
+      status: 'CAPTURED',
+      razorpayOrderId: `order_rzp_${Date.now()}`,
+      razorpayPaymentId: `pay_rzp_${Date.now()}`,
+    });
+
+    await Invoice.create({
+      invoiceNumber: `INV-RTO-${Date.now()}`,
+      orderId: settleOrder._id,
+      orderNumber: settleOrder.orderNumber,
+      userId: rtoCustomer._id,
+      status: InvoiceStatus.ISSUED,
+      issuedAt: new Date(),
+      itemsSnapshot: [
+        {
+          productId: testProd._id,
+          productName: testProd.name,
+          productImage: '/placeholder.png',
+          selectedSize: testProd.variants[0].size,
+          selectedColor: testProd.variants[0].color,
+          quantity: 2,
+          unitPrice: 500,
+          lineTotal: 1000,
+        },
+      ],
+      subtotal: 1000,
+      discount: 100,
+      shipping: 0,
+      tax: 0,
+      total: 900,
+      currency: 'INR',
+      customerSnapshot: { name: 'RTO Customer', email: rtoCustomer.email },
+      billingAddressSnapshot: settleOrder.shippingAddress,
+      shippingAddressSnapshot: settleOrder.shippingAddress,
+      paymentSnapshot: { provider: 'RAZORPAY', status: 'PAID', amount: 900, currency: 'INR' },
+    });
+
+    const settleAwb = `AWB-RTO-SET-${Date.now()}`;
+    const settleShip = await Shipment.create({
+      orderId: settleOrder._id,
+      userId: rtoCustomer._id,
+      carrier: 'NimbusPost',
+      trackingNumber: settleAwb,
+      awbNumber: settleAwb,
+      provider: 'nimbuspost',
+      status: 'IN_TRANSIT',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(settleShip._id as mongoose.Types.ObjectId);
+
+    const origCreateRefund = (razorpayProvider as any).createRefund;
+    const origNotify = notificationService.notify.bind(notificationService);
+    const notifiedEvents: string[] = [];
+    (razorpayProvider as any).createRefund = async () => ({
+      id: `rfnd_mock_${Date.now()}`,
+      status: 'processed',
+    });
+    (notificationService as any).notify = (params: any) => {
+      notifiedEvents.push(params.eventType);
+      return origNotify(params);
+    };
+
+    try {
+      const whSettlePayload = {
+        awbNumber: settleAwb,
+        status: 'RTO',
+        timestamp: Date.now(),
+        providerEventId: `evt_rto_settle_${Date.now()}`,
+      };
+      cleanupEventLogs.push(whSettlePayload.providerEventId);
+      await runController(
+        handleLogisticsWebhook,
+        { headers: { 'x-logistics-signature': signPayload(whSettlePayload) }, body: whSettlePayload },
+        createMockRes()
+      );
+
+      const finalOrder = await Order.findById(settleOrder._id);
+      const refunds = await Refund.find({ orderId: settleOrder._id });
+      const reloadedProd = await Product.findById(testProd._id);
+      const restoreLoyalty = await LoyaltyTransaction.findOne({ orderId: settleOrder._id, type: LoyaltyTransactionType.REVERSAL });
+      const reloadedCouponUsage = await CouponUsage.findOne({ orderId: settleOrder._id });
+      const reloadedCoupon = await Coupon.findById(rtoCoupon._id);
+      const creditNote = await CreditNote.findOne({ orderId: settleOrder._id });
+
+      check(finalOrder?.status === 'CANCELLED', '6.1 PAID RTO webhook transitions order to CANCELLED');
+      check(refunds.length === 1 && refunds[0].amount === 900 && refunds[0].status === 'PROCESSED', '6.2 Refund row created for full paid amount (900)');
+      check(reloadedProd?.variants[0].stock === 7, '6.3 Inventory restored (+2 back to 7)');
+      check(restoreLoyalty !== null && restoreLoyalty.points === 50, '6.4 Redeemed loyalty points (50) restored');
+      check(reloadedCouponUsage?.status === CouponUsageStatus.RELEASED && reloadedCoupon?.usedCount === 0, '6.5 Confirmed coupon usage RELEASED and usedCount decremented');
+      check(creditNote !== null && creditNote.totalRefundAmount === 900, '6.6 CreditNote issued for existing Invoice');
+      check(
+        Boolean(finalOrder?.cancellationOperations?.some((op) => op.operationId === `full_cancel_${settleOrder._id}` && op.status === 'COMPLETED')),
+        '6.7 cancellationOperations entry recorded as COMPLETED'
+      );
+      check(notifiedEvents.includes('ORDER_CANCELLED'), '6.8 ORDER_CANCELLED notification dispatched');
+
+      // Second RTO event via webhook (different providerEventId) must create NO second refund
+      const whSettleDupPayload = {
+        awbNumber: settleAwb,
+        status: 'RTO',
+        timestamp: Date.now() + 1000,
+        providerEventId: `evt_rto_settle_dup_${Date.now()}`,
+      };
+      cleanupEventLogs.push(whSettleDupPayload.providerEventId);
+      await runController(
+        handleLogisticsWebhook,
+        { headers: { 'x-logistics-signature': signPayload(whSettleDupPayload) }, body: whSettleDupPayload },
+        createMockRes()
+      );
+      const refundsAfterDup = await Refund.find({ orderId: settleOrder._id });
+      check(refundsAfterDup.length === 1, '6.9 Second RTO event creates NO second refund');
+    } finally {
+      (razorpayProvider as any).createRefund = origCreateRefund;
+      (notificationService as any).notify = origNotify;
+    }
   } catch (err) {
     console.error('Unhandled test exception:', err);
     failed++;
@@ -506,8 +978,19 @@ async function runTests() {
     if (cleanupFulfillmentIds.length > 0) await Fulfillment.deleteMany({ _id: { $in: cleanupFulfillmentIds } });
     if (cleanupOrderIds.length > 0) {
       await AuditLog.deleteMany({ entityId: { $in: cleanupOrderIds } });
+      await InventoryTransaction.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await LoyaltyTransaction.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await CouponUsage.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await PaymentAttempt.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await Payment.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await Refund.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await CreditNote.deleteMany({ orderId: { $in: cleanupOrderIds } });
+      await Invoice.deleteMany({ orderId: { $in: cleanupOrderIds } });
       await Order.deleteMany({ _id: { $in: cleanupOrderIds } });
     }
+    if (cleanupProductIds.length > 0) await Product.deleteMany({ _id: { $in: cleanupProductIds } });
+    if (cleanupCouponIds.length > 0) await Coupon.deleteMany({ _id: { $in: cleanupCouponIds } });
+    if (cleanupUserIds.length > 0) await User.deleteMany({ _id: { $in: cleanupUserIds } });
     if (cleanupEventLogs.length > 0) await LogisticsEventLog.deleteMany({ providerEventId: { $in: cleanupEventLogs } });
 
     process.env.DELHIVERY_WEBHOOK_SECRET = origDelhiverySecret;

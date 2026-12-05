@@ -8,6 +8,7 @@ import { LogisticsEventLog } from '../models/LogisticsEventLog';
 import { notificationService } from '../services/notifications/notificationService';
 import { catchAsync } from '../utils/catchAsync';
 import { AppError } from '../utils/AppError';
+import { settleRtoCancellation } from '../services/orderCancellationService';
 import {
   DELIVERABLE_ORDER_STATUSES,
   evaluateShipmentTransition,
@@ -115,6 +116,9 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
     OUT_FOR_DELIVERY: 'OUT_FOR_DELIVERY',
     DELIVERED: 'DELIVERED',
     NDR: 'NDR',
+    UNDELIVERED: 'NDR',
+    NOT_DELIVERED: 'NDR',
+    FAILED: 'NDR',
     RTO: 'RTO',
     CANCELLED: 'CANCELLED',
   };
@@ -187,16 +191,19 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
       }
     } else if (mappedStatus === 'RTO' || mappedStatus === 'CANCELLED') {
       if (order && !TERMINAL_ORDER_STATUSES.has(order.status)) {
+        const rtoReason =
+          mappedStatus === 'RTO'
+            ? 'Courier RTO (Return to Origin)'
+            : 'Shipment cancelled by courier';
         order.status = 'CANCELLED';
         if (!order.cancelledAt) order.cancelledAt = eventTime;
         if (!order.cancellationSource) order.cancellationSource = 'SYSTEM';
-        if (!order.cancellationReason) {
-          order.cancellationReason =
-            mappedStatus === 'RTO'
-              ? 'Courier RTO (Return to Origin)'
-              : 'Shipment cancelled by courier';
-        }
+        if (!order.cancellationReason) order.cancellationReason = rtoReason;
         await order.save();
+        await settleRtoCancellation(order, {
+          source: 'SYSTEM',
+          reason: order.cancellationReason || rtoReason,
+        });
       }
     } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(mappedStatus)) {
       shipment.shippedAt = shipment.shippedAt || eventTime;

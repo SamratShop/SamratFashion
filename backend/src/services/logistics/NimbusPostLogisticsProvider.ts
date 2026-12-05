@@ -471,7 +471,7 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
 
     const basePayload: Omit<NimbusPostCreateShipmentRequest, 'order_number'> = {
       order_type: 'b2c',
-      payment_mode: params.codAmount && params.codAmount > 0 ? 'cod' : 'prepaid',
+      payment_mode: 'prepaid',
       courier_id: params.courierId || undefined,
       warehouse_id: warehouseId || undefined,
       shipping_address: {
@@ -738,7 +738,11 @@ export function mapNimbusTrackingStatus(rawStatusInput: string): string {
   ) {
     return 'IN_TRANSIT';
   }
+  if (rawStatus.includes('pickup requested') || rawStatus.includes('pickup scheduled')) {
+    return 'PICKUP_REQUESTED';
+  }
   if (rawStatus.includes('pickup') || rawStatus.includes('picked')) return 'PICKED_UP';
+  if (/\bshipped\b/.test(rawStatus)) return 'SHIPPED';
 
   return 'LABEL_CREATED';
 }

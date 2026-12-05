@@ -13,7 +13,7 @@ import { createInternalRefund, reconcileUnknownRefund } from './payment/refundSe
 import { InventoryAllocationService } from './inventory/inventoryAllocationService';
 import { Product } from '../models/Product';
 import { getStoreSettings } from './storeSettingsService';
-import { releaseCouponReservation } from './coupon/couponReservationService';
+import { releaseConfirmedCouponUsage, releaseCouponReservation } from './coupon/couponReservationService';
 import { restoreLoyaltyPointsForOrder } from './loyalty/loyaltyService';
 
 export type CancellationSource = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
@@ -256,56 +256,7 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
 
   // Preserve historical invoice integrity: never mutate subtotal, discount, or total.
   // Generate a formal Credit Note if an invoice was already issued and refund is PROCESSED.
-  let creditNoteCreated = false;
-  try {
-    const existingInvoice = await Invoice.findOne({ orderId: cancelledOrder._id });
-    if (existingInvoice) {
-      existingInvoice.status = InvoiceStatus.REFUNDED;
-      for (const snap of existingInvoice.itemsSnapshot) {
-        snap.cancelledQuantity = snap.quantity;
-      }
-      await existingInvoice.save();
-
-      const fullCancelOpId = `full_cancel_${cancelledOrder._id}`;
-      const existingCn = await CreditNote.findOne({ operationId: fullCancelOpId });
-      const canIssueCreditNote = refund?.status === 'PROCESSED' || (cancelledOrder.paymentStatus !== 'PAID' && !refund);
-      if (!existingCn && canIssueCreditNote) {
-        const cnNumber = await generateCreditNoteNumber();
-        const refundAmt = refund ? refund.amount : (cancelledOrder.total || 0);
-        await CreditNote.create({
-          creditNoteNumber: cnNumber,
-          invoiceId: existingInvoice._id,
-          invoiceNumber: existingInvoice.invoiceNumber,
-          orderId: cancelledOrder._id,
-          orderNumber: cancelledOrder.orderNumber,
-          userId: cancelledOrder.userId,
-          operationId: fullCancelOpId,
-          refundId: refund?._id,
-          status: 'ISSUED',
-          items: existingInvoice.itemsSnapshot.map((is) => ({
-            productId: is.productId,
-            productName: is.productName,
-            productImage: is.productImage,
-            selectedSize: is.selectedSize,
-            selectedColor: is.selectedColor,
-            quantity: is.quantity,
-            unitPrice: is.unitPrice,
-            lineTotal: is.lineTotal,
-            refundAmount: is.lineTotal,
-          })),
-          subtotalRefunded: existingInvoice.subtotal,
-          discountAdjusted: existingInvoice.discount,
-          taxRefunded: existingInvoice.tax,
-          totalRefundAmount: refundAmt,
-          currency: existingInvoice.currency,
-          reason,
-        });
-        creditNoteCreated = true;
-      }
-    }
-  } catch (invErr) {
-    console.error(`[CANCEL] Invoice credit note handling failed for order ${cancelledOrder._id}:`, invErr);
-  }
+  const creditNoteCreated = await issueFullCancelCreditNote(cancelledOrder, refund, reason);
 
   // Record full cancellation as a durable cancellationOperations entry so failed inventory restores
   // or unsettled refunds are swept and retried by reconcilePendingCancellationOperations()
@@ -411,6 +362,311 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
   }
 
   return { order: cancelledOrder, refund, refundError, inventoryError };
+}
+
+/**
+ * Shared helper to issue a Credit Note for a full order cancellation (normal cancel or RTO).
+ */
+async function issueFullCancelCreditNote(
+  order: IOrder,
+  refund: IRefund | null,
+  reason: string
+): Promise<boolean> {
+  try {
+    const existingInvoice = await Invoice.findOne({ orderId: order._id });
+    if (!existingInvoice) return false;
+
+    existingInvoice.status = InvoiceStatus.REFUNDED;
+    for (const snap of existingInvoice.itemsSnapshot) {
+      snap.cancelledQuantity = snap.quantity;
+    }
+    await existingInvoice.save();
+
+    const fullCancelOpId = `full_cancel_${order._id}`;
+    const existingCn = await CreditNote.findOne({ operationId: fullCancelOpId });
+    const canIssueCreditNote = refund?.status === 'PROCESSED' || (order.paymentStatus !== 'PAID' && !refund);
+    if (!existingCn && canIssueCreditNote) {
+      const cnNumber = await generateCreditNoteNumber();
+      const refundAmt = refund ? refund.amount : (order.total || 0);
+      await CreditNote.create({
+        creditNoteNumber: cnNumber,
+        invoiceId: existingInvoice._id,
+        invoiceNumber: existingInvoice.invoiceNumber,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        userId: order.userId,
+        operationId: fullCancelOpId,
+        refundId: refund?._id,
+        status: 'ISSUED',
+        items: existingInvoice.itemsSnapshot.map((is) => ({
+          productId: is.productId,
+          productName: is.productName,
+          productImage: is.productImage,
+          selectedSize: is.selectedSize,
+          selectedColor: is.selectedColor,
+          quantity: is.quantity,
+          unitPrice: is.unitPrice,
+          lineTotal: is.lineTotal,
+          refundAmount: is.lineTotal,
+        })),
+        subtotalRefunded: existingInvoice.subtotal,
+        discountAdjusted: existingInvoice.discount,
+        taxRefunded: existingInvoice.tax,
+        totalRefundAmount: refundAmt,
+        currency: existingInvoice.currency,
+        reason,
+      });
+      return true;
+    }
+  } catch (invErr) {
+    console.error(`[CANCEL] Invoice credit note handling failed for order ${order._id}:`, invErr);
+  }
+  return false;
+}
+
+/**
+ * Settles an RTO / courier-cancelled order that has already been transitioned to CANCELLED.
+ * Idempotent via full_cancel_<orderId> in order.cancellationOperations so concurrent webhook
+ * and refreshTracking calls settle at most once and crashed runs are retried by reconcilePendingCancellationOperations.
+ */
+export async function settleRtoCancellation(
+  order: IOrder,
+  options: {
+    source?: CancellationSource;
+    reason?: string;
+    actorId?: string;
+    actorRole?: string;
+  } = {}
+): Promise<CancelOrderOutcome> {
+  const source: CancellationSource = options.source || 'SYSTEM';
+  const reason = (options.reason || 'Courier RTO (Return to Origin)').trim();
+  const fullCancelOpId = `full_cancel_${order._id}`;
+  const now = new Date();
+  const auditActorId = options.actorId ? new mongoose.Types.ObjectId(options.actorId) : order.userId;
+
+  // Idempotency: check if settlement operation already exists, and atomically claim PENDING slot
+  const alreadyClaimed = await Order.findOne({
+    _id: order._id,
+    'cancellationOperations.operationId': fullCancelOpId,
+  }).lean();
+  if (alreadyClaimed) {
+    return { order, refund: null, refundError: null, inventoryError: null };
+  }
+
+  const pendingOp: ICancellationOperation = {
+    operationId: fullCancelOpId,
+    itemIds: order.items.map((it: any) => it._id as mongoose.Types.ObjectId),
+    items: order.items.map((it: any) => ({
+      itemId: it._id as mongoose.Types.ObjectId,
+      productId: it.productId,
+      variantId: it.variantId,
+      quantity: it.quantity,
+      refundAmount: it.lineTotal,
+    })),
+    refundAmount: order.total || 0,
+    fullyCancelled: true,
+    source,
+    reason,
+    actorId: auditActorId,
+    status: 'PENDING',
+    inventoryRestored: false,
+    creditNoteIssued: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const claimRes = await Order.updateOne(
+    { _id: order._id, 'cancellationOperations.operationId': { $ne: fullCancelOpId } },
+    { $push: { cancellationOperations: pendingOp } }
+  );
+  if (claimRes.modifiedCount === 0) {
+    return { order, refund: null, refundError: null, inventoryError: null };
+  }
+
+  // 1. Inventory restoration + reservation release
+  let inventoryError: string | null = null;
+  try {
+    await InventoryAllocationService.restoreCancelledOrderInventory(order._id, {
+      reason: `RTO Order Cancellation: ${reason}`,
+    });
+    await InventoryAllocationService.releaseInventoryReservation(
+      order._id,
+      `RTO Order Cancellation: ${reason}`
+    );
+  } catch (err) {
+    inventoryError = errorMessage(err);
+    console.error(`[RTO_SETTLEMENT] Inventory restore failed for order ${order._id}:`, err);
+  }
+
+  // 2. Restore redeemed loyalty points (idempotent)
+  if ((order.loyaltyPointsUsed || 0) > 0) {
+    await restoreLoyaltyPointsForOrder(
+      order._id,
+      `Order RTO cancelled (${source}): ${reason}`
+    ).catch((loyaltyErr: unknown) => {
+      console.error(`[RTO_SETTLEMENT] Failed to restore loyalty points for order ${order._id}:`, loyaltyErr);
+    });
+  }
+
+  // 3. Release coupon (confirmed usage if PAID, or unconfirmed reservation otherwise)
+  if (order.paymentStatus === 'PAID') {
+    await releaseConfirmedCouponUsage(order._id, `${source}_RTO_CANCELLED`).catch((couponErr: unknown) => {
+      console.error(`[RTO_SETTLEMENT] Failed to release confirmed coupon for order ${order._id}:`, couponErr);
+    });
+  }
+  await releaseCouponReservation(order._id, `${source}_RTO_CANCELLED`).catch(() => {});
+
+  // 4. Refund (only when PAID with CAPTURED payment & real razorpayPaymentId) + Credit Note
+  let refund: IRefund | null = null;
+  let refundError: string | null = null;
+  let creditNoteCreated = false;
+  let refundSkippedNoCapture = false;
+
+  if (order.paymentStatus !== 'PAID') {
+    refundSkippedNoCapture = true;
+    console.warn(`[RTO_SETTLEMENT] Skipping refund and credit note for order ${order.orderNumber}: order.paymentStatus=${order.paymentStatus}`);
+  } else {
+    const payment = await Payment.findOne({ orderId: order._id });
+    const attempt = payment
+      ? await PaymentAttempt.findOne({ paymentId: payment._id, status: 'CAPTURED' })
+      : null;
+
+    if (!payment || payment.status !== 'CAPTURED' || !attempt?.razorpayPaymentId) {
+      refundSkippedNoCapture = true;
+      console.warn(
+        `[RTO_SETTLEMENT] Skipping refund and credit note for order ${order.orderNumber}: paymentStatus=${payment?.status || 'NONE'}, hasRazorpayPaymentId=${Boolean(attempt?.razorpayPaymentId)}`
+      );
+    } else {
+      try {
+        const remainingRefundable = Math.max(
+          0,
+          payment.amount - (payment.refundedAmount || 0) - (payment.pendingRefundAmount || 0)
+        );
+        const refundAmount = Math.min(order.total, remainingRefundable);
+
+        if (refundAmount > 0) {
+          refund = await createInternalRefund({
+            orderId: order._id.toString(),
+            operationId: `rto_settlement_${order._id}`,
+            amount: refundAmount,
+            reason: `RTO Order Cancellation: ${reason}`,
+            actorId: options.actorId || order.userId.toString(),
+            actorRole: options.actorRole || source,
+          });
+        } else if ((payment.pendingRefundAmount || 0) > 0) {
+          refundError = 'A previous refund attempt is still pending and will be reconciled automatically.';
+        }
+
+        if (refund) {
+          const paymentAfterRefund = await Payment.findOne({ orderId: order._id });
+          const isFullyRefunded =
+            refund.status === 'PROCESSED' &&
+            Boolean(paymentAfterRefund) &&
+            (paymentAfterRefund!.refundedAmount || 0) >= paymentAfterRefund!.amount;
+
+          if (isFullyRefunded) {
+            order.paymentStatus = 'REFUNDED';
+            await order.save();
+          }
+        }
+      } catch (err) {
+        refundError = errorMessage(err);
+        console.error(`[RTO_SETTLEMENT] Automatic refund failed for order ${order._id}:`, err);
+        try {
+          refund = await Refund.findOne({ orderId: order._id }).sort({ createdAt: -1 });
+        } catch {}
+      }
+
+      creditNoteCreated = await issueFullCancelCreditNote(order, refund, reason);
+    }
+  }
+
+  // 5. Update cancellationOperations entry status
+  const refundIsSettled = Boolean(refundSkippedNoCapture || refund?.status === 'PROCESSED');
+  const opStatus: 'COMPLETED' | 'PENDING' = !inventoryError && refundIsSettled ? 'COMPLETED' : 'PENDING';
+  await Order.updateOne(
+    { _id: order._id, 'cancellationOperations.operationId': fullCancelOpId },
+    {
+      $set: {
+        'cancellationOperations.$.refundAmount': refund ? refund.amount : (refundSkippedNoCapture ? 0 : (order.total || 0)),
+        'cancellationOperations.$.refundId': refund?._id,
+        'cancellationOperations.$.status': opStatus,
+        'cancellationOperations.$.inventoryRestored': !inventoryError,
+        'cancellationOperations.$.creditNoteIssued': creditNoteCreated,
+        'cancellationOperations.$.updatedAt': new Date(),
+      },
+    }
+  ).catch((opErr: unknown) => {
+    console.error(`[RTO_SETTLEMENT] Failed to update cancellation operation for order ${order._id}:`, opErr);
+  });
+
+  // 6. AuditLog
+  try {
+    await AuditLog.create({
+      actorId: auditActorId,
+      actorRole: options.actorRole || source,
+      action: 'ORDER_CANCELLED',
+      entityType: 'ORDER',
+      entityId: order._id,
+      metadata: {
+        reason,
+        source,
+        rtoSettlement: true,
+        refundId: refund?._id,
+        refundStatus: refund?.status,
+        refundSkippedNoCapture,
+        refundError,
+        inventoryError,
+      },
+    });
+  } catch (auditErr) {
+    console.error(`[RTO_SETTLEMENT] Failed to write audit log for order ${order._id}:`, auditErr);
+  }
+
+  // 7. Notifications (reuse ORDER_CANCELLED + REFUND_PROCESSED)
+  try {
+    const User = mongoose.model('User');
+    const customer = await User.findById(order.userId).select('name email');
+    if (customer && customer.email) {
+      const { notificationService } = require('./notifications/notificationService');
+      notificationService.notify({
+        eventType: 'ORDER_CANCELLED',
+        entityType: 'ORDER',
+        entityId: order._id,
+        recipientEmail: customer.email,
+        idempotencyKey: `ORDER_CANCELLED:${order._id}`,
+        data: {
+          customerName: customer.name || 'Customer',
+          orderNumber: order.orderNumber,
+          total: order.total,
+          reason,
+          isRefundPending: refund ? refund.status !== 'PROCESSED' : false,
+          userId: order.userId,
+        },
+      });
+
+      if (refund && refund.status === 'PROCESSED') {
+        notificationService.notify({
+          eventType: 'REFUND_PROCESSED',
+          entityType: 'ORDER',
+          entityId: order._id,
+          recipientEmail: customer.email,
+          idempotencyKey: `REFUND_PROCESSED:${refund._id || order._id}`,
+          data: {
+            customerName: customer.name || 'Customer',
+            orderNumber: order.orderNumber,
+            amount: refund.amount,
+            refundId: refund._id?.toString(),
+            userId: order.userId,
+          },
+        });
+      }
+    }
+  } catch (notifErr) {
+    console.warn('[RTO_SETTLEMENT] Failed to dispatch cancellation notification:', notifErr);
+  }
+
+  return { order, refund, refundError, inventoryError };
 }
 
 /**

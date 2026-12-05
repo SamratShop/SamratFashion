@@ -423,6 +423,10 @@ export const markReadyToShip = async (req: AuthRequest, res: Response) => {
     const order = await Order.findById(id);
     if (!order) throw new AppError('Order not found', 404);
 
+    if (order.paymentStatus !== 'PAID') {
+      throw new AppError('Order payment must be PAID before marking Ready to Ship', 400, 'ORDER_UNPAID');
+    }
+
     const fulfillment = await getOrCreateFulfillment(id, order.userId.toString(), req.user.id);
 
     assertPaidAndQcPassedForReadyToShip(order, fulfillment);

@@ -14,6 +14,7 @@ import {
   normalizeShippingLabelSize,
 } from '../utils/pdfLabelGenerator';
 import { notificationService } from '../services/notifications/notificationService';
+import { settleRtoCancellation } from '../services/orderCancellationService';
 import {
   assertReadyForShipment,
   DELIVERABLE_ORDER_STATUSES,
@@ -435,25 +436,6 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
   const provider = logisticsService.getProvider(shipment.provider);
   const trackingData = await provider.getTracking(shipment.awbNumber);
 
-  // Update tracking events and status
-  if (trackingData.history && trackingData.history.length > 0) {
-    for (const evt of trackingData.history) {
-      const exists = shipment.trackingHistory.some(existing => 
-        existing.providerEventId === evt.providerEventId || 
-        (existing.status === evt.status && existing.description === evt.description)
-      );
-      if (!exists) {
-        shipment.trackingHistory.push({
-          status: evt.status,
-          location: evt.location,
-          description: evt.description,
-          timestamp: new Date(evt.timestamp),
-          providerEventId: evt.providerEventId
-        });
-      }
-    }
-  }
-
   const order = await Order.findById(shipment.orderId);
   const transition = evaluateShipmentTransition(shipment.status, trackingData.status, order);
 
@@ -462,10 +444,28 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
       console.warn(`[SHIPMENT] Ignoring tracking transition for shipment ${shipment._id}: ${transition.reason}`);
     }
   } else if (trackingData.status) {
+    if (trackingData.history && trackingData.history.length > 0) {
+      for (const evt of trackingData.history) {
+        const exists = shipment.trackingHistory.some(existing =>
+          existing.providerEventId === evt.providerEventId ||
+          (existing.status === evt.status && existing.description === evt.description)
+        );
+        if (!exists) {
+          shipment.trackingHistory.push({
+            status: evt.status,
+            location: evt.location,
+            description: evt.description,
+            timestamp: new Date(evt.timestamp),
+            providerEventId: evt.providerEventId
+          });
+        }
+      }
+    }
+
     shipment.status = trackingData.status as any;
     if (trackingData.status === 'DELIVERED') {
       shipment.deliveredAt = shipment.deliveredAt || new Date();
-      if (order && order.paymentStatus === 'PAID' && DELIVERABLE_ORDER_STATUSES.has(order.status)) {
+      if (order) {
         order.status = 'DELIVERED';
         if (!order.deliveredAt) order.deliveredAt = new Date();
         await order.save();
@@ -495,16 +495,21 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
       }
     } else if (trackingData.status === 'RTO' || trackingData.status === 'CANCELLED') {
       if (order && !TERMINAL_ORDER_STATUSES.has(order.status)) {
+        const rtoReason =
+          trackingData.status === 'RTO'
+            ? 'Courier RTO (Return to Origin)'
+            : 'Shipment cancelled by courier';
         order.status = 'CANCELLED';
         if (!order.cancelledAt) order.cancelledAt = new Date();
         if (!order.cancellationSource) order.cancellationSource = 'SYSTEM';
-        if (!order.cancellationReason) {
-          order.cancellationReason =
-            trackingData.status === 'RTO'
-              ? 'Courier RTO (Return to Origin)'
-              : 'Shipment cancelled by courier';
-        }
+        if (!order.cancellationReason) order.cancellationReason = rtoReason;
         await order.save();
+        await settleRtoCancellation(order, {
+          source: 'SYSTEM',
+          reason: order.cancellationReason || rtoReason,
+          actorId: req.user?.id,
+          actorRole: req.user?.role,
+        });
       }
     } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(trackingData.status)) {
       shipment.shippedAt = shipment.shippedAt || new Date();
@@ -621,17 +626,9 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
   const shipment = await Shipment.findOne({ orderId: order._id });
   if (!shipment) throw new AppError('Shipment not found for this order', 404);
 
-  if (carrier) shipment.carrier = carrier.trim();
-  if (trackingNumber) {
-    shipment.trackingNumber = trackingNumber.trim();
-    shipment.awbNumber = trackingNumber.trim();
-  }
-  if (trackingUrl !== undefined) shipment.trackingUrl = trackingUrl.trim();
-
   if (status) {
-    // Only accept known carrier states; a raw string could otherwise corrupt the
-    // enum and break downstream logic (pickups, labels, returns).
-    const SHIPMENT_STATUS_WHITELIST = ['PENDING', 'PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'EXCEPTION', 'RETURNED', 'CANCELLED'];
+    // Only accept known carrier states matching Shipment.ts enum
+    const SHIPMENT_STATUS_WHITELIST = ['PENDING', 'LABEL_CREATED', 'PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'NDR', 'RTO', 'CANCELLED'];
     if (!SHIPMENT_STATUS_WHITELIST.includes(status)) {
       throw new AppError(`Invalid shipment status: ${status}`, 400);
     }
@@ -648,6 +645,24 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
         );
       }
     }
+    const transition = evaluateShipmentTransition(shipment.status, status, order);
+    if (!transition.shouldUpdate && status !== shipment.status) {
+      throw new AppError(
+        transition.reason || `Invalid shipment status transition from ${shipment.status} to ${status}`,
+        400,
+        'INVALID_SHIPMENT_TRANSITION'
+      );
+    }
+  }
+
+  if (carrier) shipment.carrier = carrier.trim();
+  if (trackingNumber) {
+    shipment.trackingNumber = trackingNumber.trim();
+    shipment.awbNumber = trackingNumber.trim();
+  }
+  if (trackingUrl !== undefined) shipment.trackingUrl = trackingUrl.trim();
+
+  if (status) {
     shipment.status = status;
     shipment.trackingHistory.push({
       status,
