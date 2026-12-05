@@ -11,6 +11,8 @@ import { CreditNote, generateCreditNoteNumber } from '../models/CreditNote';
 import { AppError } from '../utils/AppError';
 import { createInternalRefund, reconcileUnknownRefund } from './payment/refundService';
 import { InventoryAllocationService } from './inventory/inventoryAllocationService';
+import { InventoryTransaction } from '../models/InventoryTransaction';
+import { StockReservation, StockReservationStatus } from '../models/StockReservation';
 import { Product } from '../models/Product';
 import { getStoreSettings } from './storeSettingsService';
 import { releaseConfirmedCouponUsage, releaseCouponReservation } from './coupon/couponReservationService';
@@ -1280,6 +1282,50 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
         variantId: p.variantId,
         quantity: p.cancelQuantity,
       }));
+
+      // Reservation-aware restoration (O-H2): reduce/release StockReservation(RESERVED)
+      // before restoring so later releaseInventoryReservation cannot double-restore.
+      const qtyByVariant = new Map<string, number>();
+      for (const it of itemsToRestore) {
+        const k = it.variantId.toString();
+        qtyByVariant.set(k, (qtyByVariant.get(k) || 0) + it.quantity);
+      }
+      for (const [vIdStr, cancelQty] of qtyByVariant.entries()) {
+        if (cancelQty <= 0) continue;
+        const vId = new mongoose.Types.ObjectId(vIdStr);
+        const alreadyRestoredForOp = await InventoryTransaction.findOne({
+          operationId: opId,
+          variantId: vId,
+          type: 'RESTOCK',
+        }).lean();
+        if (alreadyRestoredForOp) continue;
+
+        const activeRes = await StockReservation.findOne({
+          orderId: updatedOrder._id,
+          variantId: vId,
+          status: StockReservationStatus.RESERVED,
+        });
+        if (activeRes) {
+          if (cancelQty >= activeRes.quantity) {
+            await StockReservation.updateOne(
+              { _id: activeRes._id, status: StockReservationStatus.RESERVED },
+              {
+                $set: {
+                  status: StockReservationStatus.RELEASED,
+                  releasedAt: new Date(),
+                  releaseReason: `${source}_ITEMS_CANCELLED`,
+                },
+                $unset: { expiresAt: 1 },
+              }
+            );
+          } else {
+            await StockReservation.updateOne(
+              { _id: activeRes._id, status: StockReservationStatus.RESERVED, quantity: { $gt: cancelQty } },
+              { $inc: { quantity: -cancelQty } }
+            );
+          }
+        }
+      }
 
       await InventoryAllocationService.restoreCancelledItemQuantities(updatedOrder._id, itemsToRestore, {
         operationId: opId,

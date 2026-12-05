@@ -1747,6 +1747,59 @@ async function syncFullRefundStatus(payment: IPayment, session?: mongoose.Client
   payment.status = 'REFUNDED';
 }
 
+/**
+ * Settlement-time loyalty hook (D-H5): runs ONLY when a refund actually settles to PROCESSED.
+ * Clawback denominator uses initialTotal - refundedBeforeThisSettlement (excluding prior cancelled/refunded value);
+ * restore denominator uses initialTotal.
+ */
+async function settleLoyaltyOnRefundSettlement(
+  orderId: mongoose.Types.ObjectId,
+  refundAmount: number,
+  refundedAfterThisSettlement: number,
+  reason: string,
+  session: mongoose.ClientSession | null
+): Promise<void> {
+  try {
+    const order = await Order.findById(orderId)
+      .select('total initialTotal loyaltyPointsUsed initialLoyaltyPointsUsed')
+      .session(session || null);
+    if (!order) return;
+
+    const initialTotal =
+      order.initialTotal !== undefined && order.initialTotal > 0
+        ? order.initialTotal
+        : (order.total || 0);
+    const refundedBeforeThis = Math.max(0, refundedAfterThisSettlement - refundAmount);
+    const clawbackDenom = Math.max(0, initialTotal - refundedBeforeThis);
+    const clawbackFraction = clawbackDenom > 0 ? Math.min(1, Math.max(0, refundAmount / clawbackDenom)) : 1;
+    const restoreFraction = initialTotal > 0 ? Math.min(1, Math.max(0, refundAmount / initialTotal)) : 1;
+
+    const { restoreLoyaltyPointsForOrder, clawbackEarnedLoyaltyForOrder } = await import(
+      '../loyalty/loyaltyService'
+    );
+
+    const usedPoints =
+      order.initialLoyaltyPointsUsed !== undefined && order.initialLoyaltyPointsUsed > 0
+        ? order.initialLoyaltyPointsUsed
+        : (order.loyaltyPointsUsed || 0);
+    if (usedPoints > 0) {
+      await restoreLoyaltyPointsForOrder(order._id, reason, {
+        proportionalFraction: restoreFraction,
+      }).catch((err: unknown) => {
+        console.error(`[REFUND-SETTLEMENT] Failed to restore loyalty points for order ${order._id}:`, err);
+      });
+    }
+
+    await clawbackEarnedLoyaltyForOrder(order._id, reason, {
+      proportionalFraction: clawbackFraction,
+    }).catch((err: unknown) => {
+      console.error(`[REFUND-SETTLEMENT] Failed to claw back earned loyalty points for order ${order._id}:`, err);
+    });
+  } catch (err) {
+    console.error(`[REFUND-SETTLEMENT] Loyalty settlement hook failed for order ${orderId}:`, err);
+  }
+}
+
 export async function applyProviderRefundSettlement({
   paymentId,
   refundId,
@@ -2175,6 +2228,13 @@ export async function applyProviderRefundSettlement({
     }
 
     await syncFullRefundStatus(updatedPayment, session);
+    await settleLoyaltyOnRefundSettlement(
+      updatedPayment.orderId,
+      amount,
+      updatedPayment.refundedAmount || amount,
+      refund.reason || `Refund ${rId}`,
+      session
+    );
     return {
       success: true,
       outcome: 'SETTLED',
@@ -2265,6 +2325,13 @@ export async function applyProviderRefundSettlement({
         );
         if (linkedUpdate) {
           await syncFullRefundStatus(linkedUpdate, session);
+          await settleLoyaltyOnRefundSettlement(
+            linkedUpdate.orderId,
+            amount,
+            linkedUpdate.refundedAmount || amount,
+            refund.reason || `Refund ${rId}`,
+            session
+          );
           return {
             success: true,
             outcome: 'SETTLED',
@@ -2312,6 +2379,13 @@ export async function applyProviderRefundSettlement({
         );
         if (linkedConflictUpdate) {
           await syncFullRefundStatus(linkedConflictUpdate, session);
+          await settleLoyaltyOnRefundSettlement(
+            linkedConflictUpdate.orderId,
+            amount,
+            linkedConflictUpdate.refundedAmount || amount,
+            refund.reason || `Refund ${rId}`,
+            session
+          );
           return {
             success: true,
             outcome: 'SETTLED',

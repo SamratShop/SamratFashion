@@ -9,6 +9,7 @@ import { Order, IOrder } from '../models/Order';
 import { Cart } from '../models/Cart';
 import { Address } from '../models/Address';
 import { Product } from '../models/Product';
+import { Coupon } from '../models/Coupon';
 import { Shipment } from '../models/Shipment';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
@@ -206,7 +207,13 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
   // 4. Calculate Totals (Authoritative server discount & coupon revalidation)
   let discount = 0;
   let couponDetails = null;
-  let orderCouponFields: { couponCode?: string; couponId?: string } = {};
+  let orderCouponFields: {
+    couponCode?: string;
+    couponId?: string;
+    influencerUserId?: mongoose.Types.ObjectId | null;
+    influencerRewardType?: string | null;
+    influencerRewardValue?: number | null;
+  } = {};
 
   if (cart.couponCode) {
     const cartCouponCode = cart.couponCode;
@@ -220,7 +227,16 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     }
 
     if (couponDetails && discount > 0) {
-      orderCouponFields = { couponCode: cartCouponCode.toUpperCase(), couponId: couponDetails.id };
+      const couponDoc = await Coupon.findById(couponDetails.id)
+        .select('influencerUserId influencerRewardType influencerRewardValue')
+        .lean();
+      orderCouponFields = {
+        couponCode: cartCouponCode.toUpperCase(),
+        couponId: couponDetails.id,
+        influencerUserId: couponDoc?.influencerUserId ?? null,
+        influencerRewardType: couponDoc?.influencerRewardType ?? null,
+        influencerRewardValue: couponDoc?.influencerRewardValue ?? null,
+      };
     }
   }
 
@@ -251,33 +267,43 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     }
   }
 
+  if (useLoyaltyPoints) {
+    if (
+      typeof rawRequestedPoints !== 'number' ||
+      !Number.isInteger(rawRequestedPoints) ||
+      rawRequestedPoints <= 0
+    ) {
+      throw new AppError(
+        'requestedLoyaltyPoints must be a positive whole number when useLoyaltyPoints is true',
+        400,
+        'INVALID_LOYALTY_POINTS'
+      );
+    }
+  }
+
   if (useLoyaltyPoints || (typeof rawRequestedPoints === 'number' && rawRequestedPoints > 0)) {
     const ledgerBalance = await getLedgerBalance(req.user.id);
     // Razorpay requires at least ₹1 payable, so cap redeemable points at payableBeforePoints - 1
     // when balance would otherwise reduce payable below ₹1; still reject tampered requests > payableBeforePoints.
     const maxPayableCap = Math.floor(payableBeforePoints);
+    const requestedPoints = rawRequestedPoints as number;
 
-    if (typeof rawRequestedPoints === 'number') {
-      if (rawRequestedPoints > ledgerBalance) {
-        throw new AppError(
-          `Requested ${rawRequestedPoints} reward points exceed your available balance of ${ledgerBalance} points.`,
-          400,
-          'INVALID_LOYALTY_POINTS'
-        );
-      }
-      if (rawRequestedPoints > maxPayableCap) {
-        throw new AppError(
-          `Requested ${rawRequestedPoints} reward points exceed the payable order total.`,
-          400,
-          'INVALID_LOYALTY_POINTS'
-        );
-      }
+    if (requestedPoints > ledgerBalance) {
+      throw new AppError(
+        `Requested ${requestedPoints} reward points exceed your available balance of ${ledgerBalance} points.`,
+        400,
+        'INVALID_LOYALTY_POINTS'
+      );
+    }
+    if (requestedPoints > maxPayableCap) {
+      throw new AppError(
+        `Requested ${requestedPoints} reward points exceed the payable order total.`,
+        400,
+        'INVALID_LOYALTY_POINTS'
+      );
     }
 
-    const rawApplied =
-      typeof rawRequestedPoints === 'number' && rawRequestedPoints > 0
-        ? Math.min(rawRequestedPoints, ledgerBalance, maxPayableCap)
-        : Math.min(ledgerBalance, maxPayableCap);
+    const rawApplied = Math.min(requestedPoints, ledgerBalance, maxPayableCap);
 
     // Ensure final total stays >= ₹1 so Razorpay checkout succeeds
     loyaltyPointsUsed = payableBeforePoints - rawApplied < 1 ? Math.max(0, maxPayableCap - 1) : rawApplied;
