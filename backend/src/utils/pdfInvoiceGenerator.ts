@@ -11,6 +11,62 @@ export function formatCurrency(amount: number): string {
   })}`;
 }
 
+const HAS_UNSUPPORTED_PDF_GLYPHS = /[^\u0000-\u024F\u2000-\u206F\u20A0-\u20CF]/;
+const DEVANAGARI_CONSONANTS: Record<string, string> = {
+  क: 'k', ख: 'kh', ग: 'g', घ: 'gh', ङ: 'ng',
+  च: 'ch', छ: 'chh', ज: 'j', झ: 'jh', ञ: 'ny',
+  ट: 't', ठ: 'th', ड: 'd', ढ: 'dh', ण: 'n',
+  त: 't', थ: 'th', द: 'd', ध: 'dh', न: 'n',
+  प: 'p', फ: 'ph', ब: 'b', भ: 'bh', म: 'm',
+  य: 'y', र: 'r', ल: 'l', व: 'v', श: 'sh',
+  ष: 'sh', स: 's', ह: 'h', ळ: 'l',
+  क़: 'q', ख़: 'kh', ग़: 'gh', ज़: 'z', ड़: 'r', ढ़: 'rh', फ़: 'f',
+};
+const DEVANAGARI_VOWELS: Record<string, string> = {
+  अ: 'a', आ: 'aa', इ: 'i', ई: 'ee', उ: 'u', ऊ: 'oo', ऋ: 'ri',
+  ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au',
+  'ा': 'a', 'ि': 'i', 'ी': 'ee', 'ु': 'u', 'ू': 'oo', 'ृ': 'ri',
+  'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ँ': 'n', 'ः': 'h',
+};
+
+function transliterateDevanagari(input: string): string {
+  let out = '';
+  const chars = Array.from(input);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+    if (ch === '्') continue;
+    if (DEVANAGARI_CONSONANTS[ch]) {
+      out += DEVANAGARI_CONSONANTS[ch];
+      const hasMatraOrVirama = next === '्' || (next && next in DEVANAGARI_VOWELS && !'अआइईउऊऋएऐओऔ'.includes(next));
+      if (!hasMatraOrVirama && next && next !== ' ') out += 'a';
+    } else if (DEVANAGARI_VOWELS[ch]) {
+      out += DEVANAGARI_VOWELS[ch];
+    } else if (!HAS_UNSUPPORTED_PDF_GLYPHS.test(ch)) {
+      out += ch;
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Inter TTF bundled for PDFKit only covers Latin + ₹. When a customer profile
+ * name uses Devanagari/non-Latin script, prefer a Latin fallback (e.g. shipping
+ * name) or transliterate so the PDF never prints tofu boxes (▯▯▯).
+ */
+export function resolvePdfSafeName(primary?: string, fallback?: string): string {
+  const cleanPrimary = (primary || '').trim();
+  const cleanFallback = (fallback || '').trim();
+  if (cleanPrimary && !HAS_UNSUPPORTED_PDF_GLYPHS.test(cleanPrimary)) {
+    return cleanPrimary;
+  }
+  if (cleanFallback && !HAS_UNSUPPORTED_PDF_GLYPHS.test(cleanFallback)) {
+    return cleanFallback;
+  }
+  const transliterated = transliterateDevanagari(cleanPrimary || cleanFallback);
+  return transliterated || 'Customer';
+}
+
 export interface InvoiceLineView {
   item: IInvoiceItemSnapshot;
   /** Units still billed on this line (ordered quantity minus cancelled quantity). */
@@ -258,11 +314,11 @@ export function renderInvoiceDocument(
   addressParts.push(ship.country || 'India');
   const fullShippingAddress = addressParts.join(', ');
 
-  const billedName = cust.name || ship.fullName || 'Customer';
+  const billedName = resolvePdfSafeName(cust.name, ship.fullName);
   const billedEmail = `Email: ${cust.email || 'N/A'}`;
   const billedPhone = `Phone: ${cust.phone || ship.phone || 'N/A'}`;
 
-  const shipName = ship.fullName || billedName;
+  const shipName = resolvePdfSafeName(ship.fullName, billedName);
   const shipMobile = `Mobile: ${ship.phone || 'N/A'}`;
 
   // Measure every line inside both cards to guarantee zero overlap for long names/emails/addresses
