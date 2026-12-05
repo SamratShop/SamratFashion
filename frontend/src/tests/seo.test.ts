@@ -41,6 +41,8 @@ test("getOrganizationJsonLd produces valid Schema.org Organization & ClothingSto
     formatPriceRangeFromProducts([{ basePrice: 899 }, { basePrice: 1049 }]),
     "₹899 - ₹1,049"
   );
+  const wiredJsonLd = getOrganizationJsonLd([{ basePrice: 1200 }, { basePrice: 2500 }]);
+  assert.strictEqual(wiredJsonLd.priceRange, "₹1,200 - ₹2,500");
   assert.strictEqual(jsonLd.currenciesAccepted, "INR");
   assert.strictEqual(jsonLd.address["@type"], "PostalAddress");
   assert.strictEqual(jsonLd.address.addressCountry, "IN");

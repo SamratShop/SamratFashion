@@ -8,6 +8,8 @@ import {
   getModuleForPath,
   isRouteAllowed,
   getFirstAllowedRoute,
+  canManage,
+  can,
 } from "../lib/adminPermissions.ts";
 
 test("adminRbac: ADMIN_MODULES matches exactly the 27 specified modules", () => {
@@ -290,4 +292,42 @@ test("adminRbac: AdminSidebar source verifies Team Management and permission gat
     /canManageProducts/,
     "AdminSidebar must guard New Product button with canManageProducts"
   );
+});
+
+test("adminRbac E4: view-only staff cannot manage orders/refunds and orders pages gate mutation buttons", () => {
+  const viewOnlyPerms = buildAdminPerms({ orders: "view" });
+  assert.strictEqual(canManage(viewOnlyPerms, "orders"), false);
+  assert.strictEqual(can(viewOnlyPerms, "canRefund"), false);
+  assert.strictEqual(canManage(null, "orders"), false);
+  assert.strictEqual(can(null, "canRefund"), false);
+
+  const ordersListSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/app/(admin)/admin/orders/page.tsx"),
+    "utf-8"
+  );
+  assert.match(ordersListSrc, /canManageOrders && archivedOnly/);
+  assert.match(ordersListSrc, /canManageOrders && isOrderArchivable/);
+
+  const orderDetailSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/app/(admin)/admin/orders/[id]/page.tsx"),
+    "utf-8"
+  );
+  for (const handler of [
+    "handleToggleArchive",
+    "handleStatusChange('PROCESSING')",
+    "handlePickFulfillment",
+    "handlePackFulfillment",
+    "handleQCFulfillment",
+    "handleReadyToShipFulfillment",
+    "handleRequestPickup",
+    "handleRefreshTracking",
+    "handleCancelShipment",
+    "handleAddStaffNote",
+    "handleSyncRefunds",
+  ]) {
+    assert.ok(orderDetailSrc.includes(handler), `orders/[id] includes ${handler}`);
+  }
+  assert.match(orderDetailSrc, /canManageOrdersAction && order\.status === 'CONFIRMED'/);
+  assert.match(orderDetailSrc, /canManageOrdersAction && canCancelShipment/);
+  assert.match(orderDetailSrc, /canManageOrdersAction && canRefundAction/);
 });

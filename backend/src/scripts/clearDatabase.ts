@@ -187,6 +187,7 @@ async function main(): Promise<void> {
       actorRole: "SYSTEM",
       action: "DATABASE_WIPE_EXECUTED",
       entityType: "SYSTEM",
+      entityId: new mongoose.Types.ObjectId(),
       metadata: {
         databaseName: db.databaseName,
         keptCollections: KEEP_COLLECTIONS.size,

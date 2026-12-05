@@ -29,7 +29,7 @@ import { PaymentAttempt } from '../models/PaymentAttempt';
 import { Refund } from '../models/Refund';
 import { Invoice, InvoiceStatus } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
-import { createShipment, refreshTracking, updateShipment } from '../controllers/shipmentController';
+import { createShipment, cancelShipment, refreshTracking, updateShipment } from '../controllers/shipmentController';
 import { markReadyToShip } from '../controllers/fulfillmentController';
 import { handleLogisticsWebhook } from '../controllers/logisticsWebhookController';
 import {
@@ -1180,6 +1180,142 @@ async function runTests() {
         nonTermShipAfter?.carrier === 'CorrectedCarrier',
       '8.9 Tracking-only edit on IN_TRANSIT shipment succeeds with 200 and updates AWB/carrier'
     );
+
+    // ───────────────────────────────────────────────────────────────────────────
+    // SECTION 9: E5 SHIPMENT CLAIM-BEFORE-BOOK & CANCEL DEDUPE + D2 WIPE AUDIT
+    // ───────────────────────────────────────────────────────────────────────────
+    console.log('\n[SECTION 9: E5 SHIPMENT CLAIM-BEFORE-BOOK, CANCEL DEDUPE & D2 AUDIT]');
+    const e5Order = await Order.create({
+      orderNumber: `ORD-E5-${Date.now()}`,
+      userId: rtoCustomer._id,
+      items: [
+        {
+          productId: testProd._id,
+          variantId: testProd.variants[0]._id,
+          productName: testProd.name,
+          productImage: '/p.png',
+          quantity: 1,
+          unitPrice: 500,
+          lineTotal: 500,
+          selectedSize: testProd.variants[0].size,
+          selectedColor: testProd.variants[0].color,
+        },
+      ],
+      shippingAddress: settleOrder.shippingAddress,
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 500,
+      currency: 'INR',
+      status: 'PROCESSING',
+      paymentStatus: 'PAID',
+    });
+    cleanupOrderIds.push(e5Order._id as mongoose.Types.ObjectId);
+    const e5Ful = await Fulfillment.create({
+      orderId: e5Order._id,
+      userId: adminId,
+      status: FulfillmentStatus.READY_TO_SHIP,
+      qc: { status: 'PASSED' },
+      createdBy: adminId,
+      updatedBy: adminId,
+      items: [],
+    });
+    cleanupFulfillmentIds.push(e5Ful._id as mongoose.Types.ObjectId);
+
+    let providerCreateCount = 0;
+    let providerCancelCount = 0;
+    const origGetProviderE5 = logisticsService.getProvider.bind(logisticsService);
+    (logisticsService as any).getProvider = () => ({
+      name: 'nimbuspost',
+      createShipment: async () => {
+        providerCreateCount++;
+        await new Promise((r) => setTimeout(r, 40));
+        return {
+          carrier: 'NimbusPost',
+          awbNumber: `AWB-E5-${Date.now()}`,
+          providerShipmentId: `PS-E5-${Date.now()}`,
+          trackingUrl: 'https://virasatclub.com/track/e5',
+        };
+      },
+      cancelShipment: async () => {
+        providerCancelCount++;
+      },
+    });
+
+    try {
+      const r1 = createMockRes();
+      const r2 = createMockRes();
+      await Promise.all([
+        runController(
+          createShipment as any,
+          {
+            params: { id: e5Order._id.toString() },
+            headers: { 'idempotency-key': 'ship-key-1' },
+            body: { mode: 'PROVIDER' },
+            user: { id: adminId.toString(), role: 'ADMIN' },
+          },
+          r1
+        ),
+        runController(
+          createShipment as any,
+          {
+            params: { id: e5Order._id.toString() },
+            headers: { 'idempotency-key': 'ship-key-2' },
+            body: { mode: 'PROVIDER' },
+            user: { id: adminId.toString(), role: 'ADMIN' },
+          },
+          r2
+        ),
+      ]);
+      const e5Ship = await Shipment.findOne({ orderId: e5Order._id });
+      if (e5Ship) cleanupShipmentIds.push(e5Ship._id as mongoose.Types.ObjectId);
+      check(
+        providerCreateCount === 1 && Boolean(e5Ship && e5Ship.status === 'LABEL_CREATED'),
+        '9.1 Concurrent createShipment claims row before booking and invokes provider exactly once'
+      );
+
+      const cancelKey = `cancel-ship-${Date.now()}`;
+      const c1 = createMockRes();
+      const c2 = createMockRes();
+      const errC1 = await runController(
+        cancelShipment as any,
+        {
+          params: { id: e5Order._id.toString() },
+          headers: { 'idempotency-key': cancelKey },
+          user: { id: adminId.toString(), role: 'ADMIN' },
+        },
+        c1
+      );
+      const errC2 = await runController(
+        cancelShipment as any,
+        {
+          params: { id: e5Order._id.toString() },
+          headers: { 'idempotency-key': cancelKey },
+          user: { id: adminId.toString(), role: 'ADMIN' },
+        },
+        c2
+      );
+      check(
+        errC1 === null && errC2 === null && c1.statusCode === 200 && c2.statusCode === 200 && providerCancelCount === 1,
+        '9.2 Repeat cancelShipment with same Idempotency-Key dedupes and cancels with provider once'
+      );
+    } finally {
+      (logisticsService as any).getProvider = origGetProviderE5;
+    }
+
+    // D2: Verify DATABASE_WIPE_EXECUTED AuditLog.create succeeds with entityId
+    const wipeEntityId = new mongoose.Types.ObjectId();
+    cleanupOrderIds.push(wipeEntityId);
+    const wipeAudit = await AuditLog.create({
+      actorId: new mongoose.Types.ObjectId(),
+      actorRole: 'SYSTEM',
+      action: 'DATABASE_WIPE_EXECUTED',
+      entityType: 'SYSTEM',
+      entityId: wipeEntityId,
+      metadata: { databaseName: 'samrat_fashion_test_isolated', keptCollections: 8, deletedCollections: 43, totalDeletedDocuments: 0 },
+    });
+    check(Boolean(wipeAudit?._id && wipeAudit.entityId), '9.3 D2 DATABASE_WIPE_EXECUTED AuditLog row writes with required entityId');
   } catch (err) {
     console.error('Unhandled test exception:', err);
     failed++;

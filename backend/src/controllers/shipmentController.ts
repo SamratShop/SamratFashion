@@ -89,11 +89,19 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
   const order = await Order.findById(orderId);
   if (!order) throw new AppError('Order not found', 404);
 
-  // Idempotency check: if shipment already exists, return existing shipment.
+  const rawIdempotencyKey =
+    typeof req.headers?.['idempotency-key'] === 'string'
+      ? req.headers['idempotency-key'].trim().slice(0, 128)
+      : undefined;
+
+  // Idempotency check: if shipment already exists, return existing shipment (or 409 if PENDING claim in-flight).
   // This must run before the order-status guard: a successful booking advances
   // the order to SHIPPED, and a retry should not be rejected.
   const existingShipment = await Shipment.findOne({ orderId: order._id });
   if (existingShipment) {
+    if (existingShipment.status === 'PENDING') {
+      throw new AppError('Shipment creation is already in progress for this order. Please retry shortly.', 409);
+    }
     return res.status(200).json({ success: true, data: existingShipment, message: 'Shipment already created' });
   }
 
@@ -158,60 +166,86 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
       metadata: { mode: 'MANUAL', shipmentId: shipment._id, awbNumber: trimmedAwb, carrier: trimmedCarrier, packageDetails: pkgDetails }
     });
   } else {
-    // Provider-driven shipment creation
+    // Provider-driven shipment creation: claim-before-book using Shipment.orderId unique index
     const { courierId, provider: requestedProvider } = req.body;
     const provider = logisticsService.getProvider(requestedProvider || process.env.LOGISTICS_PROVIDER);
 
-    const providerRes = await provider.createShipment({
-      orderId: order._id.toString(),
-      orderNumber: order.orderNumber,
-      courierId: courierId || undefined,
-      recipient: {
-        fullName: order.shippingAddress.fullName,
-        phone: order.shippingAddress.phone,
-        alternatePhone: order.shippingAddress.alternatePhone,
-        addressLine1: order.shippingAddress.addressLine1,
-        addressLine2: order.shippingAddress.addressLine2,
-        city: order.shippingAddress.city,
-        state: order.shippingAddress.state,
-        postalCode: order.shippingAddress.postalCode,
-        country: order.shippingAddress.country || 'India'
-      },
-      items: order.items.map(item => ({
-        productName: item.productName,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        sku: item.sku,
-        selectedColor: item.selectedColor,
-        selectedSize: item.selectedSize
-      })),
-      packageDetails: pkgDetails,
-      codAmount: 0
-    });
-    shipment = await Shipment.create({
-      orderId: order._id,
-      userId: order.userId,
-      carrier: providerRes.carrier,
-      trackingNumber: providerRes.awbNumber,
-      awbNumber: providerRes.awbNumber,
-      providerShipmentId: providerRes.providerShipmentId,
-      provider: provider.name,
-      trackingUrl: providerRes.trackingUrl,
-      labelUrl: providerRes.labelUrl,
-      status: 'LABEL_CREATED',
-      trackingHistory: [
-        {
-          status: 'LABEL_CREATED',
-          location: 'Fulfillment Warehouse',
-          description: 'Shipment created and AWB assigned',
-          timestamp: now,
-          providerEventId: `init_${providerRes.awbNumber}`
+    let claimedShipment;
+    try {
+      claimedShipment = await Shipment.create({
+        orderId: order._id,
+        userId: order.userId,
+        carrier: 'PENDING',
+        trackingNumber: `PENDING_${order._id}`,
+        awbNumber: `PENDING_${order._id}`,
+        provider: provider.name,
+        status: 'PENDING',
+        packageDetails: pkgDetails,
+        idempotencyKey: rawIdempotencyKey,
+        createdBy: req.user!.id,
+        updatedBy: req.user!.id,
+      });
+    } catch (claimErr: unknown) {
+      if ((claimErr as { code?: number })?.code === 11000) {
+        const concurrent = await Shipment.findOne({ orderId: order._id });
+        if (concurrent && concurrent.status !== 'PENDING') {
+          return res.status(200).json({ success: true, data: concurrent, message: 'Shipment already created' });
         }
-      ],
-      packageDetails: pkgDetails,
-      createdBy: req.user!.id,
-      updatedBy: req.user!.id
-    });
+        throw new AppError('Shipment creation is already in progress for this order. Please retry shortly.', 409);
+      }
+      throw claimErr;
+    }
+
+    let providerRes;
+    try {
+      providerRes = await provider.createShipment({
+        orderId: order._id.toString(),
+        orderNumber: order.orderNumber,
+        courierId: courierId || undefined,
+        recipient: {
+          fullName: order.shippingAddress.fullName,
+          phone: order.shippingAddress.phone,
+          alternatePhone: order.shippingAddress.alternatePhone,
+          addressLine1: order.shippingAddress.addressLine1,
+          addressLine2: order.shippingAddress.addressLine2,
+          city: order.shippingAddress.city,
+          state: order.shippingAddress.state,
+          postalCode: order.shippingAddress.postalCode,
+          country: order.shippingAddress.country || 'India'
+        },
+        items: order.items.map(item => ({
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          sku: item.sku,
+          selectedColor: item.selectedColor,
+          selectedSize: item.selectedSize
+        })),
+        packageDetails: pkgDetails,
+        codAmount: 0
+      });
+    } catch (providerErr) {
+      await Shipment.deleteOne({ _id: claimedShipment._id, status: 'PENDING' }).catch(() => {});
+      throw providerErr;
+    }
+
+    claimedShipment.carrier = providerRes.carrier;
+    claimedShipment.trackingNumber = providerRes.awbNumber;
+    claimedShipment.awbNumber = providerRes.awbNumber;
+    claimedShipment.providerShipmentId = providerRes.providerShipmentId;
+    claimedShipment.trackingUrl = providerRes.trackingUrl;
+    claimedShipment.labelUrl = providerRes.labelUrl;
+    claimedShipment.status = 'LABEL_CREATED';
+    claimedShipment.trackingHistory = [
+      {
+        status: 'LABEL_CREATED',
+        location: 'Fulfillment Warehouse',
+        description: 'Shipment created and AWB assigned',
+        timestamp: now,
+        providerEventId: `init_${providerRes.awbNumber}`
+      }
+    ];
+    shipment = await claimedShipment.save();
 
     await AuditLog.create({
       actorId: req.user!.id,
@@ -555,33 +589,69 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
  */
 export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response) => {
   const orderId = req.params.id as string;
+  const rawIdempotencyKey =
+    typeof req.headers?.['idempotency-key'] === 'string'
+      ? req.headers['idempotency-key'].trim().slice(0, 128)
+      : undefined;
 
   if (!mongoose.Types.ObjectId.isValid(orderId)) {
     throw new AppError('Invalid order ID', 400);
   }
 
-  const shipment = await Shipment.findOne({ orderId });
-  if (!shipment) {
+  const existing = await Shipment.findOne({ orderId });
+  if (!existing) {
     throw new AppError('Shipment not found for this order', 404);
   }
 
-  if (['DELIVERED', 'CANCELLED'].includes(shipment.status)) {
-    throw new AppError(`Cannot cancel shipment in status ${shipment.status}`, 400);
+  if (existing.status === 'CANCELLED' && rawIdempotencyKey && existing.cancelIdempotencyKey === rawIdempotencyKey) {
+    return res.status(200).json({ success: true, data: existing });
   }
 
-  if (shipment.provider !== 'manual') {
-    const provider = logisticsService.getProvider(shipment.provider);
-    await provider.cancelShipment(shipment.providerShipmentId || '', shipment.awbNumber);
+  if (['DELIVERED', 'CANCELLED'].includes(existing.status)) {
+    throw new AppError(`Cannot cancel shipment in status ${existing.status}`, 400);
   }
 
-  shipment.status = 'CANCELLED';
-  shipment.trackingHistory.push({
-    status: 'CANCELLED',
-    description: 'Shipment cancelled by admin',
-    timestamp: new Date()
-  });
-  shipment.updatedBy = req.user!.id as any;
-  await shipment.save();
+  // Atomic claim so concurrent cancel calls cannot both invoke provider.cancelShipment
+  const shipment = await Shipment.findOneAndUpdate(
+    {
+      _id: existing._id,
+      status: { $nin: ['DELIVERED', 'CANCELLED'] },
+      cancelInFlight: { $ne: true },
+    },
+    { $set: { cancelInFlight: true } },
+    { returnDocument: 'after' }
+  );
+
+  if (!shipment) {
+    const latest = await Shipment.findById(existing._id);
+    if (latest?.status === 'CANCELLED' && rawIdempotencyKey && latest.cancelIdempotencyKey === rawIdempotencyKey) {
+      return res.status(200).json({ success: true, data: latest });
+    }
+    throw new AppError('Shipment cancellation is already in progress or completed', 409);
+  }
+
+  try {
+    if (shipment.provider !== 'manual') {
+      const provider = logisticsService.getProvider(shipment.provider);
+      await provider.cancelShipment(shipment.providerShipmentId || '', shipment.awbNumber);
+    }
+
+    shipment.status = 'CANCELLED';
+    shipment.cancelInFlight = false;
+    if (rawIdempotencyKey) {
+      shipment.cancelIdempotencyKey = rawIdempotencyKey;
+    }
+    shipment.trackingHistory.push({
+      status: 'CANCELLED',
+      description: 'Shipment cancelled by admin',
+      timestamp: new Date()
+    });
+    shipment.updatedBy = req.user!.id as any;
+    await shipment.save();
+  } catch (err) {
+    await Shipment.updateOne({ _id: shipment._id }, { $set: { cancelInFlight: false } }).catch(() => {});
+    throw err;
+  }
 
   await AuditLog.create({
     actorId: req.user!.id,

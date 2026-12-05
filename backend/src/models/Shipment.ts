@@ -30,6 +30,9 @@ export interface IShipment extends Document {
     widthCm: number;
     heightCm: number;
   };
+  idempotencyKey?: string;
+  cancelIdempotencyKey?: string;
+  cancelInFlight?: boolean;
   createdBy: Types.ObjectId;
   updatedBy: Types.ObjectId;
   createdAt: Date;
@@ -80,6 +83,9 @@ const shipmentSchema = new Schema<IShipment>({
     widthCm: { type: Number, default: 25 },
     heightCm: { type: Number, default: 5 }
   },
+  idempotencyKey: { type: String },
+  cancelIdempotencyKey: { type: String },
+  cancelInFlight: { type: Boolean, default: false },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true });

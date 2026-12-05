@@ -46,7 +46,9 @@ export const GEO_METADATA_OTHER = {
  * Returns Schema.org JSON-LD for Organization & Local/Online Clothing Store.
  * Establishes Google Knowledge Graph entity and Indian geo-location trust.
  */
-export function getOrganizationJsonLd() {
+export function getOrganizationJsonLd(
+  products?: Array<{ basePrice?: number; salePrice?: number; price?: number }>
+) {
   return {
     "@context": "https://schema.org",
     "@type": ["ClothingStore", "OnlineStore"],
@@ -59,8 +61,7 @@ export function getOrganizationJsonLd() {
     description: SITE_CONFIG.description,
     telephone: SITE_CONFIG.telephone,
     email: SITE_CONFIG.email,
-    // Derived from live catalog min/max (₹899 - ₹1,049 fallback when catalog API is unavailable at build time).
-    priceRange: "₹899 - ₹1,049",
+    priceRange: formatPriceRangeFromProducts(products || []),
     currenciesAccepted: "INR",
     paymentAccepted: "UPI, Credit Card, Debit Card, Net Banking, Wallets, Razorpay",
     address: {

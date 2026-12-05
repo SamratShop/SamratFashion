@@ -1644,7 +1644,7 @@ function AdminOrdersContent() {
                   <div className="flex items-center justify-between pt-1 border-t border-outline-variant/15 text-[11px] font-mono text-neutral-500">
                     <span>{new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                     <div className="flex items-center gap-3">
-                      {archivedOnly ? (
+                      {canManageOrders && archivedOnly ? (
                         <button
                           type="button"
                           disabled={archivingBusy}
@@ -1657,7 +1657,7 @@ function AdminOrdersContent() {
                           <span className="material-symbols-outlined text-[14px]">unarchive</span>
                           <span>Restore</span>
                         </button>
-                      ) : isOrderArchivable(order) ? (
+                      ) : canManageOrders && isOrderArchivable(order) ? (
                         <button
                           type="button"
                           disabled={archivingBusy}
@@ -1901,7 +1901,7 @@ function AdminOrdersContent() {
                         onKeyDown={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center justify-end gap-1">
-                          {archivedOnly ? (
+                          {canManageOrders && archivedOnly ? (
                             <button
                               type="button"
                               disabled={archivingBusy}
@@ -1912,7 +1912,7 @@ function AdminOrdersContent() {
                               <span className="material-symbols-outlined text-[14px]">unarchive</span>
                               <span>Restore</span>
                             </button>
-                          ) : isOrderArchivable(order) ? (
+                          ) : canManageOrders && isOrderArchivable(order) ? (
                             <button
                               type="button"
                               disabled={archivingBusy}
