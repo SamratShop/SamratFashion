@@ -12,6 +12,13 @@ interface JwtPayload {
   exp: number;
 }
 
+/**
+ * Single verification helper so phoneVerified can later be added as an OR condition
+ * without duplicating verification checks across middleware/routes.
+ */
+export const isVerified = (user: { emailVerified?: boolean }): boolean =>
+  Boolean(user.emailVerified);
+
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
     let token: string | undefined = undefined;
@@ -43,21 +50,26 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       return next(new AppError("Session is no longer valid. Please log in again.", 401, "UNAUTHORIZED"));
     }
 
-    // N-M9: Enforce email verification on sensitive state-mutating (write) endpoints
-    // (Orders, Checkout, Payments, Reviews, Addresses, Support, Uploads).
-    // Shopping utilities (Cart, Wishlist) and Auth/Verification endpoints are exempted
-    // so registered customers can freely browse, add to bag, and manage favorites.
+    // N-M9: Enforce verification on sensitive state-mutating (write) endpoints
+    // Match against normalized baseUrl + path (never originalUrl, which includes query string).
     const isWrite = ["POST", "PUT", "PATCH", "DELETE"].includes(req.method.toUpperCase());
+    const normalizedBase = (req.baseUrl || "").toLowerCase();
+    const normalizedPath = (req.path || "").toLowerCase();
+    const fullPathname = `${normalizedBase}${normalizedPath}`;
+    const isSegmentMatch = (prefix: string) =>
+      fullPathname === prefix || fullPathname.startsWith(`${prefix}/`);
     const isExempt =
-      req.baseUrl?.includes("/auth") ||
-      req.originalUrl?.includes("/auth/") ||
-      req.originalUrl?.includes("/cart") ||
-      req.originalUrl?.includes("/wishlist") ||
-      req.path?.includes("/verify") ||
-      req.path?.includes("/resend") ||
-      req.path?.includes("/logout");
+      isSegmentMatch("/api/auth") ||
+      isSegmentMatch("/auth") ||
+      isSegmentMatch("/api/cart") ||
+      isSegmentMatch("/cart") ||
+      isSegmentMatch("/api/wishlist") ||
+      isSegmentMatch("/wishlist") ||
+      normalizedPath.endsWith("/verify") ||
+      normalizedPath.endsWith("/resend") ||
+      normalizedPath === "/logout";
 
-    if (isWrite && !isExempt && !user.emailVerified) {
+    if (isWrite && !isExempt && !isVerified(user)) {
       return next(
         new AppError(
           "Please verify your email address before performing this action.",

@@ -93,7 +93,8 @@ const createRefreshSession = async (
   userId: mongoose.Types.ObjectId | string,
   refreshToken: string,
   familyId: string | undefined,
-  req: Request
+  req: Request,
+  tokenVersion = 0
 ) => {
   const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
@@ -103,11 +104,21 @@ const createRefreshSession = async (
     refreshTokenHash,
     tokenHash: sha256Hex(refreshToken),
     familyId,
+    tokenVersion,
     expiresAt,
     lastUsedAt: new Date(),
     userAgent: req.headers["user-agent"],
     ip: req.ip,
   });
+};
+
+/**
+ * Single account-identifier lookup point (email-only today; keeps future phone-OTP /
+ * phone-identifier login a one-place addition).
+ */
+const resolveAccountByIdentifier = async (identifier: string) => {
+  const normalizedEmail = identifier.trim().toLowerCase();
+  return User.findOne({ email: normalizedEmail });
 };
 
 export const register = async (req: Request, res: Response, next: NextFunction) => {
@@ -210,19 +221,26 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
 export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const validatedData = loginSchema.parse(req.body);
-    const normalizedEmail = validatedData.email.trim().toLowerCase();
-
-    const user = await User.findOne({ email: normalizedEmail });
+    let user = await resolveAccountByIdentifier(validatedData.email);
 
     // N-H3: Check persistent account lockout before attempting password comparison
-    if (user && user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
-      return next(
-        new AppError(
-          "Account is temporarily locked due to multiple failed login attempts. Please try again later.",
-          423,
-          "ACCOUNT_LOCKED"
-        )
+    if (user && user.lockedUntil) {
+      if (new Date(user.lockedUntil) > new Date()) {
+        return next(
+          new AppError(
+            "Account is temporarily locked due to multiple failed login attempts. Please try again later.",
+            423,
+            "ACCOUNT_LOCKED"
+          )
+        );
+      }
+      // Lockout has expired: decay/reset failedLoginAttempts so one stale wrong attempt does not re-lock
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { failedLoginAttempts: 0 }, $unset: { lockedUntil: 1 } }
       );
+      user.failedLoginAttempts = 0;
+      user.lockedUntil = undefined;
     }
 
     // Equalize execution time between existing and non-existing accounts:
@@ -233,12 +251,18 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
 
     if (!user || !user.passwordHash || !isPasswordValid) {
       if (user) {
-        user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-        if (user.failedLoginAttempts >= 5) {
-          const lockDurationMs = user.failedLoginAttempts >= 10 ? 60 * 60 * 1000 : 30 * 60 * 1000;
-          user.lockedUntil = new Date(Date.now() + lockDurationMs);
+        const updatedUser = await User.findOneAndUpdate(
+          { _id: user._id },
+          { $inc: { failedLoginAttempts: 1 } },
+          { returnDocument: "after" }
+        );
+        if (updatedUser && (updatedUser.failedLoginAttempts || 0) >= 5) {
+          const lockDurationMs = (updatedUser.failedLoginAttempts || 0) >= 10 ? 60 * 60 * 1000 : 30 * 60 * 1000;
+          await User.updateOne(
+            { _id: user._id },
+            { $set: { lockedUntil: new Date(Date.now() + lockDurationMs) } }
+          );
         }
-        await user.save();
       }
       return next(new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS"));
     }
@@ -254,9 +278,10 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     user.lastLoginAt = new Date();
     await user.save();
 
-    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
+    const currentTokenVersion = user.tokenVersion || 0;
+    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, currentTokenVersion);
     const familyId = crypto.randomBytes(16).toString("hex");
-    await createRefreshSession(user._id, refreshToken, familyId, req);
+    await createRefreshSession(user._id, refreshToken, familyId, req, currentTokenVersion);
 
     res.cookie("accessToken", accessToken, accessTokenCookieOptions);
     res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);
@@ -431,13 +456,38 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
       return next(new AppError("User account issue", 401, "UNAUTHORIZED"));
     }
 
-    // Rotate: revoke the presented token and issue a sibling within the same family.
-    session.revokedAt = new Date();
-    session.lastUsedAt = new Date();
-    await session.save();
+    // A-M2: Reject refresh if tokenVersion was bumped since this session was minted
+    if ((session.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      await Session.updateOne(
+        { _id: session._id, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } }
+      );
+      res.clearCookie("accessToken", clearCookieOptions);
+      res.clearCookie("refreshToken", clearCookieOptions);
+      return next(new AppError("Session is no longer valid. Please log in again.", 401, "SESSION_EXPIRED"));
+    }
 
-    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
-    await createRefreshSession(user._id, newRefreshToken, session.familyId, req);
+    // A-M3: Atomically revoke presented token so concurrent refresh cannot both succeed
+    const rotatedSession = await Session.findOneAndUpdate(
+      { _id: session._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date(), lastUsedAt: new Date() } },
+      { returnDocument: "after" }
+    );
+    if (!rotatedSession) {
+      if (session.familyId) {
+        await Session.updateMany(
+          { familyId: session.familyId, revokedAt: { $exists: false } },
+          { $set: { revokedAt: new Date() } }
+        );
+      }
+      res.clearCookie("accessToken", clearCookieOptions);
+      res.clearCookie("refreshToken", clearCookieOptions);
+      return next(new AppError("Session expired or invalid", 401, "SESSION_EXPIRED"));
+    }
+
+    const currentTokenVersion = user.tokenVersion || 0;
+    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user._id.toString(), user.role, currentTokenVersion);
+    await createRefreshSession(user._id, newRefreshToken, session.familyId, req, currentTokenVersion);
 
     res.cookie("accessToken", accessToken, accessTokenCookieOptions);
     res.cookie("refreshToken", newRefreshToken, refreshTokenCookieOptions);
@@ -454,13 +504,36 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
 
 export const logout = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { refreshToken } = req.cookies;
+    let targetUserId: string | null = null;
+    const { refreshToken } = req.cookies || {};
     if (refreshToken) {
       const session = await findSessionByToken(refreshToken);
-      if (session && !session.revokedAt) {
-        session.revokedAt = new Date();
-        await session.save();
+      if (session) {
+        targetUserId = session.userId?.toString() || null;
+        if (!session.revokedAt) {
+          session.revokedAt = new Date();
+          await session.save();
+        }
       }
+    }
+
+    if (!targetUserId) {
+      const authHeader = req.headers.authorization;
+      const rawAccess =
+        (authHeader && authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : undefined) ||
+        req.cookies?.accessToken ||
+        req.cookies?.token;
+      if (rawAccess) {
+        try {
+          const decoded = jwt.verify(rawAccess, getJwtAccessSecret(), { algorithms: ["HS256"] }) as { sub?: string };
+          if (decoded?.sub) targetUserId = decoded.sub;
+        } catch {}
+      }
+    }
+
+    // A-H1: Bump tokenVersion so existing access tokens are invalidated immediately
+    if (targetUserId && mongoose.Types.ObjectId.isValid(targetUserId)) {
+      await User.updateOne({ _id: targetUserId }, { $inc: { tokenVersion: 1 } });
     }
 
     res.clearCookie("accessToken", clearCookieOptions);
@@ -615,9 +688,28 @@ export const revokeSession = async (req: Request, res: Response, next: NextFunct
       typeof rawRefresh === "string" && rawRefresh.trim() ? sha256Hex(rawRefresh) : null;
     const revokedCurrent = Boolean(currentTokenHash && session.tokenHash && session.tokenHash === currentTokenHash);
 
+    // A-H1: Bump tokenVersion to invalidate the revoked device's access token immediately.
+    // If revoking another device while current device has a live session, keep current device alive.
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: userId },
+      { $inc: { tokenVersion: 1 } },
+      { returnDocument: "after" }
+    );
+
     if (revokedCurrent) {
       res.clearCookie("accessToken", clearCookieOptions);
       res.clearCookie("refreshToken", clearCookieOptions);
+    } else if (updatedUser && currentTokenHash) {
+      const newVer = updatedUser.tokenVersion || 0;
+      const currentSess = await Session.findOneAndUpdate(
+        { userId, tokenHash: currentTokenHash, revokedAt: { $exists: false } },
+        { $set: { tokenVersion: newVer } },
+        { returnDocument: "after" }
+      );
+      if (currentSess) {
+        const { accessToken } = generateTokens(updatedUser._id.toString(), updatedUser.role, newVer);
+        res.cookie("accessToken", accessToken, accessTokenCookieOptions);
+      }
     }
 
     res.status(200).json({
@@ -667,6 +759,11 @@ export const revokeOtherSessions = async (req: Request, res: Response, next: Nex
         tokenHash: { $ne: currentTokenHash },
       },
       { $set: { revokedAt: new Date() } }
+    );
+
+    await Session.updateOne(
+      { userId, tokenHash: currentTokenHash, revokedAt: { $exists: false } },
+      { $set: { tokenVersion: user.tokenVersion } }
     );
 
     // Re-issue only the current device's access token with the bumped tokenVersion;
@@ -892,6 +989,9 @@ export const resetPassword = async (req: Request, res: Response, next: NextFunct
     user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
     // N-M10: Increment tokenVersion to immediately revoke all existing access tokens
     user.tokenVersion = (user.tokenVersion || 0) + 1;
+    // A-M5: Clear lockout counters on password reset
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = undefined;
     await user.save();
 
     // Revoke all existing sessions for security
@@ -1038,9 +1138,10 @@ export const verifyEmail = async (req: Request, res: Response, next: NextFunctio
       _id: { $ne: tokenDoc._id },
     });
 
-    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
+    const currentTokenVersion = user.tokenVersion || 0;
+    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, currentTokenVersion);
     const familyId = crypto.randomBytes(16).toString("hex");
-    await createRefreshSession(user._id, refreshToken, familyId, req);
+    await createRefreshSession(user._id, refreshToken, familyId, req, currentTokenVersion);
 
     res.cookie("accessToken", accessToken, accessTokenCookieOptions);
     res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);
@@ -1270,9 +1371,10 @@ export const googleAuth = async (req: Request, res: Response, next: NextFunction
       });
     }
 
-    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion || 0);
+    const currentTokenVersion = user.tokenVersion || 0;
+    const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, currentTokenVersion);
     const familyId = crypto.randomBytes(16).toString("hex");
-    await createRefreshSession(user._id, refreshToken, familyId, req);
+    await createRefreshSession(user._id, refreshToken, familyId, req, currentTokenVersion);
 
     res.cookie("accessToken", accessToken, accessTokenCookieOptions);
     res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);

@@ -130,7 +130,7 @@ function RegisterForm() {
 
       if (response.data.success) {
         clearFormDraft("auth_register");
-        if (response.data.data?.user) {
+        if (response.data.data?.user && !response.data.data?.requiresVerification && response.data.data.user.emailVerified) {
           setUser(response.data.data.user);
         }
         router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);

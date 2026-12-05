@@ -17,13 +17,17 @@ export interface User {
   authProvider?: string;
 }
 
+export const isUserVerified = (
+  user: { emailVerified?: boolean } | null | undefined
+): boolean => Boolean(user?.emailVerified);
+
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   setUser: (user: User | null) => void;
   setLoading: (isLoading: boolean) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -32,15 +36,19 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true, // starts loading until initialization completes
   setUser: (user) => set({ user, isAuthenticated: !!user }),
   setLoading: (isLoading) => set({ isLoading }),
-  logout: () => {
-    clearAdminPermissionsCache();
+  logout: async () => {
     if (typeof window !== "undefined") {
-      // Best-effort server-side session revocation; still clear local state if it fails.
-      api.post("/auth/logout").catch(() => {});
+      try {
+        await api.post("/auth/logout");
+      } catch {
+        // Retry once on transient network failure before giving up
+        await api.post("/auth/logout");
+      }
       localStorage.removeItem("accessToken");
       api.defaults.headers.common.Authorization = undefined;
       window.dispatchEvent(new Event("auth-logged-out"));
     }
+    clearAdminPermissionsCache();
     // Wipe any per-user local data so it never leaks to the next account on this device.
     useCartStore.setState({
       items: [],

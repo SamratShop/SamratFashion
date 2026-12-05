@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useAuthStore, isUserVerified } from "@/store/useAuthStore";
 import { Loader2 } from "lucide-react";
 
 interface ProtectedRouteProps {
@@ -21,6 +21,8 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
       if (!isAuthenticated) {
         const loginUrl = pathname.startsWith("/admin") ? "/admin/login" : "/login";
         router.replace(loginUrl);
+      } else if (user && !isUserVerified(user)) {
+        router.replace(`/verify-email?email=${encodeURIComponent(user.email || "")}`);
       } else if (allowedRoles && user && !allowedRoles.includes(user.role)) {
         if (pathname.startsWith("/admin")) {
           router.replace("/admin/login");
