@@ -190,7 +190,10 @@ function generateAutoSeoTitle(name: string): string {
     return `${trimmed}${suffix}`;
   }
   const maxNameLen = 60 - suffix.length;
-  return `${trimmed.slice(0, maxNameLen).trim()}${suffix}`;
+  const sliced = trimmed.slice(0, maxNameLen);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cleanCut = lastSpace > 15 ? sliced.slice(0, lastSpace) : sliced;
+  return `${cleanCut.trim()}${suffix}`;
 }
 
 function generateAutoSeoDescription(params: {
@@ -377,6 +380,8 @@ export default function ProductForm({ productId }: { productId?: string }) {
   const [manualUrlInput, setManualUrlInput] = useState("");
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(isEditing);
+  const [slugLocked, setSlugLocked] = useState(isEditing);
+  const [collapsedColorGroups, setCollapsedColorGroups] = useState<Record<string, boolean>>({});
   const [seoTitleManuallyEdited, setSeoTitleManuallyEdited] = useState(isEditing);
   const [seoDescManuallyEdited, setSeoDescManuallyEdited] = useState(isEditing);
   const [careInput, setCareInput] = useState(formData.careInstructions.join(", "));
@@ -1132,6 +1137,27 @@ export default function ProductForm({ productId }: { productId?: string }) {
 
       {error && <div className="mb-6 p-4 bg-error-container/20 text-error border border-error/20 rounded-lg">{error}</div>}
 
+      {/* Sticky Section Jump Navigation */}
+      <nav aria-label="Product sections" className="sticky top-0 z-20 -mx-1 px-1 py-2.5 mb-6 bg-background/90 backdrop-blur-md border-b border-outline-variant/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {[
+          { id: "section-info", label: "Product Info", icon: "article" },
+          { id: "section-images", label: `Images (${formData.images.length})`, icon: "photo_library" },
+          { id: "section-variants", label: `Variants (${formData.variants.length})`, icon: "style" },
+          { id: "section-size-guide", label: `Size Guide (${formData.sizeGuideTable.length})`, icon: "straighten" },
+          { id: "section-specs", label: "Specs", icon: "tune" },
+          { id: "section-seo", label: "SEO", icon: "search" },
+        ].map((item) => (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-on-surface-variant bg-surface-container-low border border-outline-variant/60 hover:text-on-surface hover:border-primary/50 hover:bg-surface-container transition-[color,border-color,background-color,transform] duration-150 ease-out active:scale-[0.97] whitespace-nowrap shrink-0 tabular-nums"
+          >
+            <span className="material-symbols-outlined text-[15px]">{item.icon}</span>
+            <span>{item.label}</span>
+          </a>
+        ))}
+      </nav>
+
       {/* Two Column Layout Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pb-12 flex-1 min-h-0">
         
@@ -1139,7 +1165,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
         <div className="lg:col-span-8 space-y-8">
           
           {/* Product Information Card */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section id="section-info" className="scroll-mt-16 bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface mb-6 border-b border-outline-variant pb-4">Product Information</h3>
             <div className="space-y-6">
               <div>
@@ -1180,7 +1206,19 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 />
               </div>
               <div>
-                <label className="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase">Slug (URL)</label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant uppercase">Slug (URL)</label>
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => setSlugLocked((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">{slugLocked ? "lock_open" : "lock"}</span>
+                      <span>{slugLocked ? "Edit URL Slug" : "Lock Slug"}</span>
+                    </button>
+                  )}
+                </div>
                 <div className="flex">
                   <span className="inline-flex items-center px-3 rounded-l border border-r-0 border-outline-variant bg-surface-container-low text-on-surface-variant font-body-sm text-body-sm">
                     {STOREFRONT_HOST}/shop/
@@ -1188,15 +1226,25 @@ export default function ProductForm({ productId }: { productId?: string }) {
                   <input
                     required
                     type="text"
-                    className="flex-1 min-w-0 bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded-r px-4 py-3 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+                    readOnly={slugLocked}
+                    className={`flex-1 min-w-0 font-body-md text-body-md border border-outline-variant rounded-r px-4 py-3 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors ${
+                      slugLocked ? "bg-surface-container-low text-on-surface-variant cursor-not-allowed" : "bg-surface text-on-surface"
+                    }`}
                     value={formData.slug}
                     onChange={(e) => {
+                      if (slugLocked) return;
                       setSlugManuallyEdited(true);
                       setFormData({ ...formData, slug: e.target.value });
                     }}
                     placeholder="classic-4-pocket-nehru-jacket"
                   />
                 </div>
+                {isEditing && !slugLocked && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 font-medium flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[14px]">warning</span>
+                    Changing a live product&apos;s slug will break existing links and bookmarks.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase">Description</label>
@@ -1231,7 +1279,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           </section>
 
           {/* Media & Product Images Card */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section id="section-images" className="scroll-mt-16 bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 border-b border-outline-variant pb-4">
               <div>
                 <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">Product Images</h3>
@@ -1454,7 +1502,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           </section>
 
           {/* Variants Card */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section id="section-variants" className="scroll-mt-16 bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 border-b border-outline-variant pb-4">
               <div>
                 <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">Variants &amp; Inventory</h3>
@@ -2020,22 +2068,29 @@ export default function ProductForm({ productId }: { productId?: string }) {
                     const firstIdx = group.indices[0];
                     const vState = variantUploadState[firstIdx] || { uploading: false, error: "", progress: "", manualUrl: "" };
                     const vImages = Array.isArray(formData.variants[firstIdx]?.images) ? formData.variants[firstIdx].images : [];
+                    const groupKey = `color-group-${firstIdx}`;
+                    const isCollapsed = Boolean(collapsedColorGroups[groupKey]);
+                    const totalGroupStock = group.indices.reduce((sum, idx) => sum + (Number(formData.variants[idx]?.stock) || 0), 0);
 
                     return (
-                      <div key={`color-group-${firstIdx}`} className="border border-outline-variant rounded-xl bg-surface overflow-hidden shadow-xs">
+                      <div key={groupKey} className="border border-outline-variant rounded-xl bg-surface overflow-hidden shadow-xs">
 
-                        {/* â”€â”€ Color Group Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
-                        <div className="bg-surface-container-low px-5 pt-4 pb-4 border-b border-outline-variant/60 space-y-4">
-                          {/* Top: color summary + delete */}
+                        {/* Color Group Header */}
+                        <div className={`bg-surface-container-low px-5 pt-4 pb-4 ${!isCollapsed ? "border-b border-outline-variant/60 space-y-4" : ""}`}>
+                          {/* Top: color summary + collapse + delete */}
                           <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setCollapsedColorGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))}
+                              className="flex items-center gap-3 text-left min-w-0 flex-1 cursor-pointer group/hdr"
+                            >
                               <div
                                 className="w-9 h-9 rounded-full border-2 border-white shadow-md shrink-0"
                                 style={{ backgroundColor: group.hexCode }}
                               />
-                              <div>
+                              <div className="min-w-0">
                                 <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Color Group</span>
-                                <p className="font-semibold text-on-surface text-sm leading-tight flex items-center gap-1.5">
+                                <p className="font-semibold text-on-surface text-sm leading-tight flex items-center gap-1.5 flex-wrap">
                                   {group.color?.trim() ? (
                                     group.color
                                   ) : (
@@ -2047,21 +2102,40 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                   <span className="font-mono text-[11px] text-on-surface-variant">{group.hexCode}</span>
                                 </p>
                               </div>
-                              <span className="text-[11px] bg-primary/10 text-primary font-bold px-2.5 py-0.5 rounded-full">
-                                {group.indices.length} size{group.indices.length !== 1 ? "s" : ""}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => removeColorGroup(group.indices)}
-                              className="text-error hover:bg-error/10 p-1.5 rounded-lg transition-colors"
-                              title="Remove entire color group"
-                            >
-                              <span className="material-symbols-outlined text-[18px]">delete</span>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[11px] bg-primary/10 text-primary font-bold px-2.5 py-0.5 rounded-full tabular-nums">
+                                  {group.indices.length} size{group.indices.length !== 1 ? "s" : ""}
+                                </span>
+                                <span className="text-[11px] bg-surface-container-high text-on-surface-variant font-mono font-semibold px-2 py-0.5 rounded-full tabular-nums">
+                                  {totalGroupStock} stock • {vImages.length} photo{vImages.length !== 1 ? "s" : ""}
+                                </span>
+                              </div>
                             </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setCollapsedColorGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))}
+                                className="text-on-surface-variant hover:text-on-surface hover:bg-surface-container p-1.5 rounded-lg transition-colors cursor-pointer"
+                                title={isCollapsed ? "Expand color group" : "Collapse color group"}
+                                aria-label={isCollapsed ? "Expand color group" : "Collapse color group"}
+                              >
+                                <span className="material-symbols-outlined text-[18px]">
+                                  {isCollapsed ? "expand_more" : "expand_less"}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeColorGroup(group.indices)}
+                                className="text-error hover:bg-error/10 p-1.5 rounded-lg transition-colors cursor-pointer"
+                                title="Remove entire color group"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">delete</span>
+                              </button>
+                            </div>
                           </div>
 
                           {/* Color Name + HEX inputs */}
+                          {!isCollapsed && (
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                             <div className="sm:col-span-4">
                               <label className="block font-label-caps text-[10px] text-on-surface-variant mb-1 uppercase font-bold">
@@ -2132,12 +2206,28 @@ export default function ProductForm({ productId }: { productId?: string }) {
                               </div>
                             </div>
                           </div>
+                          )}
                         </div>
 
-                        {/* â”€â”€ Sizes Table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+                        {!isCollapsed && (
+                        <>
+                        {/* Sizes Table */}
                         <div className="px-3.5 sm:px-5 py-4 space-y-2.5 md:space-y-2">
                           <div className="flex items-center justify-between mb-3">
-                            <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">Sizes & Inventory</span>
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">Sizes &amp; Inventory</span>
+                              {isEditing && productId && (
+                                <button
+                                  type="button"
+                                  onClick={() => router.push(`/admin/products/${productId}/inventory`)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                                  title="Stock is locked here to protect Inventory Ledger audit history. Click to adjust stock."
+                                >
+                                  <span>Adjust Stock</span>
+                                  <span className="material-symbols-outlined text-[13px]">arrow_forward</span>
+                                </button>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={() => addSizeToGroup(group)}
@@ -2149,11 +2239,11 @@ export default function ProductForm({ productId }: { productId?: string }) {
                           </div>
 
                           {/* Column headers (desktop) */}
-                          <div className="hidden md:grid gap-2 px-2 pb-1.5 border-b border-outline-variant/40 md:grid-cols-[80px_1fr_90px_100px_90px_36px]">
+                          <div className="hidden md:grid gap-2 px-2 pb-1.5 border-b border-outline-variant/40 md:grid-cols-[72px_1fr_90px_145px_72px_36px]">
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase">Size</span>
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase">SKU *</span>
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase">Stock</span>
-                            <span className="text-[10px] font-bold text-on-surface-variant uppercase">+Price (₹)</span>
+                            <span className="text-[10px] font-bold text-on-surface-variant uppercase">+Price / Final</span>
                             <span className="text-[10px] font-bold text-on-surface-variant uppercase text-center">Available</span>
                             <span />
                           </div>
@@ -2161,10 +2251,11 @@ export default function ProductForm({ productId }: { productId?: string }) {
                           {/* Size rows */}
                           {group.indices.map((variantIdx) => {
                             const v = formData.variants[variantIdx];
+                            const finalVariantPrice = Math.round(Number(formData.basePrice || 0) + Number(v.additionalPrice || 0));
                             return (
                               <div
                                 key={variantIdx}
-                                className="grid grid-cols-12 md:grid-cols-[80px_1fr_90px_100px_90px_36px] gap-2.5 md:gap-2 items-center p-3 md:px-2 md:py-1.5 rounded-lg border border-outline-variant/40 md:border-transparent bg-surface-container-lowest/60 md:bg-transparent hover:bg-surface-container-low transition-colors group/row"
+                                className="grid grid-cols-12 md:grid-cols-[72px_1fr_90px_145px_72px_36px] gap-2.5 md:gap-2 items-center p-3 md:px-2 md:py-1.5 rounded-lg border border-outline-variant/40 md:border-transparent bg-surface-container-lowest/60 md:bg-transparent hover:bg-surface-container-low transition-colors group/row"
                               >
                                 {/* Size */}
                                 <div className="col-span-3 md:col-span-1 min-w-0">
@@ -2205,7 +2296,10 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                 <div className="col-span-4 md:col-span-1 min-w-0">
                                   <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">Stock</span>
                                   {isEditing ? (
-                                    <div className="w-full bg-surface-container-high text-on-surface-variant font-body-sm tabular-nums border border-outline-variant/50 rounded px-2.5 py-1.5 opacity-70 cursor-not-allowed flex items-center justify-between text-sm">
+                                    <div
+                                      title="Managed via Inventory Ledger. Use 'Adjust Stock' above to update quantities."
+                                      className="w-full bg-surface-container-high text-on-surface-variant font-body-sm tabular-nums border border-outline-variant/50 rounded px-2.5 py-1.5 opacity-75 cursor-not-allowed flex items-center justify-between text-sm"
+                                    >
                                       <span>{v.stock}</span>
                                       <span className="material-symbols-outlined text-[13px] shrink-0">lock</span>
                                     </div>
@@ -2220,16 +2314,21 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                     />
                                   )}
                                 </div>
-                                {/* Additional Price */}
+                                {/* Additional Price + Final Price */}
                                 <div className="col-span-5 md:col-span-1 min-w-0">
                                   <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">+Price (₹)</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    className="w-full bg-surface-container-lowest text-on-surface font-body-sm tabular-nums border border-outline-variant rounded px-2.5 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm"
-                                    value={v.additionalPrice || 0}
-                                    onChange={(e) => updateVariant(variantIdx, "additionalPrice", e.target.value)}
-                                  />
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      className="w-full min-w-0 bg-surface-container-lowest text-on-surface font-body-sm tabular-nums border border-outline-variant rounded px-2 py-1.5 focus:border-primary focus:ring-1 focus:ring-primary text-sm"
+                                      value={v.additionalPrice || 0}
+                                      onChange={(e) => updateVariant(variantIdx, "additionalPrice", e.target.value)}
+                                    />
+                                    <span className="text-[11px] font-mono font-semibold text-on-surface-variant tabular-nums shrink-0" title="Final selling price for this size">
+                                      ₹{finalVariantPrice.toLocaleString("en-IN")}
+                                    </span>
+                                  </div>
                                 </div>
                                 {/* Available checkbox */}
                                 <div className="col-span-3 md:col-span-1 flex flex-col md:flex-row items-center justify-center">
@@ -2395,6 +2494,8 @@ export default function ProductForm({ productId }: { productId?: string }) {
                             </div>
                           )}
                         </div>
+                        </>
+                        )}
                       </div>
                     );
                   })}
@@ -2404,7 +2505,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           </section>
 
           {/* Size Guide Table Builder */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section id="section-size-guide" className="scroll-mt-16 bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-6 border-b border-outline-variant pb-4">
               <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">Size Guide Measurement Table</h3>
               <div className="flex items-center gap-2">
@@ -2441,7 +2542,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
             
             {formData.sizeGuideTable.length === 0 ? (
               <p className="text-body-sm text-on-surface-variant italic text-center py-4 bg-surface-container-low rounded border border-outline-variant/20">
-                No size guide measurement rows defined. Click 'Add Measurement Row' to configure garment dimensions.
+                No size guide measurement rows defined. Click &apos;+ Add Row&apos; or &apos;Fill Standard S–2XL&apos; to configure garment dimensions.
               </p>
             ) : (
               <div className="space-y-3">
@@ -2510,7 +2611,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           </section>
 
           {/* Technical Specifications Card */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section id="section-specs" className="scroll-mt-16 bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface mb-6 border-b border-outline-variant pb-4">Technical Specifications & Garment Details</h3>
 
             {/* Quick Fabric & GSM Presets */}
@@ -2565,34 +2666,36 @@ export default function ProductForm({ productId }: { productId?: string }) {
               </div>
             </div>
 
-            {/* Print Types Selection */}
-            <div className="mt-6 pt-6 border-t border-outline-variant">
-              <label className="block font-label-caps text-label-caps text-on-surface-variant mb-3 uppercase">Print & Customisation Methods</label>
-              <div className="flex flex-wrap gap-4">
-                {[
-                  { id: "DTG", label: "DTG (Direct to Garment)" },
-                  { id: "PU_PRINT", label: "PU Print" },
-                  { id: "EMBROIDERY", label: "Embroidery" },
-                  { id: "SCREEN_PRINT", label: "Screen Printing" }
-                ].map(p => (
-                  <label key={p.id} className="flex items-center gap-2 cursor-pointer font-body-sm text-on-surface">
-                    <input
-                      type="checkbox"
-                      checked={formData.printTypes.includes(p.id)}
-                      onChange={e => {
-                        if (e.target.checked) {
-                          setFormData({...formData, printTypes: [...formData.printTypes, p.id]});
-                        } else {
-                          setFormData({...formData, printTypes: formData.printTypes.filter(x => x !== p.id)});
-                        }
-                      }}
-                      className="rounded text-primary focus:ring-primary border-outline-variant w-4 h-4 cursor-pointer"
-                    />
-                    {p.label}
-                  </label>
-                ))}
+            {/* Print Types Selection (shown when Customizable Blank is enabled) */}
+            {formData.isCustomizable && (
+              <div className="mt-6 pt-6 border-t border-outline-variant">
+                <label className="block font-label-caps text-label-caps text-on-surface-variant mb-3 uppercase">Print &amp; Customisation Methods</label>
+                <div className="flex flex-wrap gap-4">
+                  {[
+                    { id: "DTG", label: "DTG (Direct to Garment)" },
+                    { id: "PU_PRINT", label: "PU Print" },
+                    { id: "EMBROIDERY", label: "Embroidery" },
+                    { id: "SCREEN_PRINT", label: "Screen Printing" }
+                  ].map(p => (
+                    <label key={p.id} className="flex items-center gap-2 cursor-pointer font-body-sm text-on-surface">
+                      <input
+                        type="checkbox"
+                        checked={formData.printTypes.includes(p.id)}
+                        onChange={e => {
+                          if (e.target.checked) {
+                            setFormData({...formData, printTypes: [...formData.printTypes, p.id]});
+                          } else {
+                            setFormData({...formData, printTypes: formData.printTypes.filter(x => x !== p.id)});
+                          }
+                        }}
+                        className="rounded text-primary focus:ring-primary border-outline-variant w-4 h-4 cursor-pointer"
+                      />
+                      {p.label}
+                    </label>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Care Instructions */}
             <div className="mt-6 pt-6 border-t border-outline-variant">
@@ -2614,7 +2717,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
           </section>
 
           {/* Search Engine Optimization (SEO) & Social Sharing Card */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section id="section-seo" className="scroll-mt-16 bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 border-b border-outline-variant pb-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -2744,10 +2847,67 @@ export default function ProductForm({ productId }: { productId?: string }) {
         </div>
 
         {/* Right Column: Settings & Details (4 cols) */}
-        <div className="lg:col-span-4 space-y-6">
+        <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-16">
           
+          {/* Product Readiness Checklist */}
+          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-5">
+            <h3 className="font-headline-sm text-sm font-semibold text-on-surface mb-3 border-b border-outline-variant pb-2.5 flex items-center justify-between">
+              <span>Product Readiness</span>
+              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+                {[
+                  formData.images.length > 0 || formData.variants.some((v) => Array.isArray(v.images) && v.images.length > 0),
+                  formData.variants.length > 0,
+                  formData.sizeGuideTable.length > 0,
+                  Boolean(formData.fabric?.trim()) && Number(formData.gsm) > 0,
+                  Boolean(formData.seo?.title?.trim()) && Boolean(formData.seo?.description?.trim()),
+                ].filter(Boolean).length}/5
+              </span>
+            </h3>
+            <ul className="space-y-2 text-xs">
+              {[
+                {
+                  label: "Product / Variant Photos",
+                  ok: formData.images.length > 0 || formData.variants.some((v) => Array.isArray(v.images) && v.images.length > 0),
+                  href: "#section-images",
+                },
+                {
+                  label: `Variants (${formData.variants.length} sizes)`,
+                  ok: formData.variants.length > 0,
+                  href: "#section-variants",
+                },
+                {
+                  label: "Size Guide Table",
+                  ok: formData.sizeGuideTable.length > 0,
+                  href: "#section-size-guide",
+                },
+                {
+                  label: "Fabric & GSM Specs",
+                  ok: Boolean(formData.fabric?.trim()) && Number(formData.gsm) > 0,
+                  href: "#section-specs",
+                },
+                {
+                  label: "SEO Meta Title & Desc",
+                  ok: Boolean(formData.seo?.title?.trim()) && Boolean(formData.seo?.description?.trim()),
+                  href: "#section-seo",
+                },
+              ].map((check) => (
+                <li key={check.label}>
+                  <a
+                    href={check.href}
+                    className="flex items-center justify-between py-1 px-2 -mx-2 rounded hover:bg-surface-container-low transition-colors"
+                  >
+                    <span className={check.ok ? "text-on-surface" : "text-amber-700 font-medium"}>{check.label}</span>
+                    <span className={`material-symbols-outlined text-[16px] ${check.ok ? "text-emerald-600" : "text-amber-600"}`}>
+                      {check.ok ? "check_circle" : "warning"}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           {/* Status Card */}
-          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6 hover:scale-[1.005] transition-transform duration-300">
+          <section className="bg-surface-container-lowest rounded-lg border border-outline-variant p-6">
             <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface mb-4">Status</h3>
             <div className="relative">
               <select className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-4 py-3 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary appearance-none cursor-pointer" value={formData.status} onChange={e => setFormData({...formData, status: e.target.value})}>

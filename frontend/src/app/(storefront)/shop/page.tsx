@@ -131,6 +131,13 @@ export default async function ShopPage({
   const rawProducts = (resData?.data?.items || resData?.data?.products || []) as RawCatalogProduct[];
   const rawTotal = typeof resData?.data?.total === "number" ? resData.data.total : 0;
 
+  const activeQuery = typeof resolvedSearchParams.search === "string" ? resolvedSearchParams.search : typeof resolvedSearchParams.q === "string" ? resolvedSearchParams.q : "";
+  const searchTokens = activeQuery
+    .toLowerCase()
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
   // Expand products by unique colorway so each colorway gets its own dedicated card in All Drops
   const products: ProductCardProps[] = rawProducts.flatMap((p: RawCatalogProduct) => {
     const variants = Array.isArray(p.variants) ? p.variants : [];
@@ -157,7 +164,20 @@ export default async function ShopPage({
         }
       }
     });
-    const uniqueColors = Array.from(uniqueColorsMap.values());
+    const allUniqueColors = Array.from(uniqueColorsMap.values());
+    const matchedColors =
+      searchTokens.length > 0
+        ? allUniqueColors.filter((uc) => {
+            const lowerColor = uc.color.toLowerCase();
+            const colorWords = lowerColor.split(/\s+/);
+            return searchTokens.some(
+              (token) =>
+                colorWords.includes(token) ||
+                (token.length >= 3 && lowerColor.includes(token))
+            );
+          })
+        : [];
+    const uniqueColors = matchedColors.length > 0 ? matchedColors : allUniqueColors;
     const validVariants = variants
       .filter((v): v is CatalogVariantItem & { color: string } => typeof v.color === "string" && v.color.trim().length > 0)
       .map((v) => ({
@@ -206,7 +226,6 @@ export default async function ShopPage({
   const total = rawTotal;
   const activeCat = typeof resolvedSearchParams.category === "string" ? resolvedSearchParams.category : "";
   const activeTheme = typeof resolvedSearchParams.theme === "string" ? resolvedSearchParams.theme : "";
-  const activeQuery = typeof resolvedSearchParams.search === "string" ? resolvedSearchParams.search : typeof resolvedSearchParams.q === "string" ? resolvedSearchParams.q : "";
   const currentSort = typeof resolvedSearchParams.sort === "string" ? resolvedSearchParams.sort : "";
 
   const collectionTitle = activeCat

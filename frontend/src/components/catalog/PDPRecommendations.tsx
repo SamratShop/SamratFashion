@@ -83,6 +83,7 @@ export function PDPRecommendations({
               freeDelivery={recProduct.freeDelivery}
               tags={recProduct.tags}
               variants={recProduct.variants}
+              autoRotateVariants
             />
           </div>
         ))}

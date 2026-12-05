@@ -34,12 +34,14 @@ export interface ProductCardProps {
   variants?: Array<{
     color: string;
     hexCode?: string;
+    images?: string[];
     additionalPrice?: number;
     stock?: number;
     isAvailable?: boolean;
   }>;
   selectedColor?: string;
   selectedColorHex?: string;
+  autoRotateVariants?: boolean;
   variantId?: string | null;
   priority?: boolean;
   fetchPriority?: "high" | "low" | "auto";
@@ -65,13 +67,50 @@ export function ProductCard({
   variants,
   selectedColor,
   selectedColorHex,
+  autoRotateVariants = false,
   variantId,
   priority = false,
   fetchPriority,
   belowFold = false,
 }: ProductCardProps) {
   const actualProductId = productId || (/^[0-9a-fA-F]{24}-/.test(_id) ? _id.slice(0, 24) : _id);
-  const variantImages = (variants || []).flatMap((v) => (v && "images" in v && Array.isArray(v.images) ? (v.images as string[]) : [])).filter(Boolean);
+  const variantImages = (variants || []).flatMap((v) => (Array.isArray(v?.images) ? v.images : [])).filter(Boolean);
+
+  // Build one slide per unique color using each variant's first image
+  const colorSlides = (() => {
+    if (!autoRotateVariants || selectedColor || !variants || variants.length === 0) return [];
+    const seen = new Set<string>();
+    const slides: Array<{ color: string; hexCode?: string; image: string }> = [];
+    for (const v of variants) {
+      const c = (v.color || "").trim();
+      const firstImg = Array.isArray(v.images) ? v.images.find(Boolean) : undefined;
+      if (!c || !firstImg) continue;
+      const key = c.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      slides.push({ color: c, hexCode: v.hexCode, image: optimizeCloudinaryUrl(firstImg, 600) });
+    }
+    return slides;
+  })();
+
+  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+  const [isCardHovered, setIsCardHovered] = useState(false);
+
+  useEffect(() => {
+    if (colorSlides.length <= 1 || isCardHovered) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const interval = setInterval(() => {
+      setActiveSlideIdx((prev) => (prev + 1) % colorSlides.length);
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [colorSlides.length, isCardHovered]);
+
+  const activeSlide = colorSlides.length > 0 ? colorSlides[activeSlideIdx % colorSlides.length] : undefined;
+  const effectiveSelectedColor = selectedColor || activeSlide?.color;
+  const effectiveSelectedColorHex = selectedColorHex || activeSlide?.hexCode;
+
   const rawPrimaryImage =
     images && images.length > 0
       ? images[0]
@@ -129,9 +168,9 @@ export function ProductCard({
     new Map(
       variants?.map((v) => [v.color, v.hexCode || "#e5e5e5"]) || []
     )
-  ).slice(0, 3);
+  ).slice(0, autoRotateVariants ? 5 : 3);
 
-  const targetUrl = selectedColor ? `/shop/${slug}?color=${encodeURIComponent(selectedColor)}` : `/shop/${slug}`;
+  const targetUrl = effectiveSelectedColor ? `/shop/${slug}?color=${encodeURIComponent(effectiveSelectedColor)}` : `/shop/${slug}`;
 
   // Mark the tapped control as navigating (Next keeps the actual Link navigation,
   // so prefetching and modifier-click "open in new tab" still behave normally).
@@ -148,31 +187,57 @@ export function ProductCard({
   return (
     <div
       aria-busy={Boolean(pendingHref)}
+      onMouseEnter={() => setIsCardHovered(true)}
+      onMouseLeave={() => setIsCardHovered(false)}
       style={belowFold ? { contentVisibility: "auto", containIntrinsicSize: "auto 420px" } : undefined}
       className="group relative flex flex-col justify-between h-full bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40 streetwear-card transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-lg"
     >
       {/* Image Container with Streetwear Aspect Ratio */}
       <div className="relative aspect-[3/4] bg-neutral-900 overflow-hidden">
         <Link href={targetUrl} prefetch={false} onClick={() => markNavigating(targetUrl)} aria-label={`View details for ${name}`} className="block w-full h-full relative">
-          <Image
-            src={primaryImage}
-            alt={name}
-            fill
-            priority={priority}
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={fetchPriority || (priority ? "high" : "auto")}
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            className="product-img-primary absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-          />
-          {secondaryImage && secondaryImage !== primaryImage && (
-            <Image
-              src={secondaryImage}
-              alt={`${name} detail view`}
-              fill
-              loading="lazy"
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              className="product-img-secondary hidden md:block absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-out opacity-0 group-hover:opacity-100"
-            />
+          {colorSlides.length > 1 ? (
+            <div
+              className="flex w-full h-full transition-transform duration-500 ease-out"
+              style={{ transform: `translateX(-${(activeSlideIdx % colorSlides.length) * 100}%)` }}
+            >
+              {colorSlides.map((slide, sIdx) => (
+                <div key={slide.color} className="relative w-full h-full shrink-0">
+                  <Image
+                    src={slide.image}
+                    alt={`${name} in ${slide.color}`}
+                    fill
+                    priority={priority && sIdx === 0}
+                    loading={priority && sIdx === 0 ? "eager" : "lazy"}
+                    fetchPriority={sIdx === 0 ? fetchPriority || (priority ? "high" : "auto") : "low"}
+                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                    className="object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <Image
+                src={activeSlide?.image || primaryImage}
+                alt={name}
+                fill
+                priority={priority}
+                loading={priority ? "eager" : "lazy"}
+                fetchPriority={fetchPriority || (priority ? "high" : "auto")}
+                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                className="product-img-primary absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+              />
+              {secondaryImage && secondaryImage !== primaryImage && (
+                <Image
+                  src={secondaryImage}
+                  alt={`${name} detail view`}
+                  fill
+                  loading="lazy"
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                  className="product-img-secondary hidden md:block absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-out opacity-0 group-hover:opacity-100"
+                />
+              )}
+            </>
           )}
         </Link>
 
@@ -278,20 +343,20 @@ export function ProductCard({
           </div>
 
           {/* Garment Tag or Color Spec */}
-          {(selectedColor || (tags && tags.length > 0)) && (
+          {(effectiveSelectedColor || (tags && tags.length > 0)) && (
             <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider line-clamp-1">
-              {selectedColor ? (
+              {effectiveSelectedColor ? (
                 <>
                   <span
                     className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0 inline-block"
                     style={{
                       backgroundColor:
-                        selectedColorHex ||
-                        variants?.find((v) => v.color?.toLowerCase() === selectedColor.toLowerCase())?.hexCode ||
+                        effectiveSelectedColorHex ||
+                        variants?.find((v) => v.color?.toLowerCase() === effectiveSelectedColor.toLowerCase())?.hexCode ||
                         "#18181B",
                     }}
                   />
-                  <span className="font-bold text-on-surface truncate">{selectedColor}</span>
+                  <span className="font-bold text-on-surface truncate">{effectiveSelectedColor}</span>
                   {tags && tags.length > 0 && (
                     <>
                       <span className="text-neutral-400">·</span>
@@ -310,8 +375,8 @@ export function ProductCard({
         {(() => {
           const isAvail = (v?: { isAvailable?: boolean; stock?: number }) =>
             Boolean(v) && v?.isAvailable !== false && (v?.stock === undefined || v.stock > 0);
-          const colorMatches = selectedColor
-            ? (variants || []).filter((v) => v.color?.toLowerCase() === selectedColor.toLowerCase())
+          const colorMatches = effectiveSelectedColor
+            ? (variants || []).filter((v) => v.color?.toLowerCase() === effectiveSelectedColor.toLowerCase())
             : variants || [];
           const defaultVariant =
             colorMatches.find((v) => isAvail(v)) ||
@@ -348,13 +413,17 @@ export function ProductCard({
         {uniqueColorData.length > 1 && (
           <div className="flex items-center gap-1.5 pt-1" role="group" aria-label="Available colours">
             {uniqueColorData.map(([color, hex], idx) => {
-              const isCurrent = selectedColor?.toLowerCase() === color?.toLowerCase();
+              const isCurrent = effectiveSelectedColor?.toLowerCase() === color?.toLowerCase();
+              const slideIndex = colorSlides.findIndex((s) => s.color.toLowerCase() === color?.toLowerCase());
               const swatchHref = `/shop/${slug}?color=${encodeURIComponent(color)}`;
               return (
                 <Link
                   key={idx}
                   href={swatchHref}
                   prefetch={false}
+                  onMouseEnter={() => {
+                    if (slideIndex >= 0) setActiveSlideIdx(slideIndex);
+                  }}
                   onClick={(e) => {
                     e.stopPropagation();
                     // Already showing this colourway – nothing to navigate to.

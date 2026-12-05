@@ -233,7 +233,8 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
               { name: searchRegex },
               { description: searchRegex },
               { tags: searchRegex },
-              { slug: searchRegex }
+              { slug: searchRegex },
+              { "variants.color": searchRegex }
             ]
           };
         });
