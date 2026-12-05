@@ -8,6 +8,11 @@ import { LogisticsEventLog } from '../models/LogisticsEventLog';
 import { notificationService } from '../services/notifications/notificationService';
 import { catchAsync } from '../utils/catchAsync';
 import { AppError } from '../utils/AppError';
+import {
+  DELIVERABLE_ORDER_STATUSES,
+  evaluateShipmentTransition,
+  TERMINAL_ORDER_STATUSES,
+} from '../services/logistics/shipmentStateMachine';
 
 /**
  * POST /api/webhooks/logistics
@@ -114,22 +119,6 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
     CANCELLED: 'CANCELLED',
   };
 
-  const SHIPMENT_STATUS_RANK: Record<string, number> = {
-    LABEL_CREATED: 1,
-    PICKUP_REQUESTED: 2,
-    PICKED_UP: 3,
-    SHIPPED: 4,
-    IN_TRANSIT: 5,
-    OUT_FOR_DELIVERY: 6,
-    DELIVERED: 7,
-  };
-
-  const TERMINAL_SHIPMENT_STATUSES: Record<string, true> = {
-    DELIVERED: true,
-    CANCELLED: true,
-    RTO: true,
-  };
-
   const mappedStatus = CARRIER_STATUS_MAP[statusUpper] || null;
   // 5. Record Event Log for Idempotency
   await LogisticsEventLog.create({
@@ -151,56 +140,40 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
     providerEventId
   });
 
-  // State machine transition evaluation: Prevent regression from out-of-order/delayed webhooks
-  let shouldUpdateStatus = false;
+  // State machine transition evaluation: Prevent regression, terminal-state resurrection, and unpaid/cancelled DELIVERED transitions
+  const order = await Order.findById(shipment.orderId);
+  const transition = evaluateShipmentTransition(shipment.status, mappedStatus, order);
 
-  if (mappedStatus) {
-    if (shipment.status === 'DELIVERED') {
-      // Delivered is terminal: Never allow late or out-of-order scans to regress a delivered shipment!
-      shouldUpdateStatus = false;
-    } else if (TERMINAL_SHIPMENT_STATUSES[shipment.status] && !TERMINAL_SHIPMENT_STATUSES[mappedStatus]) {
-      shouldUpdateStatus = false;
-    } else if (mappedStatus in SHIPMENT_STATUS_RANK && shipment.status in SHIPMENT_STATUS_RANK) {
-      if (SHIPMENT_STATUS_RANK[mappedStatus] >= SHIPMENT_STATUS_RANK[shipment.status]) {
-        shouldUpdateStatus = true;
-      } else {
-        shouldUpdateStatus = false;
-      }
-    } else {
-      shouldUpdateStatus = true;
+  if (!transition.shouldUpdate) {
+    if (mappedStatus && mappedStatus !== shipment.status) {
+      console.warn(`[LOGISTICS WEBHOOK] Ignoring transition for AWB ${awb}: ${transition.reason}`);
     }
-  }
-
-  if (shouldUpdateStatus && mappedStatus) {
+  } else if (mappedStatus) {
     shipment.status = mappedStatus as any;
 
     // 7. Synchronize Order Status State Machine
     if (mappedStatus === 'DELIVERED') {
       shipment.deliveredAt = shipment.deliveredAt || eventTime;
-      const order = await Order.findById(shipment.orderId);
-      if (order && order.status !== 'DELIVERED') {
-        if (order.paymentStatus !== 'PAID') {
-          console.warn(`[LOGISTICS WEBHOOK] Skipping DELIVERED transition for unpaid order ${order.orderNumber} (${order.paymentStatus})`);
-        } else {
-          order.status = 'DELIVERED';
-          if (!order.deliveredAt) {
-            order.deliveredAt = shipment.deliveredAt || eventTime;
-          }
-          await order.save();
+      if (order && order.paymentStatus === 'PAID' && DELIVERABLE_ORDER_STATUSES.has(order.status)) {
+        order.status = 'DELIVERED';
+        if (!order.deliveredAt) {
+          order.deliveredAt = shipment.deliveredAt || eventTime;
+        }
+        await order.save();
 
-          const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-          await creditLoyaltyForOrder(order._id).catch(() => {});
+        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+        await creditLoyaltyForOrder(order._id).catch(() => {});
 
-          try {
-            const customer = await User.findById(order.userId).select('name email').lean();
-            const recipientEmail = customer?.email || (order as any).shippingAddress?.email;
-            if (recipientEmail) {
-              notificationService.notify({
-                eventType: 'ORDER_DELIVERED',
-                entityType: 'ORDER',
-                entityId: order._id,
-                recipientEmail,
-                idempotencyKey: `ORDER_DELIVERED:${order._id}`,
+        try {
+          const customer = await User.findById(order.userId).select('name email').lean();
+          const recipientEmail = customer?.email || (order as any).shippingAddress?.email;
+          if (recipientEmail) {
+            notificationService.notify({
+              eventType: 'ORDER_DELIVERED',
+              entityType: 'ORDER',
+              entityId: order._id,
+              recipientEmail,
+              idempotencyKey: `ORDER_DELIVERED:${order._id}`,
               data: {
                 customerName: customer?.name || order.shippingAddress?.fullName || 'Customer',
                 orderNumber: order.orderNumber,
@@ -211,11 +184,22 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
         } catch (notifErr) {
           console.warn('[LogisticsWebhook] Failed to dispatch ORDER_DELIVERED notification:', notifErr);
         }
+      }
+    } else if (mappedStatus === 'RTO' || mappedStatus === 'CANCELLED') {
+      if (order && !TERMINAL_ORDER_STATUSES.has(order.status)) {
+        order.status = 'CANCELLED';
+        if (!order.cancelledAt) order.cancelledAt = eventTime;
+        if (!order.cancellationSource) order.cancellationSource = 'SYSTEM';
+        if (!order.cancellationReason) {
+          order.cancellationReason =
+            mappedStatus === 'RTO'
+              ? 'Courier RTO (Return to Origin)'
+              : 'Shipment cancelled by courier';
         }
+        await order.save();
       }
     } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(mappedStatus)) {
       shipment.shippedAt = shipment.shippedAt || eventTime;
-      const order = await Order.findById(shipment.orderId);
       if (order && ['PROCESSING', 'CONFIRMED'].includes(order.status)) {
         order.status = 'SHIPPED';
         await order.save();
