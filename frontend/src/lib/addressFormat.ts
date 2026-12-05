@@ -31,3 +31,16 @@ export function formatCityStatePin(address?: AddressParts | null): string {
   if (cityState && pin) return `${cityState} - ${pin}`;
   return cityState || pin;
 }
+
+/**
+ * Normalizes a stored phone number (e.g. "+91 9876543210") to a 10-digit
+ * Indian mobile string suitable for pre-filling address form inputs.
+ */
+export function normalizeIndianPhoneInput(phone?: string | null): string {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}

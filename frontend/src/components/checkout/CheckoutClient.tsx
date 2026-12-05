@@ -11,7 +11,7 @@ import { CheckCircle2, Circle, Plus, X, BadgeCheck, MapPin, Truck, Lock } from "
 import Image from "next/image";
 
 import { api } from "@/lib/api";
-import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
+import { formatCityStatePin, cleanAddressLine, normalizeIndianPhoneInput } from "@/lib/addressFormat";
 import { resolveCheckoutVerificationRoute } from "@/lib/checkoutRouting";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
@@ -135,7 +135,7 @@ function CheckoutSkeleton() {
 
 export function CheckoutClient() {
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuthStore();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
   const { addresses, fetchAddresses, createAddress, isLoading: isLoadingAddresses } = useAddressStore();
   const { items, summary, fetchCart, isLoading: isLoadingCart } = useCartStore();
   const { createOrder, isLoading: isLoadingOrder } = useOrderStore();
@@ -185,6 +185,7 @@ export function CheckoutClient() {
   const [newAddrErrors, setNewAddrErrors] = useState<Record<string, string>>({});
   const [isSavingAddr, setIsSavingAddr] = useState(false);
   const hasRestoredAddrDraftRef = useRef(false);
+  const hasPrefilledUserAddrRef = useRef(false);
 
   useEffect(() => {
     const draft = loadFormDraft<typeof newAddrForm>("checkout_new_address");
@@ -193,6 +194,19 @@ export function CheckoutClient() {
     }
     hasRestoredAddrDraftRef.current = true;
   }, []);
+
+  useEffect(() => {
+    if (!user || hasPrefilledUserAddrRef.current) return;
+    hasPrefilledUserAddrRef.current = true;
+    const defaultName = user.name?.trim() || "";
+    const defaultPhone = normalizeIndianPhoneInput(user.phone);
+    if (!defaultName && !defaultPhone) return;
+    setNewAddrForm((prev) => ({
+      ...prev,
+      fullName: prev.fullName || defaultName,
+      phone: prev.phone || defaultPhone,
+    }));
+  }, [user]);
 
   useEffect(() => {
     if (!hasRestoredAddrDraftRef.current) return;
@@ -248,8 +262,8 @@ export function CheckoutClient() {
       clearFormDraft("checkout_new_address");
       setIsAddAddressOpen(false);
       setNewAddrForm({
-        fullName: "",
-        phone: "",
+        fullName: user?.name?.trim() || "",
+        phone: normalizeIndianPhoneInput(user?.phone),
         alternatePhone: "",
         addressLine1: "",
         addressLine2: "",

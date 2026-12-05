@@ -25,12 +25,12 @@ import {
   ShieldAlert,
   Compass,
 } from "lucide-react";
-import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
+import { formatCityStatePin, cleanAddressLine, normalizeIndianPhoneInput } from "@/lib/addressFormat";
 import { sanitizeLoginRedirect } from "@/lib/authRedirect";
 
 export function AddressBookClient() {
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuthStore();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
   const {
     addresses,
     fetchAddresses,
@@ -77,6 +77,7 @@ export function AddressBookClient() {
 
   const fullNameInputRef = useRef<HTMLInputElement>(null);
   const hasRestoredDraftRef = useRef(false);
+  const hasPrefilledUserRef = useRef(false);
 
   useEffect(() => {
     if (editingAddress) return;
@@ -86,6 +87,19 @@ export function AddressBookClient() {
     }
     hasRestoredDraftRef.current = true;
   }, [editingAddress]);
+
+  useEffect(() => {
+    if (editingAddress || !user || hasPrefilledUserRef.current) return;
+    hasPrefilledUserRef.current = true;
+    const defaultName = user.name?.trim() || "";
+    const defaultPhone = normalizeIndianPhoneInput(user.phone);
+    if (!defaultName && !defaultPhone) return;
+    setFormData((prev) => ({
+      ...prev,
+      fullName: prev.fullName || defaultName,
+      phone: prev.phone || defaultPhone,
+    }));
+  }, [user, editingAddress]);
 
   useEffect(() => {
     if (!hasRestoredDraftRef.current || editingAddress) return;
@@ -175,8 +189,8 @@ export function AddressBookClient() {
     } else {
       setEditingAddress(null);
       setFormData({
-        fullName: "",
-        phone: "",
+        fullName: user?.name?.trim() || "",
+        phone: normalizeIndianPhoneInput(user?.phone),
         alternatePhone: "",
         addressLine1: "",
         addressLine2: "",
