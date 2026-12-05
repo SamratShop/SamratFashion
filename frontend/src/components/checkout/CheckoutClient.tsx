@@ -142,7 +142,7 @@ export function CheckoutClient() {
   
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
-  const [checkoutSessionIdempotencyKey] = useState(() => {
+  const [checkoutSessionIdempotencyKey, setCheckoutSessionIdempotencyKey] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = sessionStorage.getItem("checkout_idempotency_key");
       if (saved) return saved;
@@ -346,6 +346,21 @@ export function CheckoutClient() {
   const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
   const estimatedEarnPoints = Math.floor(finalPayableTotal * (loyaltyEarnRatePercent / 100));
 
+  // Rotate checkout idempotency key and clear cached retry order if address, loyalty redemption, or cart total changes
+  const checkoutFingerprint = `${selectedAddressId || ""}|${loyaltyPointsApplied}|${summary.total}`;
+  useEffect(() => {
+    if (typeof window === "undefined" || !selectedAddressId) return;
+    const prev = sessionStorage.getItem("checkout_fingerprint");
+    if (prev && prev !== checkoutFingerprint) {
+      const freshKey = `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      sessionStorage.setItem("checkout_idempotency_key", freshKey);
+      sessionStorage.removeItem("checkout_retry_order");
+      setCheckoutSessionIdempotencyKey(freshKey);
+      setPaymentRetryOrder(null);
+    }
+    sessionStorage.setItem("checkout_fingerprint", checkoutFingerprint);
+  }, [checkoutFingerprint, selectedAddressId]);
+
   const isUnserviceable = Boolean((serviceability && !serviceability.serviceable) || serviceabilityFailed);
 
   const handlePlaceOrder = async () => {
@@ -420,6 +435,7 @@ export function CheckoutClient() {
             if (typeof window !== "undefined") {
               sessionStorage.removeItem("checkout_idempotency_key");
               sessionStorage.removeItem("checkout_retry_order");
+              sessionStorage.removeItem("checkout_fingerprint");
             }
             router.push(dest.path);
           } catch (verifyError) {

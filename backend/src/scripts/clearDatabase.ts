@@ -79,6 +79,7 @@ export const DELETE_COLLECTIONS = new Set([
   "loyaltytransactions",
   "notificationdigeststates",
   "pushsubscriptions",
+  "newslettersubscribers",
 ]);
 
 async function main(): Promise<void> {

@@ -89,7 +89,7 @@ router.post('/seen', markAdminSectionSeen);
 import { getCreditNotesByOrder } from '../controllers/invoiceController';
 
 // Orders
-router.get('/orders/poll', getLiveOrderPoll);
+router.get('/orders/poll', requirePermission('orders', 'view'), getLiveOrderPoll);
 router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrdersPDF);
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
 router.patch('/orders/bulk-status', requirePermission('orders', 'manage'), bulkUpdateOrderStatus);

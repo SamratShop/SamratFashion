@@ -164,6 +164,14 @@ export function getModuleForPath(pathname: string): AdminModule | "team" | null 
     return "dashboard";
   }
 
+  // Secondary routes that map to an existing admin module
+  if (cleanPath === "/admin/influencers" || cleanPath.startsWith("/admin/influencers/")) {
+    return "coupons";
+  }
+  if (cleanPath === "/admin/cms/banners" || cleanPath.startsWith("/admin/cms/banners/")) {
+    return "banners";
+  }
+
   // Match sub-routes
   for (const { module, href } of ORDERED_MODULE_ROUTES) {
     if (href === "/admin") continue;

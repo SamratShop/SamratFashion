@@ -17,6 +17,7 @@ import {
 } from "@/lib/trackingHistory";
 import { isOrderArchivable } from "@/lib/orderArchive";
 import { buildAdminOrderWhatsAppMessage, type WhatsAppOrderItem } from "@/lib/whatsappOrderMessage";
+import { fetchAdminPermissions, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -250,6 +251,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [actionError, setActionError] = useState("");
 
   const [refunds, setRefunds] = useState<any[]>([]);
+  const [adminPerms, setAdminPerms] = useState<AdminPermissionsData | null>(null);
   const [shipment, setShipment] = useState<any>(null);
   const [fulfillment, setFulfillment] = useState<any>(null);
   const [inspectItem, setInspectItem] = useState<any | null>(null);
@@ -424,6 +426,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
   useEffect(() => {
     fetchOrder();
+    fetchAdminPermissions().then(setAdminPerms).catch(() => {});
   }, [fetchOrder]);
 
   const handleStatusChange = async (newStatus: string) => {
@@ -899,10 +902,15 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     });
     if (!reason || !reason.trim()) return;
 
+    const refundIdempotencyKey = `refund_${orderId}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     setOperationAction("refund");
     setStatusLoading(true);
     try {
-      await api.post(`/admin/orders/${orderId}/refund`, { amount, reason: reason.trim() });
+      await api.post(
+        `/admin/orders/${orderId}/refund`,
+        { amount, reason: reason.trim() },
+        { headers: { "Idempotency-Key": refundIdempotencyKey } }
+      );
       toast.success(`Refund of ₹${amount} initiated successfully!`);
       await fetchOrder();
     } catch (err: unknown) {
@@ -918,6 +926,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   if (!data) return <div className="p-8 text-on-surface-variant">Order not found</div>;
 
   const { order, payment, paymentAttempts } = data;
+  const canRefundAction = Boolean(adminPerms?.isSuperAdmin || adminPerms?.sensitiveActions?.canRefund);
+  const canManageOrdersAction = Boolean(adminPerms?.isSuperAdmin || adminPerms?.permissions?.orders === "manage");
 
   // Order Lifecycle Timeline Stage helper
   const getTimelineStages = () => {
@@ -1137,12 +1147,12 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
           {/* Sensitive / Destructive Actions (Grouped & Visually Distinct) */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && (
+            {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && canRefundAction && (
               <button
                 type="button"
                 onClick={handleIssueRefund}
                 disabled={statusLoading}
-                className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg font-mono text-xs uppercase font-bold hover:bg-amber-500/20 transition-colors flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg font-mono text-xs uppercase font-bold hover:bg-amber-500/20 active:scale-[0.97] transition-colors flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
                 title="Initiate refund via payment gateway"
               >
                 <span className={`material-symbols-outlined text-[18px] text-amber-600 dark:text-amber-400 ${operationAction === "refund" ? "animate-spin" : ""}`}>
@@ -1151,7 +1161,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 <span>{operationAction === "refund" ? "Processing Refund..." : "Issue Refund"}</span>
               </button>
             )}
-            {['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && (
+            {['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && canManageOrdersAction && canRefundAction && (
               <>
                 <button 
                   type="button"
