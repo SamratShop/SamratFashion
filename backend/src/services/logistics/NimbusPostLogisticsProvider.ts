@@ -690,13 +690,20 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
 
     const mappedStatus = mapNimbusTrackingStatus(rawStatus);
 
-    const history: TrackingEvent[] = scans.map((s, idx) => ({
-      status: (s.status || mappedStatus).toUpperCase(),
-      location: s.location || '',
-      description: s.remark || s.status || 'Tracking scan recorded',
-      timestamp: s.timestamp ? new Date(s.timestamp) : new Date(),
-      providerEventId: `nimbus_scan_${awbNumber}_${idx}`
-    }));
+    const history: TrackingEvent[] = scans.map((s) => {
+      const scanStatus = (s.status || mappedStatus).toUpperCase();
+      const scanLocation = (s.location || '').trim();
+      const scanDesc = (s.remark || s.status || 'Tracking scan recorded').trim();
+      const scanDate = s.timestamp ? new Date(s.timestamp) : new Date();
+      const tsKey = Number.isNaN(scanDate.getTime()) ? String(s.timestamp || '') : scanDate.toISOString();
+      return {
+        status: scanStatus,
+        location: scanLocation,
+        description: scanDesc,
+        timestamp: scanDate,
+        providerEventId: `nimbus_${awbNumber}_${tsKey}_${scanStatus}_${scanLocation}`.slice(0, 128)
+      };
+    });
 
     return {
       status: mappedStatus,
