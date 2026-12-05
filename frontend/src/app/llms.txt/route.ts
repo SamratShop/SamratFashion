@@ -69,7 +69,7 @@ const FALLBACK_PRODUCTS: CatalogProduct[] = [
     name: "Classic 4-Pocket Safari Style Modi Jacket",
     slug: "classic-4-pocket-safari-style-modi-jacket",
     description:
-      "Tailored 4-pocket Mandarin collar Nehru jacket crafted from a structured, breathable matte-finish fabric. Blends classic Indian heritage with a sharp, modern utility silhouette featuring four functional pleated flap pockets.",
+      "Tailored 4-pocket Safari-style Modi jacket crafted from a structured, breathable matte-finish fabric. Blends classic Indian heritage with a sharp, modern utility silhouette featuring four functional pleated flap pockets.",
     basePrice: 400,
     status: "ACTIVE",
     variants: [

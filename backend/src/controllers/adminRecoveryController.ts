@@ -4,6 +4,7 @@ import { catchAsync } from '../utils/catchAsync';
 import { RecoveryCoordinatorService } from '../services/recovery/recoveryCoordinatorService';
 import { ReturnRequest } from '../models/ReturnRequest';
 import { Order } from '../models/Order';
+import { Refund } from '../models/Refund';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
@@ -167,6 +168,16 @@ export const resolveFailedCancellationOperation = catchAsync(async (req: Request
       success: true,
       data: { orderId: order._id, operationId, action, reconcileResult },
     });
+  }
+
+  const failedRefund = op.refundId
+    ? await Refund.findOne({ _id: op.refundId, status: 'FAILED' })
+    : await Refund.findOne({ orderId: order._id, status: 'FAILED' });
+  if (failedRefund) {
+    throw new AppError(
+      'Cannot mark cancellation operation resolved while its linked Refund is in FAILED status. Use action=RETRY to recover the refund first.',
+      409
+    );
   }
 
   await Order.updateOne(

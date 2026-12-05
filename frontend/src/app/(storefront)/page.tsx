@@ -38,14 +38,14 @@ export const metadata: Metadata = {
     absolute: "Virasat Club | Tailored Indian Menswear & Nehru Jackets",
   },
   description:
-    "Shop tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
+    "Shop tailored Indian menswear, classic Nehru jackets, Safari-style Modi vests, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
   alternates: {
     canonical: "/",
   },
   openGraph: {
     title: "Virasat Club | Tailored Indian Menswear & Nehru Jackets",
     description:
-      "Shop tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
+      "Shop tailored Indian menswear, classic Nehru jackets, Safari-style Modi vests, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
     url: "/",
   },
 };

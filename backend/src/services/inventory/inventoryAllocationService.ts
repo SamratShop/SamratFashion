@@ -329,13 +329,17 @@ export class InventoryAllocationService {
   public static async releaseInventoryReservation(
     orderId: mongoose.Types.ObjectId | string,
     reason: string = "ORDER_CANCELLED",
-    options: { session?: mongoose.ClientSession } = {}
+    options: { session?: mongoose.ClientSession; reservationIds?: mongoose.Types.ObjectId[] } = {}
   ): Promise<{ releasedCount: number }> {
     const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
-    const reservations = await StockReservation.find({
+    const query: Record<string, unknown> = {
       orderId: orderObjId,
       status: StockReservationStatus.RESERVED,
-    }).session(options.session || null);
+    };
+    if (options.reservationIds && options.reservationIds.length > 0) {
+      query._id = { $in: options.reservationIds };
+    }
+    const reservations = await StockReservation.find(query).session(options.session || null);
 
     let releasedCount = 0;
     for (const res of reservations) {
@@ -1524,28 +1528,36 @@ export class InventoryAllocationService {
       status: StockReservationStatus.RESERVED,
       expiresAt: { $lte: now },
     })
-      .select("orderId")
+      .select("_id orderId")
       .limit(100)
       .lean();
 
     if (stale.length === 0) return { releasedCount: 0 };
 
     const { Order } = await import("../../models/Order");
-    const uniqueOrderIds = Array.from(new Set(stale.map((r) => r.orderId.toString())));
+    const idsByOrder = new Map<string, mongoose.Types.ObjectId[]>();
+    for (const r of stale) {
+      const oid = r.orderId.toString();
+      const arr = idsByOrder.get(oid) || [];
+      arr.push(r._id as mongoose.Types.ObjectId);
+      idsByOrder.set(oid, arr);
+    }
     let releasedCount = 0;
 
-    for (const oid of uniqueOrderIds) {
+    for (const [oid, expiredIds] of idsByOrder.entries()) {
       const order = await Order.findById(oid).select("status paymentStatus").lean();
       if (order && (order.paymentStatus === "PAID" || ["CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED"].includes(order.status))) {
-        // Order already paid/confirmed: do not release stock; promote reservation to CONFIRMED
+        // Order already paid/confirmed: promote only these reservations to CONFIRMED
         await StockReservation.updateMany(
-          { orderId: new mongoose.Types.ObjectId(oid), status: StockReservationStatus.RESERVED },
+          { _id: { $in: expiredIds }, status: StockReservationStatus.RESERVED },
           { $set: { status: StockReservationStatus.CONFIRMED, confirmedAt: new Date() }, $unset: { expiresAt: 1 } }
         );
         continue;
       }
 
-      const res = await InventoryAllocationService.releaseInventoryReservation(oid, "RESERVATION_EXPIRED");
+      const res = await InventoryAllocationService.releaseInventoryReservation(oid, "RESERVATION_EXPIRED", {
+        reservationIds: expiredIds,
+      });
       releasedCount += res.releasedCount;
     }
 
