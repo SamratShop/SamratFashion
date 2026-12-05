@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Order } from '../models/Order';
 import { Product } from '../models/Product';
@@ -159,7 +160,9 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
         throw new AppError(`Variant ${variantId} was not part of this order`, 400);
       }
       const orderItem = orderItems[0];
-      const purchasedQuantity = orderItems.reduce((total, item) => total + item.quantity, 0);
+      const purchasedQuantity = orderItems.reduce((total, oi) => total + oi.quantity, 0);
+      const cancelledQuantity = orderItems.reduce((total, oi) => total + (oi.cancelledQuantity || 0), 0);
+      const netPurchasedQuantity = Math.max(0, purchasedQuantity - cancelledQuantity);
 
       const isCustomItem = orderItems.some(item =>
         !!item.customDesignId || !!item.customizationSnapshot?.previewImage
@@ -172,7 +175,7 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
       }
 
       const previouslyReturned = returnedQuantities[variantId.toString()] || 0;
-      const returnableQuantity = purchasedQuantity - previouslyReturned;
+      const returnableQuantity = Math.max(0, netPurchasedQuantity - previouslyReturned);
 
       if (quantity > returnableQuantity) {
         throw new AppError(`Cannot return ${quantity} of variant ${variantId}. Only ${returnableQuantity} remaining available.`, 400);
@@ -440,7 +443,52 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     return res.status(200).json({ success: true, data: returnRequest });
   }
 
+  // Re-verify returnable cap at accept time (a partial cancel may have landed between create and accept)
+  const otherActiveReturns = await ReturnRequest.find({
+    _id: { $ne: returnRequest._id },
+    orderId: order._id,
+    status: { $nin: ['CANCELLED', 'REJECTED', 'REJECTED_AFTER_INSPECTION'] },
+  });
+  const otherReturnedByVariant: Record<string, number> = {};
+  for (const r of otherActiveReturns) {
+    for (const rItem of r.items) {
+      const k = rItem.variantId.toString();
+      otherReturnedByVariant[k] = (otherReturnedByVariant[k] || 0) + rItem.quantity;
+    }
+  }
+  const requestedByVariant: Record<string, number> = {};
+  for (const rItem of returnRequest.items) {
+    const k = rItem.variantId.toString();
+    requestedByVariant[k] = (requestedByVariant[k] || 0) + rItem.quantity;
+  }
+  for (const [vId, reqQty] of Object.entries(requestedByVariant)) {
+    const matchingOrderItems = order.items.filter((oi) => oi.variantId.toString() === vId);
+    const purchasedQty = matchingOrderItems.reduce((s, oi) => s + oi.quantity, 0);
+    const cancelledQty = matchingOrderItems.reduce((s, oi) => s + (oi.cancelledQuantity || 0), 0);
+    const prevReturned = otherReturnedByVariant[vId] || 0;
+    const cap = Math.max(0, purchasedQty - cancelledQty - prevReturned);
+    if (reqQty > cap) {
+      throw new AppError(
+        `Cannot accept return of ${reqQty} unit(s) for variant ${vId}. Only ${cap} uncancelled/unreturned unit(s) remain.`,
+        400
+      );
+    }
+  }
+
   let calculatedRefund = 0;
+  let totalReturnSubtotalPaise = 0;
+  let totalReturnDiscountPaise = 0;
+  const returnLinePlans: Array<{
+    productId: mongoose.Types.ObjectId;
+    productName: string;
+    productImage?: string;
+    selectedSize: string;
+    selectedColor: string;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+    refundAmount: number;
+  }> = [];
   const replacementOrderItems: any[] = [];
   const replacementAllocations: Array<{
     productId: mongoose.Types.ObjectId;
@@ -530,7 +578,6 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     const initialLoyaltyPaise = Math.round(initialLoyaltyPoints * 100);
 
     let totalReturnRefundPaise = 0;
-    let totalReturnSubtotalPaise = 0;
     for (const item of returnRequest.items) {
       // N-L22: Match by orderItemId if present, or search all items matching the variant
       const orderItem =
@@ -539,7 +586,8 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
       if (orderItem) {
         const itemTotalQty = orderItem.quantity || 1;
         const lineTotalPaise = Math.round((orderItem.lineTotal || 0) * 100);
-        totalReturnSubtotalPaise += Math.round((lineTotalPaise / itemTotalQty) * item.quantity);
+        const thisLineSubtotalPaise = Math.round((lineTotalPaise / itemTotalQty) * item.quantity);
+        totalReturnSubtotalPaise += thisLineSubtotalPaise;
 
         // Proportional coupon discount and loyalty points allocated to this line (in paise)
         const lineDiscountPaise = initialSubtotalPaise > 0
@@ -548,6 +596,8 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
         const lineLoyaltyPaise = initialSubtotalPaise > 0
           ? Math.round((lineTotalPaise * initialLoyaltyPaise) / initialSubtotalPaise)
           : 0;
+        const thisLineDiscountPaise = Math.round((lineDiscountPaise / itemTotalQty) * item.quantity);
+        totalReturnDiscountPaise += thisLineDiscountPaise;
 
         // Net cash payable amount for this entire line (in paise)
         const netLinePayablePaise = Math.max(0, lineTotalPaise - lineDiscountPaise - lineLoyaltyPaise);
@@ -565,6 +615,18 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
         // Assign the remaining paise to the final units so line totals are exact
         const thisLineRefundPaise = (unitRefundPaise * item.quantity) + (isFinalUnitsForLine ? lineRemainderPaise : 0);
         totalReturnRefundPaise += thisLineRefundPaise;
+
+        returnLinePlans.push({
+          productId: item.productId,
+          productName: orderItem.productName || 'Returned Item',
+          productImage: orderItem.productImage,
+          selectedSize: orderItem.selectedSize || '',
+          selectedColor: orderItem.selectedColor || '',
+          quantity: item.quantity,
+          unitPrice: Math.round((orderItem.lineTotal / itemTotalQty) * 100) / 100,
+          lineTotal: thisLineSubtotalPaise / 100,
+          refundAmount: thisLineRefundPaise / 100,
+        });
       }
     }
 
@@ -607,39 +669,170 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     );
   }
 
-  // Step 2 (EXCHANGE): Deduct replacement stock and create ₹0 CONFIRMED/PAID replacement order
+  const runReturnLoyaltySettlement = async () => {
+    const initialSub = order.initialSubtotal !== undefined && order.initialSubtotal > 0
+      ? order.initialSubtotal
+      : order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
+    const initialSubPaise = Math.round(initialSub * 100);
+    let returnSubPaise = 0;
+    for (const item of returnRequest.items) {
+      const orderItem =
+        order.items.find(oi => (item as any).orderItemId && oi._id?.toString() === (item as any).orderItemId.toString()) ||
+        order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
+      if (orderItem) {
+        returnSubPaise += Math.round((Math.round((orderItem.lineTotal || 0) * 100) / (orderItem.quantity || 1)) * item.quantity);
+      }
+    }
+    const proportionalFraction = initialSubPaise > 0 ? Math.min(1, returnSubPaise / initialSubPaise) : 1;
+    const { restoreLoyaltyPointsForOrder, clawbackEarnedLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+    if ((order.loyaltyPointsUsed || 0) > 0) {
+      await restoreLoyaltyPointsForOrder(
+        order._id,
+        `Return Request ${claimedReturn!._id}`,
+        { proportionalFraction }
+      ).catch((err: unknown) => {
+        console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
+      });
+    }
+    await clawbackEarnedLoyaltyForOrder(
+      order._id,
+      `Return Request ${claimedReturn!._id}`,
+      { proportionalFraction }
+    ).catch((err: unknown) => {
+      console.error(`[RETURN] Failed to claw back earned loyalty points for order ${order._id}:`, err);
+    });
+  };
+
+  // Step 2 (EXCHANGE): Deduct replacement stock and create ₹0 CONFIRMED/PAID replacement order atomically
   if (isExchange) {
     const exchangeOrderId = new mongoose.Types.ObjectId();
-    const deductResult = await InventoryAllocationService.deductInventory(exchangeOrderId, replacementAllocations);
-    if (!deductResult.success) {
-      throw new AppError('Replacement variant went out of stock during processing.', 409);
+    const exchangeOrderNumber = `EXC-${order.orderNumber}-${claimedReturn._id.toString().slice(-6)}-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+    let exchangeOrder: any = null;
+    let deductedAllocations: typeof replacementAllocations = [];
+    const session = await mongoose.startSession();
+    try {
+      session.startTransaction();
+      const deductResult = await InventoryAllocationService.deductInventory(exchangeOrderId, replacementAllocations, { session });
+      if (!deductResult.success) {
+        await session.abortTransaction();
+        throw new AppError('Replacement variant went out of stock during processing.', 409);
+      }
+      deductedAllocations = deductResult.deductedAllocations || replacementAllocations;
+
+      const [createdExchange] = await Order.create(
+        [
+          {
+            _id: exchangeOrderId,
+            orderNumber: exchangeOrderNumber,
+            userId: order.userId,
+            items: replacementOrderItems,
+            shippingAddress: order.shippingAddress,
+            subtotal: 0,
+            discount: 0,
+            shipping: 0,
+            tax: 0,
+            total: 0,
+            currency: order.currency || 'INR',
+            status: 'CONFIRMED',
+            paymentStatus: 'PAID',
+            paymentMethod: 'EXCHANGE',
+            exchangeForReturnId: claimedReturn._id,
+            exchangeSourceOrderNumber: order.orderNumber,
+          },
+        ],
+        { session }
+      );
+      exchangeOrder = createdExchange;
+
+      claimedReturn.exchangeOrderId = exchangeOrder._id as mongoose.Types.ObjectId;
+      claimedReturn.exchangeOrderNumber = exchangeOrder.orderNumber;
+      claimedReturn.status = 'COMPLETED';
+      claimedReturn.completedAt = new Date();
+      claimedReturn.refundError = undefined;
+      await claimedReturn.save({ session });
+
+      await session.commitTransaction();
+    } catch (txErr: unknown) {
+      if (session.inTransaction()) {
+        await session.abortTransaction();
+      }
+      if (txErr instanceof AppError && txErr.statusCode === 409) {
+        throw txErr;
+      }
+
+      const errMsg = txErr instanceof Error ? txErr.message : String(txErr);
+      const isNotReplicaSet =
+        errMsg.includes('replica set') ||
+        errMsg.includes('Transaction numbers are only allowed') ||
+        errMsg.includes('retryable writes') ||
+        (txErr && typeof txErr === 'object' && 'code' in txErr && (txErr as { code: unknown }).code === 20);
+
+      if (isNotReplicaSet) {
+        const deductResult = await InventoryAllocationService.deductInventory(exchangeOrderId, replacementAllocations);
+        if (!deductResult.success) {
+          throw new AppError('Replacement variant went out of stock during processing.', 409);
+        }
+        deductedAllocations = deductResult.deductedAllocations || replacementAllocations;
+
+        try {
+          exchangeOrder = await Order.create({
+            _id: exchangeOrderId,
+            orderNumber: exchangeOrderNumber,
+            userId: order.userId,
+            items: replacementOrderItems,
+            shippingAddress: order.shippingAddress,
+            subtotal: 0,
+            discount: 0,
+            shipping: 0,
+            tax: 0,
+            total: 0,
+            currency: order.currency || 'INR',
+            status: 'CONFIRMED',
+            paymentStatus: 'PAID',
+            paymentMethod: 'EXCHANGE',
+            exchangeForReturnId: claimedReturn._id,
+            exchangeSourceOrderNumber: order.orderNumber,
+          });
+          claimedReturn.exchangeOrderId = exchangeOrder._id as mongoose.Types.ObjectId;
+          claimedReturn.exchangeOrderNumber = exchangeOrder.orderNumber;
+          claimedReturn.status = 'COMPLETED';
+          claimedReturn.completedAt = new Date();
+          claimedReturn.refundError = undefined;
+          await claimedReturn.save();
+        } catch (standaloneErr: unknown) {
+          await InventoryAllocationService.rollbackDeductions(exchangeOrderId, deductedAllocations).catch((rbErr: unknown) => {
+            console.error(`[EXCHANGE] Rollback deductions failed for order ${exchangeOrderId}:`, rbErr);
+          });
+          const standaloneMsg = standaloneErr instanceof Error ? standaloneErr.message : String(standaloneErr);
+          console.error(`[EXCHANGE] Failed to create replacement order for return ${claimedReturn._id}:`, standaloneMsg);
+          claimedReturn.refundError = standaloneMsg;
+          await claimedReturn.save();
+          return res.status(200).json({
+            success: true,
+            data: claimedReturn,
+            exchangeError: standaloneMsg,
+          });
+        }
+      } else {
+        // Transaction aborted; ensure no orphaned deductions remain and keep return retryable
+        if (deductedAllocations.length > 0) {
+          await InventoryAllocationService.rollbackDeductions(exchangeOrderId, deductedAllocations).catch(() => {});
+        }
+        console.error(`[EXCHANGE] Transaction failed for return ${claimedReturn._id}:`, errMsg);
+        claimedReturn.refundError = errMsg;
+        await claimedReturn.save();
+        return res.status(200).json({
+          success: true,
+          data: claimedReturn,
+          exchangeError: errMsg,
+        });
+      }
+    } finally {
+      await session.endSession();
     }
 
-    const exchangeOrderNumber = `EXC-${order.orderNumber}-${String(Date.now()).slice(-4)}`;
-    const exchangeOrder = await Order.create({
-      _id: exchangeOrderId,
-      orderNumber: exchangeOrderNumber,
-      userId: order.userId,
-      items: replacementOrderItems,
-      shippingAddress: order.shippingAddress,
-      subtotal: 0,
-      discount: 0,
-      shipping: 0,
-      tax: 0,
-      total: 0,
-      currency: order.currency || 'INR',
-      status: 'CONFIRMED',
-      paymentStatus: 'PAID',
-      paymentMethod: 'EXCHANGE',
-      exchangeForReturnId: claimedReturn._id,
-      exchangeSourceOrderNumber: order.orderNumber,
-    });
-
-    claimedReturn.exchangeOrderId = exchangeOrder._id as mongoose.Types.ObjectId;
-    claimedReturn.exchangeOrderNumber = exchangeOrder.orderNumber;
-    claimedReturn.status = 'COMPLETED';
-    claimedReturn.completedAt = new Date();
-    await claimedReturn.save();
+    await runReturnLoyaltySettlement();
 
     await AuditLog.create({
       actorId: req.user!.id,
@@ -680,6 +873,8 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
       claimedReturn.refundStatus = 'FAILED';
       claimedReturn.refundError = errMsg;
       await claimedReturn.save();
+      // Goods were returned; claw back earned loyalty & restore used points even when refund fails
+      await runReturnLoyaltySettlement();
       return res.status(200).json({
         success: true,
         data: claimedReturn,
@@ -688,38 +883,8 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     }
   }
 
-  {
-    const initialSub = order.initialSubtotal !== undefined && order.initialSubtotal > 0
-      ? order.initialSubtotal
-      : order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
-    const initialSubPaise = Math.round(initialSub * 100);
-    let returnSubPaise = 0;
-    for (const item of returnRequest.items) {
-      const orderItem =
-        order.items.find(oi => (item as any).orderItemId && oi._id?.toString() === (item as any).orderItemId.toString()) ||
-        order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
-      if (orderItem) {
-        returnSubPaise += Math.round((Math.round((orderItem.lineTotal || 0) * 100) / (orderItem.quantity || 1)) * item.quantity);
-      }
-    }
-    const proportionalFraction = initialSubPaise > 0 ? Math.min(1, returnSubPaise / initialSubPaise) : 1;
-    const { restoreLoyaltyPointsForOrder, clawbackEarnedLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-    if ((order.loyaltyPointsUsed || 0) > 0) {
-      await restoreLoyaltyPointsForOrder(
-        order._id,
-        `Return Request ${claimedReturn._id}`,
-        { proportionalFraction }
-      ).catch((err: unknown) => {
-        console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
-      });
-    }
-    await clawbackEarnedLoyaltyForOrder(
-      order._id,
-      `Return Request ${claimedReturn._id}`,
-      { proportionalFraction }
-    ).catch((err: unknown) => {
-      console.error(`[RETURN] Failed to claw back earned loyalty points for order ${order._id}:`, err);
-    });
+  if (!refund && calculatedRefund === 0) {
+    await runReturnLoyaltySettlement();
   }
 
   // N-M13: Issue tax credit note if invoice exists and refund is processed
@@ -740,22 +905,9 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
             operationId: `RETURN-${claimedReturn._id}`,
             refundId: refund._id,
             status: 'ISSUED',
-            items: claimedReturn.items.map((retItem) => {
-              const matchedOi = order.items.find(oi => oi.variantId.toString() === retItem.variantId.toString());
-              return {
-                productId: retItem.productId,
-                productName: matchedOi?.productName || 'Returned Item',
-                productImage: matchedOi?.productImage,
-                selectedSize: matchedOi?.selectedSize || '',
-                selectedColor: matchedOi?.selectedColor || '',
-                quantity: retItem.quantity,
-                unitPrice: matchedOi ? Math.round((matchedOi.lineTotal / (matchedOi.quantity || 1)) * 100) / 100 : 0,
-                lineTotal: calculatedRefund,
-                refundAmount: calculatedRefund,
-              };
-            }),
-            subtotalRefunded: calculatedRefund,
-            discountAdjusted: 0,
+            items: returnLinePlans,
+            subtotalRefunded: totalReturnSubtotalPaise / 100,
+            discountAdjusted: totalReturnDiscountPaise / 100,
             taxRefunded: 0,
             totalRefundAmount: calculatedRefund,
             currency: order.currency || 'INR',
