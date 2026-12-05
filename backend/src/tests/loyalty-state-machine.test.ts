@@ -334,7 +334,7 @@ async function runTests() {
       createOrder,
       {
         user: { id: custA6._id.toString(), role: 'CUSTOMER' },
-        body: { addressId: addrA6._id.toString(), useLoyaltyPoints: true },
+        body: { addressId: addrA6._id.toString(), useLoyaltyPoints: true, idempotencyKey: `idem_a8_1_${Date.now()}` },
       },
       createMockRes()
     );
@@ -345,7 +345,7 @@ async function runTests() {
       createOrder,
       {
         user: { id: custA6._id.toString(), role: 'CUSTOMER' },
-        body: { addressId: addrA6._id.toString(), useLoyaltyPoints: true, requestedLoyaltyPoints: 10 },
+        body: { addressId: addrA6._id.toString(), useLoyaltyPoints: true, requestedLoyaltyPoints: 10, idempotencyKey: `idem_a8_2_${Date.now()}` },
       },
       resExplicitPts
     );

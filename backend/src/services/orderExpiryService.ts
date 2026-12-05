@@ -251,7 +251,7 @@ export async function expireStalePendingOrders(
   };
 
   const candidates = await Order.aggregate([
-    { $match: { status: 'PENDING', paymentStatus: { $in: ['PENDING', 'FAILED'] }, updatedAt: { $lte: cutoff } } },
+    { $match: { status: 'PENDING', paymentStatus: { $in: ['PENDING', 'FAILED'] }, createdAt: { $lte: cutoff } } },
     {
       $lookup: {
         from: 'paymentattempts',
@@ -265,7 +265,7 @@ export async function expireStalePendingOrders(
         attempts: { $not: { $elemMatch: { status: { $in: IN_FLIGHT_STATUSES } } } },
       },
     },
-    { $sort: { updatedAt: 1 } },
+    { $sort: { createdAt: 1 } },
     { $project: { _id: 1 } },
     { $limit: batchLimit },
   ]);
@@ -412,7 +412,7 @@ export async function expireStalePendingOrders(
           _id: orderId,
           status: 'PENDING',
           paymentStatus: 'PENDING',
-          updatedAt: { $lte: cutoff },
+          createdAt: { $lte: cutoff },
           $or: [
             { paymentAttemptLockExpiresAt: { $exists: false } },
             { paymentAttemptLockExpiresAt: null },

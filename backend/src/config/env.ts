@@ -84,6 +84,8 @@ export const validateProductionEnv = (): void => {
     }
     if (!process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID === "dummy_key" || process.env.RAZORPAY_KEY_ID.includes("dummy")) {
       missing.push("RAZORPAY_KEY_ID");
+    } else if (process.env.RAZORPAY_KEY_ID.startsWith("rzp_test_")) {
+      throw new Error("SECURITY_CONFIG_ERROR: RAZORPAY_KEY_ID cannot use rzp_test_ keys in production/staging environments.");
     }
     if (!process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_KEY_SECRET === "dummy_secret") {
       missing.push("RAZORPAY_KEY_SECRET");

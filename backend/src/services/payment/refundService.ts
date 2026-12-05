@@ -7,7 +7,7 @@ import { Refund, IRefund } from '../../models/Refund';
 import { ReturnRequest, IReturnRequest } from '../../models/ReturnRequest';
 import { AuditLog } from '../../models/AuditLog';
 import { AppError } from '../../utils/AppError';
-import { razorpayProvider } from './RazorpayProvider';
+import { isMockPaymentPermitted, razorpayProvider } from './RazorpayProvider';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
 export interface CreateRefundParams {
   orderId: string;
@@ -2554,7 +2554,9 @@ export function formatGatewayRefundIdempotencyKey(params: {
     return `rfnd_op_${h}`;
   }
   if (params.returnId) {
-    return `rfnd_ret_${params.returnId}`;
+    return params.attemptNumber && params.attemptNumber > 1
+      ? `rfnd_ret_${params.returnId}_att${params.attemptNumber}`
+      : `rfnd_ret_${params.returnId}`;
   }
   return `rfnd_ord_${params.orderId}_att${params.attemptNumber || 1}`;
 }
@@ -3675,7 +3677,7 @@ export async function reconcileUnknownRefund(
   };
 
   try {
-    if (refund.razorpayPaymentId.startsWith('pay_mock_')) {
+    if (isMockPaymentPermitted() && refund.razorpayPaymentId.startsWith('pay_mock_')) {
       return await runWithFence(async (session) => {
         const freshRefund = await Refund.findById(refund._id).session(session || null);
         if (!freshRefund || (freshRefund.status !== 'UNKNOWN' && freshRefund.status !== 'PROCESSING' && freshRefund.status !== 'PENDING')) {
@@ -4544,6 +4546,83 @@ export async function reconcileIncompleteRefundOperations(options: {
       await options.withFence(async (session) => runUnsettledRecovery(session));
     } else {
       await runUnsettledRecovery();
+    }
+  }
+
+  // 1e. Sweep stale AUTHORIZED payments (P-H1) & failed late-capture auto-refunds (P-M4)
+  const authCutoff = new Date(Date.now() - 2 * 60_000);
+  const staleAuthorizedPayments = await Payment.find({
+    status: 'AUTHORIZED',
+    updatedAt: { $lte: authCutoff },
+  })
+    .sort({ updatedAt: 1 })
+    .limit(20);
+
+  for (const authPay of staleAuthorizedPayments) {
+    if (options.leaseGuard && !(await options.leaseGuard())) break;
+    try {
+      const capAttempt = await PaymentAttempt.findOne({
+        paymentId: authPay._id,
+        razorpayPaymentId: { $exists: true, $nin: [null, ''] },
+      }).sort({ updatedAt: -1 });
+      if (!capAttempt?.razorpayPaymentId) continue;
+
+      const amountPaise = Math.round((authPay.amount || 0) * 100);
+      await razorpayProvider.capturePayment(
+        capAttempt.razorpayPaymentId,
+        amountPaise,
+        authPay.currency || 'INR'
+      );
+      const { processPaymentSuccess } = await import('./paymentProcessor');
+      await processPaymentSuccess(capAttempt.razorpayOrderId, capAttempt.razorpayPaymentId);
+      recoveredCount++;
+    } catch (authErr: unknown) {
+      console.error(`Stale AUTHORIZED sweep failed for payment ${authPay._id}:`, authErr instanceof Error ? authErr.message : String(authErr));
+    }
+  }
+
+  // P-M4: Retry failed/uncreated late-capture auto-refunds
+  const lateCapturePayments = await Payment.find({
+    status: 'CAPTURED',
+    reconciliationRequired: true,
+    reconciliationReason: /late-capture/i,
+  }).limit(20);
+
+  for (const lcPay of lateCapturePayments) {
+    if (options.leaseGuard && !(await options.leaseGuard())) break;
+    try {
+      const lcOrder = await Order.findById(lcPay.orderId);
+      if (!lcOrder || (lcOrder.status !== 'EXPIRED' && lcOrder.status !== 'CANCELLED')) continue;
+      const existingDone = await Refund.findOne({
+        orderId: lcOrder._id,
+        status: { $in: ['PROCESSED', 'PENDING', 'PROCESSING'] },
+      });
+      if (existingDone) continue;
+
+      const lcAttempt = await PaymentAttempt.findOne({
+        paymentId: lcPay._id,
+        status: 'CAPTURED',
+        razorpayPaymentId: { $exists: true, $nin: [null, ''] },
+      }).sort({ updatedAt: -1 });
+      if (!lcAttempt) continue;
+
+      const retriedRefund = await createInternalRefund({
+        orderId: lcOrder._id.toString(),
+        operationId: `late_capture_${lcAttempt._id}`,
+        amount: lcOrder.total,
+        reason: `AUTO_REFUND_LATE_CAPTURE_${lcOrder.status}`,
+        actorId: lcOrder.userId.toString(),
+        actorRole: 'SYSTEM',
+      });
+      if (retriedRefund.status === 'PROCESSED') {
+        await Payment.updateOne(
+          { _id: lcPay._id },
+          { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } }
+        );
+      }
+      recoveredCount++;
+    } catch (lcErr: unknown) {
+      console.error(`Late-capture auto-refund retry failed for payment ${lcPay._id}:`, lcErr instanceof Error ? lcErr.message : String(lcErr));
     }
   }
 

@@ -1253,6 +1253,16 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
     }
 
 
+    // P-H2: Keep uncaptured Payment.amount synced with reduced order.total so checkout payment succeeds
+    if (updatedOrder.paymentStatus !== 'PAID') {
+      await Payment.updateOne(
+        { orderId: updatedOrder._id, status: { $nin: ['CAPTURED', 'REFUNDED'] } },
+        { $set: { amount: newTotal } }
+      ).catch((paySyncErr: unknown) => {
+        console.error(`[CANCEL-ITEMS] Failed to sync Payment.amount for order ${updatedOrder._id}:`, paySyncErr);
+      });
+    }
+
     if (adminThresholdOverridden && thresholdAuditDetails) {
       try {
         await AuditLog.create({

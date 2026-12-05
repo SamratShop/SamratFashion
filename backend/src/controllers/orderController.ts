@@ -87,22 +87,25 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     throw new AppError('Please verify your email address before placing an order.', 403, 'EMAIL_NOT_VERIFIED');
   }
 
-  const { addressId, idempotencyKey } = req.body || {};
+  const { addressId, idempotencyKey: rawIdempotencyKey } = req.body || {};
 
   if (!addressId) {
     throw new AppError('Shipping address is required', 400);
   }
 
-  // Idempotency check
-  if (idempotencyKey) {
-    const existingOrder = await Order.findOne({ idempotencyKey, userId: req.user.id });
-    if (existingOrder) {
-      return res.status(200).json({
-        status: 'success',
-        data: sanitizeCustomerOrder(existingOrder),
-        message: 'Order already created (idempotent return)'
-      });
-    }
+  // O-H7: Checkout idempotency key is mandatory to prevent duplicate orders/double charges
+  const idempotencyKey = typeof rawIdempotencyKey === 'string' ? rawIdempotencyKey.trim() : '';
+  if (!idempotencyKey) {
+    throw new AppError('idempotencyKey is required for checkout', 400, 'IDEMPOTENCY_KEY_REQUIRED');
+  }
+
+  const existingOrder = await Order.findOne({ idempotencyKey, userId: req.user.id });
+  if (existingOrder) {
+    return res.status(200).json({
+      status: 'success',
+      data: sanitizeCustomerOrder(existingOrder),
+      message: 'Order already created (idempotent return)'
+    });
   }
 
   // 2. Load Cart
@@ -394,73 +397,81 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     }
   }
 
-  let newOrder: IOrder;
+  let newOrder: IOrder | null = null;
+  let saveAttempts = 0;
+  const maxSaveAttempts = 3;
 
-  // Order creation is a single-document write, which MongoDB already performs
-  // atomically. Wrapping it in a multi-document transaction is unnecessary and
-  // breaks on standalone deployments (e.g. "This MongoDB deployment does not
-  // support retryable writes"), which surfaced as HTTP 500 at checkout.
-  try {
-    newOrder = await new Order(orderData).save();
-  } catch (error: unknown) {
-    // N-M16: Release stock reservation on order creation failure
-    await InventoryAllocationService.releaseInventoryReservation(orderId, 'ORDER_CREATION_FAILED').catch((relErr: unknown) => {
-      console.error(JSON.stringify({
-        level: 'ERROR',
-        event: 'STOCK_RESERVATION_RELEASE_FAILURE',
-        orderId: orderId.toString(),
-        reason: 'ORDER_CREATION_FAILED',
-        message: relErr instanceof Error ? relErr.message : String(relErr),
-      }));
-    });
+  while (!newOrder) {
+    saveAttempts++;
+    try {
+      newOrder = await new Order(orderData).save();
+    } catch (error: unknown) {
+      const isDuplicateKey =
+        error !== null &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 11000;
+      const keyPattern =
+        error !== null && typeof error === 'object' && 'keyPattern' in error
+          ? (error as { keyPattern?: Record<string, unknown> }).keyPattern
+          : undefined;
 
-    if (orderCouponFields.couponId && discount > 0) {
-      await releaseCouponReservation(orderId, 'ORDER_CREATION_FAILED').catch((releaseErr: unknown) => {
+      // O-H7: Retry with a fresh orderNumber on random 6-digit orderNumber collision
+      if (isDuplicateKey && keyPattern?.orderNumber && saveAttempts < maxSaveAttempts) {
+        orderData.orderNumber = generateOrderNumber();
+        continue;
+      }
+
+      // N-M16: Release stock/coupon/loyalty reservations on order creation failure
+      await InventoryAllocationService.releaseInventoryReservation(orderId, 'ORDER_CREATION_FAILED').catch((relErr: unknown) => {
         console.error(JSON.stringify({
           level: 'ERROR',
-          event: 'COUPON_RELEASE_FAILURE',
-          orderId: orderId.toString(),
-          reason: 'ORDER_CREATION_FAILED',
-          message: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
-        }));
-      });
-    }
-
-    if (loyaltyPointsUsed > 0) {
-      await restoreLoyaltyPointsForOrder(orderId, 'ORDER_CREATION_FAILED').catch((relErr: unknown) => {
-        console.error(JSON.stringify({
-          level: 'ERROR',
-          event: 'LOYALTY_RELEASE_FAILURE',
+          event: 'STOCK_RESERVATION_RELEASE_FAILURE',
           orderId: orderId.toString(),
           reason: 'ORDER_CREATION_FAILED',
           message: relErr instanceof Error ? relErr.message : String(relErr),
         }));
       });
-    }
-    const isDuplicateKey =
-      error !== null &&
-      typeof error === 'object' &&
-      'code' in error &&
-      error.code === 11000;
-    const keyPattern =
-      error !== null && typeof error === 'object' && 'keyPattern' in error
-        ? (error as { keyPattern?: Record<string, unknown> }).keyPattern
-        : undefined;
 
-    // A concurrent submit can win the unique idempotency key race. Return the
-    // already-created order instead of failing the checkout with a 500.
-    if (isDuplicateKey && idempotencyKey && keyPattern?.idempotencyKey) {
-      const existingOrder = await Order.findOne({ idempotencyKey, userId: req.user.id });
-      if (existingOrder) {
-        return res.status(200).json({
-          status: 'success',
-          data: sanitizeCustomerOrder(existingOrder),
-          message: 'Order already created (idempotent return)',
+      if (orderCouponFields.couponId && discount > 0) {
+        await releaseCouponReservation(orderId, 'ORDER_CREATION_FAILED').catch((releaseErr: unknown) => {
+          console.error(JSON.stringify({
+            level: 'ERROR',
+            event: 'COUPON_RELEASE_FAILURE',
+            orderId: orderId.toString(),
+            reason: 'ORDER_CREATION_FAILED',
+            message: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+          }));
         });
       }
-    }
 
-    throw error;
+      if (loyaltyPointsUsed > 0) {
+        await restoreLoyaltyPointsForOrder(orderId, 'ORDER_CREATION_FAILED').catch((relErr: unknown) => {
+          console.error(JSON.stringify({
+            level: 'ERROR',
+            event: 'LOYALTY_RELEASE_FAILURE',
+            orderId: orderId.toString(),
+            reason: 'ORDER_CREATION_FAILED',
+            message: relErr instanceof Error ? relErr.message : String(relErr),
+          }));
+        });
+      }
+
+      // A concurrent submit can win the unique idempotency key race. Return the
+      // already-created order instead of failing the checkout with a 500.
+      if (isDuplicateKey && idempotencyKey && keyPattern?.idempotencyKey) {
+        const existingOrder = await Order.findOne({ idempotencyKey, userId: req.user.id });
+        if (existingOrder) {
+          return res.status(200).json({
+            status: 'success',
+            data: sanitizeCustomerOrder(existingOrder),
+            message: 'Order already created (idempotent return)',
+          });
+        }
+      }
+
+      throw error;
+    }
   }
 
   const createdPayload = sanitizeCustomerOrder(newOrder);
