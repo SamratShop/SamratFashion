@@ -562,29 +562,51 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
   const order = await Order.findById(shipment.orderId);
   const transition = evaluateShipmentTransition(shipment.status, trackingData.status, order);
 
+  const isSameStatusRefresh = Boolean(
+    trackingData.status &&
+    shipment.status === trackingData.status &&
+    !TERMINAL_SHIPMENT_STATUSES.has(shipment.status) &&
+    (!order || !TERMINAL_ORDER_STATUSES.has(order.status))
+  );
+
+  let historyAdded = false;
+  if ((transition.shouldUpdate || isSameStatusRefresh) && trackingData.history && trackingData.history.length > 0) {
+    for (const evt of trackingData.history) {
+      const evtTs = evt.timestamp ? new Date(evt.timestamp).getTime() : 0;
+      const evtLoc = (evt.location || '').trim().toLowerCase();
+      const exists = shipment.trackingHistory.some(existing => {
+        if (evt.providerEventId && existing.providerEventId === evt.providerEventId) return true;
+        const existingTs = existing.timestamp ? new Date(existing.timestamp).getTime() : 0;
+        const existingLoc = (existing.location || '').trim().toLowerCase();
+        return (
+          existing.status === evt.status &&
+          existing.description === evt.description &&
+          existingLoc === evtLoc &&
+          Math.abs(existingTs - evtTs) < 60_000
+        );
+      });
+      if (!exists) {
+        shipment.trackingHistory.push({
+          status: evt.status,
+          location: evt.location,
+          description: evt.description,
+          timestamp: new Date(evt.timestamp),
+          providerEventId: evt.providerEventId
+        });
+        historyAdded = true;
+      }
+    }
+  }
+
   if (!transition.shouldUpdate) {
     if (trackingData.status && shipment.status !== trackingData.status) {
       console.warn(`[SHIPMENT] Ignoring tracking transition for shipment ${shipment._id}: ${transition.reason}`);
     }
-  } else if (trackingData.status) {
-    if (trackingData.history && trackingData.history.length > 0) {
-      for (const evt of trackingData.history) {
-        const exists = shipment.trackingHistory.some(existing =>
-          existing.providerEventId === evt.providerEventId ||
-          (existing.status === evt.status && existing.description === evt.description)
-        );
-        if (!exists) {
-          shipment.trackingHistory.push({
-            status: evt.status,
-            location: evt.location,
-            description: evt.description,
-            timestamp: new Date(evt.timestamp),
-            providerEventId: evt.providerEventId
-          });
-        }
-      }
+    if (historyAdded) {
+      shipment.updatedBy = req.user!.id as any;
+      await shipment.save();
     }
-
+  } else if (trackingData.status) {
     shipment.status = trackingData.status as any;
     if (trackingData.status === 'DELIVERED') {
       shipment.deliveredAt = shipment.deliveredAt || new Date();
