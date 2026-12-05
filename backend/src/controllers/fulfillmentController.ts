@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import PDFDocument from 'pdfkit';
 import { Order, IOrder } from '../models/Order';
 import { Fulfillment, FulfillmentStatus, IFulfillment, IFulfillmentItem } from '../models/Fulfillment';
+import { assertPaidAndQcPassedForReadyToShip } from '../services/logistics/shipmentStateMachine';
 import { Shipment } from '../models/Shipment';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
@@ -423,14 +424,12 @@ export const markReadyToShip = async (req: AuthRequest, res: Response) => {
     if (!order) throw new AppError('Order not found', 404);
 
     if (order.paymentStatus !== 'PAID') {
-      throw new AppError('Order payment must be PAID before marking Ready to Ship', 400);
+      throw new AppError('Order payment must be PAID before marking Ready to Ship', 400, 'ORDER_UNPAID');
     }
 
     const fulfillment = await getOrCreateFulfillment(id, order.userId.toString(), req.user.id);
 
-    if (fulfillment.qc?.status !== 'PASSED') {
-      throw new AppError('Order must pass Quality Check (QC) before marking Ready to Ship', 400);
-    }
+    assertPaidAndQcPassedForReadyToShip(order, fulfillment);
 
     const unpicked = fulfillment.items.filter(i => i.quantityPicked < i.quantityOrdered);
     if (unpicked.length > 0) {

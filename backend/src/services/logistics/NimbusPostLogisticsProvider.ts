@@ -471,7 +471,7 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
 
     const basePayload: Omit<NimbusPostCreateShipmentRequest, 'order_number'> = {
       order_type: 'b2c',
-      payment_mode: params.codAmount && params.codAmount > 0 ? 'cod' : 'prepaid',
+      payment_mode: 'prepaid',
       courier_id: params.courierId || undefined,
       warehouse_id: warehouseId || undefined,
       shipping_address: {
@@ -688,13 +688,7 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
     const scans = trackData?.scans || [];
     const rawStatus = (trackData?.latest?.shipStatus || trackData?.orderStatus || 'in transit').toLowerCase();
 
-    let mappedStatus = 'LABEL_CREATED';
-    if (rawStatus.includes('delivered')) mappedStatus = 'DELIVERED';
-    else if (rawStatus.includes('out for delivery')) mappedStatus = 'OUT_FOR_DELIVERY';
-    else if (rawStatus.includes('in transit') || rawStatus.includes('reached') || rawStatus.includes('dispatched')) mappedStatus = 'IN_TRANSIT';
-    else if (rawStatus.includes('pickup') || rawStatus.includes('picked')) mappedStatus = 'PICKED_UP';
-    else if (rawStatus.includes('rto')) mappedStatus = 'RTO';
-    else if (rawStatus.includes('ndr') || rawStatus.includes('failed')) mappedStatus = 'NDR';
+    const mappedStatus = mapNimbusTrackingStatus(rawStatus);
 
     const history: TrackingEvent[] = scans.map((s, idx) => ({
       status: (s.status || mappedStatus).toUpperCase(),
@@ -714,6 +708,43 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
     const res = await nimbusPostClient.cancelShipment(awbNumber, 'Cancelled by admin');
     return { success: Boolean(res.data?.cancelled ?? true) };
   }
+}
+
+/**
+ * Maps a raw NimbusPost tracking status string to an internal Shipment status.
+ * Checks RTO/cancelled/NDR/failed/undelivered before DELIVERED and uses word boundaries
+ * so "undelivered", "not delivered", "delivery failed", and "rto delivered" never map to DELIVERED.
+ */
+export function mapNimbusTrackingStatus(rawStatusInput: string): string {
+  const rawStatus = (rawStatusInput || '').trim().toLowerCase();
+  if (!rawStatus) return 'LABEL_CREATED';
+
+  if (/\brto\b/.test(rawStatus) || rawStatus.includes('return to origin')) return 'RTO';
+  if (rawStatus.includes('cancel')) return 'CANCELLED';
+  if (
+    /\bndr\b/.test(rawStatus) ||
+    rawStatus.includes('failed') ||
+    rawStatus.includes('undelivered') ||
+    /\bnot\s+delivered\b/.test(rawStatus)
+  ) {
+    return 'NDR';
+  }
+  if (rawStatus.includes('out for delivery')) return 'OUT_FOR_DELIVERY';
+  if (/\bdelivered\b/.test(rawStatus)) return 'DELIVERED';
+  if (
+    rawStatus.includes('in transit') ||
+    rawStatus.includes('reached') ||
+    rawStatus.includes('dispatched')
+  ) {
+    return 'IN_TRANSIT';
+  }
+  if (rawStatus.includes('pickup requested') || rawStatus.includes('pickup scheduled')) {
+    return 'PICKUP_REQUESTED';
+  }
+  if (rawStatus.includes('pickup') || rawStatus.includes('picked')) return 'PICKED_UP';
+  if (/\bshipped\b/.test(rawStatus)) return 'SHIPPED';
+
+  return 'LABEL_CREATED';
 }
 
 export const nimbusPostLogisticsProvider = new NimbusPostLogisticsProvider();

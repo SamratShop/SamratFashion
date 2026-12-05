@@ -14,6 +14,14 @@ import {
   normalizeShippingLabelSize,
 } from '../utils/pdfLabelGenerator';
 import { notificationService } from '../services/notifications/notificationService';
+import { settleRtoCancellation } from '../services/orderCancellationService';
+import {
+  assertReadyForShipment,
+  DELIVERABLE_ORDER_STATUSES,
+  evaluateShipmentTransition,
+  TERMINAL_ORDER_STATUSES,
+  TERMINAL_SHIPMENT_STATUSES,
+} from '../services/logistics/shipmentStateMachine';
 
 interface AuthRequest extends Request {
   user?: {
@@ -93,6 +101,10 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
   if (!['PROCESSING', 'CONFIRMED'].includes(order.status)) {
     throw new AppError('Shipment can only be created for CONFIRMED or PROCESSING orders', 400);
   }
+
+  // Enforce PAID + READY_TO_SHIP (with QC PASSED) before creating any shipment
+  const fulfillment = await Fulfillment.findOne({ orderId: order._id });
+  assertReadyForShipment(order, fulfillment);
 
   const now = new Date();
   const pkgDetails = {
@@ -174,7 +186,7 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
         selectedSize: item.selectedSize
       })),
       packageDetails: pkgDetails,
-      codAmount: order.paymentStatus === 'PENDING' ? order.total : 0
+      codAmount: 0
     });
     shipment = await Shipment.create({
       orderId: order._id,
@@ -237,7 +249,6 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
       console.warn('[Shipment] Failed to dispatch ORDER_SHIPPED notification:', notifErr);
     }
 
-    const fulfillment = await Fulfillment.findOne({ orderId: order._id });
     if (fulfillment) {
       fulfillment.status = FulfillmentStatus.HANDED_OVER;
       fulfillment.handedOverAt = now;
@@ -426,65 +437,83 @@ export const refreshTracking = catchAsync(async (req: AuthRequest, res: Response
   const provider = logisticsService.getProvider(shipment.provider);
   const trackingData = await provider.getTracking(shipment.awbNumber);
 
-  // Update tracking events and status
-  if (trackingData.history && trackingData.history.length > 0) {
-    for (const evt of trackingData.history) {
-      const exists = shipment.trackingHistory.some(existing => 
-        existing.providerEventId === evt.providerEventId || 
-        (existing.status === evt.status && existing.description === evt.description)
-      );
-      if (!exists) {
-        shipment.trackingHistory.push({
-          status: evt.status,
-          location: evt.location,
-          description: evt.description,
-          timestamp: new Date(evt.timestamp),
-          providerEventId: evt.providerEventId
-        });
+  const order = await Order.findById(shipment.orderId);
+  const transition = evaluateShipmentTransition(shipment.status, trackingData.status, order);
+
+  if (!transition.shouldUpdate) {
+    if (trackingData.status && shipment.status !== trackingData.status) {
+      console.warn(`[SHIPMENT] Ignoring tracking transition for shipment ${shipment._id}: ${transition.reason}`);
+    }
+  } else if (trackingData.status) {
+    if (trackingData.history && trackingData.history.length > 0) {
+      for (const evt of trackingData.history) {
+        const exists = shipment.trackingHistory.some(existing =>
+          existing.providerEventId === evt.providerEventId ||
+          (existing.status === evt.status && existing.description === evt.description)
+        );
+        if (!exists) {
+          shipment.trackingHistory.push({
+            status: evt.status,
+            location: evt.location,
+            description: evt.description,
+            timestamp: new Date(evt.timestamp),
+            providerEventId: evt.providerEventId
+          });
+        }
       }
     }
-  }
 
-  if (trackingData.status && shipment.status !== trackingData.status) {
     shipment.status = trackingData.status as any;
     if (trackingData.status === 'DELIVERED') {
       shipment.deliveredAt = shipment.deliveredAt || new Date();
-      const order = await Order.findById(shipment.orderId);
-      if (order && order.status !== 'DELIVERED') {
-        if (order.paymentStatus !== 'PAID') {
-          console.warn(`[SHIPMENT] Skipping DELIVERED transition for unpaid order ${order.orderNumber} (${order.paymentStatus})`);
-        } else {
-          order.status = 'DELIVERED';
-          if (!order.deliveredAt) order.deliveredAt = new Date();
-          await order.save();
+      if (order) {
+        order.status = 'DELIVERED';
+        if (!order.deliveredAt) order.deliveredAt = new Date();
+        await order.save();
 
-          const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-          await creditLoyaltyForOrder(order._id).catch(() => {});
+        const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
+        await creditLoyaltyForOrder(order._id).catch(() => {});
 
-          try {
-            const customer = await User.findById(order.userId).select('name email');
-            if (customer && customer.email) {
-              notificationService.notify({
-                eventType: 'ORDER_DELIVERED',
-                entityType: 'ORDER',
-                entityId: order._id,
-                recipientEmail: customer.email,
-                idempotencyKey: `ORDER_DELIVERED:${order._id}`,
-                data: {
-                  customerName: customer.name || (order as any).shippingAddress?.fullName || 'Customer',
-                  orderNumber: order.orderNumber,
-                  userId: order.userId,
-                },
-              });
-            }
-          } catch (notifErr) {
-            console.warn('[Shipment] Failed to dispatch ORDER_DELIVERED notification:', notifErr);
+        try {
+          const customer = await User.findById(order.userId).select('name email');
+          if (customer && customer.email) {
+            notificationService.notify({
+              eventType: 'ORDER_DELIVERED',
+              entityType: 'ORDER',
+              entityId: order._id,
+              recipientEmail: customer.email,
+              idempotencyKey: `ORDER_DELIVERED:${order._id}`,
+              data: {
+                customerName: customer.name || (order as any).shippingAddress?.fullName || 'Customer',
+                orderNumber: order.orderNumber,
+                userId: order.userId,
+              },
+            });
           }
+        } catch (notifErr) {
+          console.warn('[Shipment] Failed to dispatch ORDER_DELIVERED notification:', notifErr);
         }
+      }
+    } else if (trackingData.status === 'RTO' || trackingData.status === 'CANCELLED') {
+      if (order && !TERMINAL_ORDER_STATUSES.has(order.status)) {
+        const rtoReason =
+          trackingData.status === 'RTO'
+            ? 'Courier RTO (Return to Origin)'
+            : 'Shipment cancelled by courier';
+        order.status = 'CANCELLED';
+        if (!order.cancelledAt) order.cancelledAt = new Date();
+        if (!order.cancellationSource) order.cancellationSource = 'SYSTEM';
+        if (!order.cancellationReason) order.cancellationReason = rtoReason;
+        await order.save();
+        await settleRtoCancellation(order, {
+          source: 'SYSTEM',
+          reason: order.cancellationReason || rtoReason,
+          actorId: req.user?.id,
+          actorRole: req.user?.role,
+        });
       }
     } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(trackingData.status)) {
       shipment.shippedAt = shipment.shippedAt || new Date();
-      const order = await Order.findById(shipment.orderId);
       if (order && ['CONFIRMED', 'PROCESSING'].includes(order.status)) {
         order.status = 'SHIPPED';
         await order.save();
@@ -598,6 +627,47 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
   const shipment = await Shipment.findOne({ orderId: order._id });
   if (!shipment) throw new AppError('Shipment not found for this order', 404);
 
+  const hasTrackingMutation =
+    carrier !== undefined || trackingNumber !== undefined || trackingUrl !== undefined;
+  const hasStatusMutation = status !== undefined && status !== shipment.status;
+
+  if (TERMINAL_SHIPMENT_STATUSES.has(shipment.status) && (hasStatusMutation || hasTrackingMutation)) {
+    throw new AppError(
+      `Shipment is in terminal state ${shipment.status} and cannot be modified`,
+      400,
+      'INVALID_SHIPMENT_TRANSITION'
+    );
+  }
+
+  if (status) {
+    // Only accept known carrier states matching Shipment.ts enum
+    const SHIPMENT_STATUS_WHITELIST = ['PENDING', 'LABEL_CREATED', 'PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'NDR', 'RTO', 'CANCELLED'];
+    if (!SHIPMENT_STATUS_WHITELIST.includes(status)) {
+      throw new AppError(`Invalid shipment status: ${status}`, 400);
+    }
+    if (status === 'DELIVERED') {
+      if (order.paymentStatus !== 'PAID') {
+        throw new AppError('Cannot mark shipment DELIVERED while order payment is not PAID', 400, 'ORDER_NOT_PAID');
+      }
+      if (!DELIVERABLE_ORDER_STATUSES.has(order.status)) {
+        console.warn(`[SHIPMENT] Refusing manual DELIVERED transition for order ${order.orderNumber} in state ${order.status}`);
+        throw new AppError(
+          `Cannot mark shipment DELIVERED when order status is ${order.status}`,
+          400,
+          'INVALID_ORDER_STATE'
+        );
+      }
+    }
+    const transition = evaluateShipmentTransition(shipment.status, status, order);
+    if (!transition.shouldUpdate && status !== shipment.status) {
+      throw new AppError(
+        transition.reason || `Invalid shipment status transition from ${shipment.status} to ${status}`,
+        400,
+        'INVALID_SHIPMENT_TRANSITION'
+      );
+    }
+  }
+
   if (carrier) shipment.carrier = carrier.trim();
   if (trackingNumber) {
     shipment.trackingNumber = trackingNumber.trim();
@@ -606,15 +676,6 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
   if (trackingUrl !== undefined) shipment.trackingUrl = trackingUrl.trim();
 
   if (status) {
-    // Only accept known carrier states; a raw string could otherwise corrupt the
-    // enum and break downstream logic (pickups, labels, returns).
-    const SHIPMENT_STATUS_WHITELIST = ['PENDING', 'PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'EXCEPTION', 'RETURNED', 'CANCELLED'];
-    if (!SHIPMENT_STATUS_WHITELIST.includes(status)) {
-      throw new AppError(`Invalid shipment status: ${status}`, 400);
-    }
-    if (status === 'DELIVERED' && order.paymentStatus !== 'PAID') {
-      throw new AppError('Cannot mark shipment DELIVERED while order payment is not PAID', 400, 'ORDER_NOT_PAID');
-    }
     shipment.status = status;
     shipment.trackingHistory.push({
       status,

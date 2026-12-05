@@ -162,8 +162,8 @@ export class DelhiveryLogisticsProvider implements ILogisticsProvider {
           phone: params.recipient.phone,
           ...(params.recipient.alternatePhone ? { extra_phone: params.recipient.alternatePhone } : {}),
           order: params.orderNumber,
-          payment_mode: params.codAmount && params.codAmount > 0 ? 'COD' : 'Prepaid',
-          cod_amount: params.codAmount || 0,
+          payment_mode: 'Prepaid',
+          cod_amount: 0,
           weight: params.packageDetails?.weightGrams || 500
         }
       ],

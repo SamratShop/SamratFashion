@@ -90,6 +90,7 @@ export interface PaymentHealthReport {
     stale: boolean;
     pendingInventory: number;
     pendingCancellations: number;
+    failedCancellations: number;
     pendingExpiryCleanups: number;
   };
   configuration: {
@@ -155,6 +156,7 @@ export async function getPaymentHealthReport(
     staleProcessingWebhooks,
     pendingInventory,
     pendingCancellations,
+    failedCancellations,
     pendingExpiryCleanups,
     recoveryState,
     stuckAttemptSamples,
@@ -200,6 +202,7 @@ export async function getPaymentHealthReport(
     }),
     InventoryTransaction.countDocuments({ type: 'RETURN', status: 'PENDING' }),
     Order.countDocuments({ 'cancellationOperations.status': 'PENDING' }),
+    Order.countDocuments({ 'cancellationOperations.status': 'FAILED' }),
     Order.countDocuments({ status: 'EXPIRED', 'expiryCleanup.cleanupRequired': true }),
     RecoveryStatus.findOne({ identifier: 'SINGLETON' }).lean(),
     PaymentAttempt.find({
@@ -297,6 +300,11 @@ export async function getPaymentHealthReport(
   if (failedCancelRefunds > 0) {
     critical.push(
       `${failedCancelRefunds} cancellation refund(s) are in FAILED state and require manual retry or investigation.`
+    );
+  }
+  if (failedCancellations > 0) {
+    critical.push(
+      `${failedCancellations} cancellation operation(s) are in FAILED state and require manual refund/investigation.`
     );
   }
   if (recoveryStale) {
@@ -430,6 +438,7 @@ export async function getPaymentHealthReport(
       stale: recoveryStale,
       pendingInventory,
       pendingCancellations,
+      failedCancellations,
       pendingExpiryCleanups,
     },
     configuration,

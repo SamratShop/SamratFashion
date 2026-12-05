@@ -491,6 +491,51 @@ export async function releaseCouponReservation(
 }
 
 /**
+ * Releases a CONFIRMED coupon redemption (e.g. on PAID RTO cancellation) so the
+ * customer can reuse the coupon. Idempotent: if already RELEASED or absent, no-op.
+ */
+export async function releaseConfirmedCouponUsage(
+  orderId: mongoose.Types.ObjectId | string,
+  reason = "RTO_CANCELLED",
+  session?: mongoose.ClientSession
+): Promise<{ released: boolean }> {
+  const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
+
+  const released = await CouponUsage.findOneAndUpdate(
+    { orderId: orderObjId, status: CouponUsageStatus.CONFIRMED },
+    {
+      $set: {
+        status: CouponUsageStatus.RELEASED,
+        releasedAt: new Date(),
+        releaseReason: reason,
+      },
+    },
+    { session: session || undefined, returnDocument: "after" }
+  );
+
+  if (released) {
+    await Coupon.updateOne(
+      { _id: released.couponId, usedCount: { $gt: 0 } },
+      { $inc: { usedCount: -1 } },
+      { session: session || undefined }
+    ).catch((err: unknown) => {
+      console.error(
+        JSON.stringify({
+          level: "ERROR",
+          event: "COUPON_USED_DECREMENT_FAILED",
+          couponId: released.couponId.toString(),
+          orderId: orderObjId.toString(),
+          message: err instanceof Error ? err.message : String(err),
+        })
+      );
+    });
+    return { released: true };
+  }
+
+  return { released: false };
+}
+
+/**
  * Cleans up and releases all stale expired RESERVED usages whose orders were never paid.
  * Reconciles counters for all affected coupons.
  */

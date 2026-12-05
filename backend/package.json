@@ -45,6 +45,7 @@
     "test:refund-retry": "tsc && node dist/tests/refund-retry-concurrency.test.js",
     "test:upload": "tsc && node dist/tests/upload-security-validation.test.js",
     "test:logistics": "tsc && node dist/tests/logistics-state-machine.test.js",
+    "test:shipment-state-machine": "tsc && node dist/tests/shipment-delivery-state-machine.test.js",
     "test:pricing": "tsc && node dist/tests/authoritative-pricing.test.js",
     "test:backup-restore": "tsc && node src/tests/test-backup-restore-e2e.js",
     "test:dashboard-metrics": "tsc && node dist/tests/admin-dashboard-metrics.test.js",
