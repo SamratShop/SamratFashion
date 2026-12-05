@@ -31,6 +31,9 @@ export interface IShipment extends Document {
     heightCm: number;
   };
   idempotencyKey?: string;
+  claimedAt?: Date;
+  needsReconciliation?: boolean;
+  reconciliationReason?: string;
   cancelIdempotencyKey?: string;
   cancelInFlight?: boolean;
   createdBy: Types.ObjectId;
@@ -84,6 +87,9 @@ const shipmentSchema = new Schema<IShipment>({
     heightCm: { type: Number, default: 5 }
   },
   idempotencyKey: { type: String },
+  claimedAt: { type: Date },
+  needsReconciliation: { type: Boolean, default: false },
+  reconciliationReason: { type: String },
   cancelIdempotencyKey: { type: String },
   cancelInFlight: { type: Boolean, default: false },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

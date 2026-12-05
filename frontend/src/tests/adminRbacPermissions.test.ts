@@ -330,4 +330,35 @@ test("adminRbac E4: view-only staff cannot manage orders/refunds and orders page
   assert.match(orderDetailSrc, /canManageOrdersAction && order\.status === 'CONFIRMED'/);
   assert.match(orderDetailSrc, /canManageOrdersAction && canCancelShipment/);
   assert.match(orderDetailSrc, /canManageOrdersAction && canRefundAction/);
+
+  // Consistency nit: Issue Refund requires both canManageOrdersAction && canRefundAction
+  assert.match(
+    orderDetailSrc,
+    /order\.paymentStatus === 'PAID' && order\.status !== 'CANCELLED' && canManageOrdersAction && canRefundAction/
+  );
+
+  // (a) Quick Ready to Ship gated by canManageOrdersAction
+  assert.match(
+    orderDetailSrc,
+    /\{canManageOrdersAction && \(\s*<>\s*<button[\s\S]*?onClick=\{handleQuickReadyToShip\}/
+  );
+
+  // (b) Per-item Cancel Item button + Cancel Items modal submit gated by canManageOrdersAction && canRefundAction
+  assert.match(
+    orderDetailSrc,
+    /canManageOrdersAction && canRefundAction && \['PENDING', 'CONFIRMED', 'PROCESSING'\]\.includes\(order\.status\) && \(item\.quantity/
+  );
+  assert.match(
+    orderDetailSrc,
+    /\{canManageOrdersAction && canRefundAction && \(\s*<button[\s\S]*?onClick=\{handleAdminCancelItems\}/
+  );
+
+  // (c) NimbusPostCourierComparison receives canManageOrders and gates Confirm Parcel Measurements + Book & Dispatch
+  assert.match(orderDetailSrc, /<NimbusPostCourierComparison[\s\S]*?canManageOrders=\{canManageOrdersAction\}/);
+  const nimbusSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/admin/NimbusPostCourierComparison.tsx"),
+    "utf-8"
+  );
+  assert.match(nimbusSrc, /\{canManageOrders && \(\s*<button[\s\S]*?Confirm Parcel Measurements/);
+  assert.match(nimbusSrc, /\{canManageOrders && \(\s*<button[\s\S]*?onClick=\{handleBookShipment\}/);
 });

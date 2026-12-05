@@ -1243,10 +1243,13 @@ async function runTests() {
       },
     });
 
+    await Shipment.init();
+    const { expireStaleShipmentClaims } = await import('../controllers/shipmentController');
+
     try {
       const r1 = createMockRes();
       const r2 = createMockRes();
-      await Promise.all([
+      const [errR1, errR2] = await Promise.all([
         runController(
           createShipment as any,
           {
@@ -1270,35 +1273,189 @@ async function runTests() {
       ]);
       const e5Ship = await Shipment.findOne({ orderId: e5Order._id });
       if (e5Ship) cleanupShipmentIds.push(e5Ship._id as mongoose.Types.ObjectId);
+      const r1Code = errR1 ? errR1.statusCode : r1.statusCode;
+      const r2Code = errR2 ? errR2.statusCode : r2.statusCode;
+      const codesSorted = [r1Code, r2Code].sort();
       check(
-        providerCreateCount === 1 && Boolean(e5Ship && e5Ship.status === 'LABEL_CREATED'),
-        '9.1 Concurrent createShipment claims row before booking and invokes provider exactly once'
+        providerCreateCount === 1 &&
+          Boolean(e5Ship && e5Ship.status === 'LABEL_CREATED') &&
+          codesSorted.includes(201) &&
+          (codesSorted.includes(409) || codesSorted.includes(200)),
+        '9.1 Concurrent createShipment claims row before booking (201 + 409/200) and invokes provider once'
       );
 
       const cancelKey = `cancel-ship-${Date.now()}`;
       const c1 = createMockRes();
       const c2 = createMockRes();
-      const errC1 = await runController(
-        cancelShipment as any,
-        {
-          params: { id: e5Order._id.toString() },
-          headers: { 'idempotency-key': cancelKey },
-          user: { id: adminId.toString(), role: 'ADMIN' },
-        },
-        c1
-      );
-      const errC2 = await runController(
-        cancelShipment as any,
-        {
-          params: { id: e5Order._id.toString() },
-          headers: { 'idempotency-key': cancelKey },
-          user: { id: adminId.toString(), role: 'ADMIN' },
-        },
-        c2
-      );
+      const [errC1, errC2] = await Promise.all([
+        runController(
+          cancelShipment as any,
+          {
+            params: { id: e5Order._id.toString() },
+            headers: { 'idempotency-key': cancelKey },
+            user: { id: adminId.toString(), role: 'ADMIN' },
+          },
+          c1
+        ),
+        runController(
+          cancelShipment as any,
+          {
+            params: { id: e5Order._id.toString() },
+            headers: { 'idempotency-key': cancelKey },
+            user: { id: adminId.toString(), role: 'ADMIN' },
+          },
+          c2
+        ),
+      ]);
+      const c1Code = errC1 ? errC1.statusCode : c1.statusCode;
+      const c2Code = errC2 ? errC2.statusCode : c2.statusCode;
       check(
-        errC1 === null && errC2 === null && c1.statusCode === 200 && c2.statusCode === 200 && providerCancelCount === 1,
-        '9.2 Repeat cancelShipment with same Idempotency-Key dedupes and cancels with provider once'
+        providerCancelCount === 1 &&
+          [c1Code, c2Code].includes(200) &&
+          [200, 409].includes(c1Code) &&
+          [200, 409].includes(c2Code),
+        '9.2 Concurrent cancelShipment dedupes atomically and cancels with provider exactly once'
+      );
+
+      // 9.4 Stale PENDING claim (>15m) does not block retry, and sweeper leaves LABEL_CREATED untouched
+      const staleOrder = await Order.create(
+        buildOrderPayload(adminId, 'STALE_CLAIM', { status: 'PROCESSING', paymentStatus: 'PAID' })
+      );
+      cleanupOrderIds.push(staleOrder._id as mongoose.Types.ObjectId);
+      const staleFul = await Fulfillment.create({
+        orderId: staleOrder._id,
+        userId: adminId,
+        status: FulfillmentStatus.READY_TO_SHIP,
+        qc: { status: 'PASSED' },
+        createdBy: adminId,
+        updatedBy: adminId,
+        items: [],
+      });
+      cleanupFulfillmentIds.push(staleFul._id as mongoose.Types.ObjectId);
+      await Shipment.create({
+        orderId: staleOrder._id,
+        userId: rtoCustomer._id,
+        carrier: 'PENDING',
+        trackingNumber: `PENDING_${staleOrder._id}`,
+        awbNumber: `PENDING_${staleOrder._id}`,
+        provider: 'nimbuspost',
+        status: 'PENDING',
+        claimedAt: new Date(Date.now() - 20 * 60_000),
+        createdBy: adminId,
+        updatedBy: adminId,
+      });
+      const rStale = createMockRes();
+      const errStale = await runController(
+        createShipment as any,
+        {
+          params: { id: staleOrder._id.toString() },
+          headers: { 'idempotency-key': 'stale-retry-1' },
+          body: { mode: 'PROVIDER' },
+          user: { id: adminId.toString(), role: 'ADMIN' },
+        },
+        rStale
+      );
+      const staleShipAfter = await Shipment.findOne({ orderId: staleOrder._id });
+      if (staleShipAfter) cleanupShipmentIds.push(staleShipAfter._id as mongoose.Types.ObjectId);
+      await expireStaleShipmentClaims();
+      const stillLabelCreated = await Shipment.findById(staleShipAfter?._id);
+      check(
+        errStale === null &&
+          rStale.statusCode === 201 &&
+          staleShipAfter?.status === 'LABEL_CREATED' &&
+          stillLabelCreated?.status === 'LABEL_CREATED',
+        '9.4 Stale PENDING claim does not block retry and sweeper never deletes LABEL_CREATED'
+      );
+
+      // 9.5 Ambiguous provider timeout preserves PENDING claim with needsReconciliation: true
+      const ambigOrder = await Order.create(
+        buildOrderPayload(adminId, 'AMBIG_FAIL', { status: 'PROCESSING', paymentStatus: 'PAID' })
+      );
+      cleanupOrderIds.push(ambigOrder._id as mongoose.Types.ObjectId);
+      const ambigFul = await Fulfillment.create({
+        orderId: ambigOrder._id,
+        userId: adminId,
+        status: FulfillmentStatus.READY_TO_SHIP,
+        qc: { status: 'PASSED' },
+        createdBy: adminId,
+        updatedBy: adminId,
+        items: [],
+      });
+      cleanupFulfillmentIds.push(ambigFul._id as mongoose.Types.ObjectId);
+      (logisticsService as any).getProvider = () => ({
+        name: 'nimbuspost',
+        createShipment: async () => {
+          const timeoutErr: any = new Error('timeout of 10000ms exceeded');
+          timeoutErr.code = 'ECONNABORTED';
+          throw timeoutErr;
+        },
+      });
+      const rAmbig = createMockRes();
+      const errAmbig = await runController(
+        createShipment as any,
+        {
+          params: { id: ambigOrder._id.toString() },
+          headers: { 'idempotency-key': 'ambig-1' },
+          body: { mode: 'PROVIDER' },
+          user: { id: adminId.toString(), role: 'ADMIN' },
+        },
+        rAmbig
+      );
+      const ambigShip = await Shipment.findOne({ orderId: ambigOrder._id });
+      if (ambigShip) cleanupShipmentIds.push(ambigShip._id as mongoose.Types.ObjectId);
+      check(
+        errAmbig !== null && ambigShip?.status === 'PENDING' && ambigShip?.needsReconciliation === true,
+        '9.5 Ambiguous provider timeout keeps PENDING claim with needsReconciliation: true'
+      );
+
+      // 9.6 Concurrent MANUAL dispatch returns graceful 201 + 409/200 (never 500)
+      const manOrder = await Order.create(
+        buildOrderPayload(adminId, 'MANUAL_RACE', { status: 'PROCESSING', paymentStatus: 'PAID' })
+      );
+      cleanupOrderIds.push(manOrder._id as mongoose.Types.ObjectId);
+      const manFul = await Fulfillment.create({
+        orderId: manOrder._id,
+        userId: adminId,
+        status: FulfillmentStatus.READY_TO_SHIP,
+        qc: { status: 'PASSED' },
+        createdBy: adminId,
+        updatedBy: adminId,
+        items: [],
+      });
+      cleanupFulfillmentIds.push(manFul._id as mongoose.Types.ObjectId);
+      const m1 = createMockRes();
+      const m2 = createMockRes();
+      const [errM1, errM2] = await Promise.all([
+        runController(
+          createShipment as any,
+          {
+            params: { id: manOrder._id.toString() },
+            headers: { 'idempotency-key': 'man-1' },
+            body: { mode: 'MANUAL', carrier: 'Delhivery', trackingNumber: `AWB-M1-${Date.now()}` },
+            user: { id: adminId.toString(), role: 'ADMIN' },
+          },
+          m1
+        ),
+        runController(
+          createShipment as any,
+          {
+            params: { id: manOrder._id.toString() },
+            headers: { 'idempotency-key': 'man-2' },
+            body: { mode: 'MANUAL', carrier: 'Delhivery', trackingNumber: `AWB-M2-${Date.now()}` },
+            user: { id: adminId.toString(), role: 'ADMIN' },
+          },
+          m2
+        ),
+      ]);
+      const manShip = await Shipment.findOne({ orderId: manOrder._id });
+      if (manShip) cleanupShipmentIds.push(manShip._id as mongoose.Types.ObjectId);
+      const m1Code = errM1 ? errM1.statusCode || 500 : m1.statusCode;
+      const m2Code = errM2 ? errM2.statusCode || 500 : m2.statusCode;
+      check(
+        [m1Code, m2Code].includes(201) &&
+          !([m1Code, m2Code].includes(500)) &&
+          ([m1Code, m2Code].includes(409) || m1Code === 200 || m2Code === 200),
+        '9.6 Concurrent MANUAL dispatch returns graceful 201 + 409/200 (no 500)'
       );
     } finally {
       (logisticsService as any).getProvider = origGetProviderE5;

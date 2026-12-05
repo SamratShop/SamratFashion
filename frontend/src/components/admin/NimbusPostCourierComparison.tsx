@@ -77,6 +77,7 @@ interface NimbusPostCourierComparisonProps {
   destinationPostalCode?: string;
   fulfillment?: FulfillmentData | null;
   onPackageConfirmed?: () => void;
+  canManageOrders?: boolean;
 }
 
 const INITIAL_COURIER_COUNT = 4;
@@ -90,6 +91,7 @@ export function NimbusPostCourierComparison({
   destinationPostalCode,
   fulfillment,
   onPackageConfirmed,
+  canManageOrders = false,
 }: NimbusPostCourierComparisonProps) {
   // Package confirmation form state (empty by default to prevent treating model defaults as confirmed)
   const isInitiallyConfirmed = Boolean(fulfillment?.packageDetails?.isConfirmed);
@@ -504,13 +506,15 @@ export function NimbusPostCourierComparison({
                   Cancel
                 </button>
               )}
-              <button
-                type="submit"
-                disabled={packageSaving}
-                className="px-4 py-1.5 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-              >
-                {packageSaving ? "Saving..." : "Confirm Parcel Measurements"}
-              </button>
+              {canManageOrders && (
+                <button
+                  type="submit"
+                  disabled={packageSaving}
+                  className="px-4 py-1.5 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {packageSaving ? "Saving..." : "Confirm Parcel Measurements"}
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -676,24 +680,26 @@ export function NimbusPostCourierComparison({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleBookShipment}
-                disabled={bookingLoading || isExpired || quote.isPackageStale}
-                className="px-5 py-2.5 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-sm shrink-0"
-              >
-                {bookingLoading ? (
-                  <>
-                    <span className="material-symbols-outlined animate-spin text-[16px]">sync</span>
-                    <span>Booking via NimbusPost...</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="material-symbols-outlined text-[16px]">local_shipping</span>
-                    <span>Book &amp; Dispatch ({selectedCourier.courierName})</span>
-                  </>
-                )}
-              </button>
+              {canManageOrders && (
+                <button
+                  type="button"
+                  onClick={handleBookShipment}
+                  disabled={bookingLoading || isExpired || quote.isPackageStale}
+                  className="px-5 py-2.5 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-sm shrink-0"
+                >
+                  {bookingLoading ? (
+                    <>
+                      <span className="material-symbols-outlined animate-spin text-[16px]">sync</span>
+                      <span>Booking via NimbusPost...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="material-symbols-outlined text-[16px]">local_shipping</span>
+                      <span>Book &amp; Dispatch ({selectedCourier.courierName})</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
 

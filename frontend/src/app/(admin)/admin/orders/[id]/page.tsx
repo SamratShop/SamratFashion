@@ -1184,7 +1184,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
           {/* Sensitive / Destructive Actions (Grouped & Visually Distinct) */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && canRefundAction && (
+            {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && canManageOrdersAction && canRefundAction && (
               <button
                 type="button"
                 onClick={handleIssueRefund}
@@ -1481,30 +1481,34 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   const isRunningQuick = operationAction === "quick_ready_to_ship";
                   return (
                     <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                      <button
-                        type="button"
-                        onClick={handleQuickReadyToShip}
-                        disabled={statusLoading || !isPaid}
-                        title={
-                          !isPaid
-                            ? "Payment must be PAID first"
-                            : "Run Pick, Pack, QC Pass, and Ready to Ship in one click"
-                        }
-                        className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-label-caps text-xs hover:bg-emerald-700 transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                      >
-                        <span className={`material-symbols-outlined text-[16px] ${isRunningQuick ? "animate-spin" : ""}`}>
-                          {isRunningQuick ? "sync" : "bolt"}
-                        </span>
-                        <span>
-                          {isRunningQuick
-                            ? quickReadyProgress || "Picking…"
-                            : "Quick Ready to Ship"}
-                        </span>
-                      </button>
-                      {!isPaid && (
-                        <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
-                          Payment must be PAID first
-                        </span>
+                      {canManageOrdersAction && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleQuickReadyToShip}
+                            disabled={statusLoading || !isPaid}
+                            title={
+                              !isPaid
+                                ? "Payment must be PAID first"
+                                : "Run Pick, Pack, QC Pass, and Ready to Ship in one click"
+                            }
+                            className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-label-caps text-xs hover:bg-emerald-700 transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <span className={`material-symbols-outlined text-[16px] ${isRunningQuick ? "animate-spin" : ""}`}>
+                              {isRunningQuick ? "sync" : "bolt"}
+                            </span>
+                            <span>
+                              {isRunningQuick
+                                ? quickReadyProgress || "Picking…"
+                                : "Quick Ready to Ship"}
+                            </span>
+                          </button>
+                          {!isPaid && (
+                            <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
+                              Payment must be PAID first
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                   );
@@ -1527,6 +1531,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               destinationPostalCode={order.shippingAddress?.postalCode}
               fulfillment={fulfillment}
               onPackageConfirmed={fetchOrder}
+              canManageOrders={canManageOrdersAction}
             />
           )}
 
@@ -1617,7 +1622,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                               <span className="material-symbols-outlined text-[13px]">inventory_2</span>
                               <span>Verify Variant Stock</span>
                             </button>
-                            {['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && (item.quantity - (item.cancelledQuantity || 0) > 0) && (
+                            {canManageOrdersAction && canRefundAction && ['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.status) && (item.quantity - (item.cancelledQuantity || 0) > 0) && (
                               <button
                                 type="button"
                                 onClick={() => handleOpenCancelItemsModal(item._id)}
@@ -2877,21 +2882,23 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               >
                 Close
               </button>
-              <button
-                type="button"
-                onClick={handleAdminCancelItems}
-                disabled={cancelItemsLoading}
-                className="px-5 py-2 bg-error-container/20 text-error border border-error/30 hover:bg-error-container/30 font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
-              >
-                {cancelItemsLoading ? (
-                  <>
-                    <span className="material-symbols-outlined text-[16px] animate-spin">sync</span>
-                    <span>Cancelling Items...</span>
-                  </>
-                ) : (
-                  <span>Confirm Item Cancellation</span>
-                )}
-              </button>
+              {canManageOrdersAction && canRefundAction && (
+                <button
+                  type="button"
+                  onClick={handleAdminCancelItems}
+                  disabled={cancelItemsLoading}
+                  className="px-5 py-2 bg-error-container/20 text-error border border-error/30 hover:bg-error-container/30 font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  {cancelItemsLoading ? (
+                    <>
+                      <span className="material-symbols-outlined text-[16px] animate-spin">sync</span>
+                      <span>Cancelling Items...</span>
+                    </>
+                  ) : (
+                    <span>Confirm Item Cancellation</span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>

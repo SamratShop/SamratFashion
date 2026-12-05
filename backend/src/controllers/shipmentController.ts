@@ -74,6 +74,44 @@ function parsePickupDate(value: unknown): Date | undefined {
   return requested;
 }
 
+export const STALE_SHIPMENT_CLAIM_MS = 15 * 60 * 1000;
+
+/**
+ * Deletes stale PENDING shipment claims older than staleThresholdMs (15m default)
+ * unless marked needsReconciliation: true. Never touches LABEL_CREATED or active shipments.
+ */
+export async function expireStaleShipmentClaims(
+  now: Date = new Date(),
+  staleThresholdMs: number = STALE_SHIPMENT_CLAIM_MS
+): Promise<{ deletedCount: number }> {
+  const cutoff = new Date(now.getTime() - staleThresholdMs);
+  const res = await Shipment.deleteMany({
+    status: 'PENDING',
+    needsReconciliation: { $ne: true },
+    $or: [
+      { claimedAt: { $lte: cutoff } },
+      { claimedAt: { $exists: false }, createdAt: { $lte: cutoff } },
+    ],
+  });
+  return { deletedCount: res.deletedCount || 0 };
+}
+
+/**
+ * Returns true ONLY when the provider definitively rejected the request before
+ * creating a booking (explicit 4xx client/validation/wallet error, excluding 408 timeout).
+ * Timeouts, network disconnects, 5xx, and unknown errors are treated as ambiguous.
+ */
+function isDefinitiveNoBookingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const anyErr = err as { statusCode?: number; code?: string; response?: { status?: number } };
+  const code = String(anyErr.code || '').toUpperCase();
+  if (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ERR_NETWORK', 'ABORT_ERR'].includes(code)) {
+    return false;
+  }
+  const status = anyErr.statusCode ?? anyErr.response?.status;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
+}
+
 /**
  * POST /api/admin/orders/:id/shipment
  * Create shipment with logistics provider & AWB generation
@@ -95,14 +133,30 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
       : undefined;
 
   // Idempotency check: if shipment already exists, return existing shipment (or 409 if PENDING claim in-flight).
-  // This must run before the order-status guard: a successful booking advances
-  // the order to SHIPPED, and a retry should not be rejected.
+  // Stale PENDING claims (> 15m without needsReconciliation) are reaped so they never block retries permanently.
   const existingShipment = await Shipment.findOne({ orderId: order._id });
   if (existingShipment) {
     if (existingShipment.status === 'PENDING') {
-      throw new AppError('Shipment creation is already in progress for this order. Please retry shortly.', 409);
+      if (existingShipment.needsReconciliation) {
+        throw new AppError(
+          'Previous shipment booking failed with an ambiguous courier response and requires manual reconciliation before retrying.',
+          409
+        );
+      }
+      const claimAgeSource = existingShipment.claimedAt || existingShipment.createdAt;
+      const staleCutoff = new Date(Date.now() - STALE_SHIPMENT_CLAIM_MS);
+      if (claimAgeSource && claimAgeSource <= staleCutoff) {
+        await Shipment.deleteOne({
+          _id: existingShipment._id,
+          status: 'PENDING',
+          needsReconciliation: { $ne: true },
+        });
+      } else {
+        throw new AppError('Shipment creation is already in progress for this order. Please retry shortly.', 409);
+      }
+    } else {
+      return res.status(200).json({ success: true, data: existingShipment, message: 'Shipment already created' });
     }
-    return res.status(200).json({ success: true, data: existingShipment, message: 'Shipment already created' });
   }
 
   // Validate allowed order status
@@ -135,27 +189,39 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
     const trimmedCarrier = manualCarrier.trim();
     const trimmedAwb = manualTrackingNumber.trim();
 
-    shipment = await Shipment.create({
-      orderId: order._id,
-      userId: order.userId,
-      carrier: trimmedCarrier,
-      trackingNumber: trimmedAwb,
-      awbNumber: trimmedAwb,
-      provider: 'manual',
-      status: 'LABEL_CREATED',
-      trackingHistory: [
-        {
-          status: 'LABEL_CREATED',
-          location: 'Fulfillment Warehouse',
-          description: `Manual shipment dispatched via ${trimmedCarrier}`,
-          timestamp: now,
-          providerEventId: `manual_${Date.now()}`
+    try {
+      shipment = await Shipment.create({
+        orderId: order._id,
+        userId: order.userId,
+        carrier: trimmedCarrier,
+        trackingNumber: trimmedAwb,
+        awbNumber: trimmedAwb,
+        provider: 'manual',
+        status: 'LABEL_CREATED',
+        idempotencyKey: rawIdempotencyKey,
+        trackingHistory: [
+          {
+            status: 'LABEL_CREATED',
+            location: 'Fulfillment Warehouse',
+            description: `Manual shipment dispatched via ${trimmedCarrier}`,
+            timestamp: now,
+            providerEventId: `manual_${Date.now()}`
+          }
+        ],
+        packageDetails: pkgDetails,
+        createdBy: req.user!.id,
+        updatedBy: req.user!.id
+      });
+    } catch (manualErr: unknown) {
+      if ((manualErr as { code?: number })?.code === 11000) {
+        const concurrent = await Shipment.findOne({ orderId: order._id });
+        if (concurrent && concurrent.status !== 'PENDING') {
+          return res.status(200).json({ success: true, data: concurrent, message: 'Shipment already created' });
         }
-      ],
-      packageDetails: pkgDetails,
-      createdBy: req.user!.id,
-      updatedBy: req.user!.id
-    });
+        throw new AppError('Shipment creation is already in progress for this order. Please retry shortly.', 409);
+      }
+      throw manualErr;
+    }
 
     await AuditLog.create({
       actorId: req.user!.id,
@@ -180,6 +246,7 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
         awbNumber: `PENDING_${order._id}`,
         provider: provider.name,
         status: 'PENDING',
+        claimedAt: now,
         packageDetails: pkgDetails,
         idempotencyKey: rawIdempotencyKey,
         createdBy: req.user!.id,
@@ -225,7 +292,28 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
         codAmount: 0
       });
     } catch (providerErr) {
-      await Shipment.deleteOne({ _id: claimedShipment._id, status: 'PENDING' }).catch(() => {});
+      if (isDefinitiveNoBookingError(providerErr)) {
+        try {
+          await Shipment.deleteOne({ _id: claimedShipment._id, status: 'PENDING' });
+        } catch (delErr) {
+          console.error(`[SHIPMENT] Failed to delete PENDING claim ${claimedShipment._id} after definitive error:`, delErr);
+          await Shipment.updateOne(
+            { _id: claimedShipment._id, status: 'PENDING' },
+            { $set: { needsReconciliation: true, reconciliationReason: 'Failed to clean up PENDING claim after definitive provider rejection' } }
+          ).catch(() => {});
+        }
+      } else {
+        const msg = providerErr instanceof Error ? providerErr.message : String(providerErr);
+        await Shipment.updateOne(
+          { _id: claimedShipment._id, status: 'PENDING' },
+          {
+            $set: {
+              needsReconciliation: true,
+              reconciliationReason: `Ambiguous provider failure (booking state unknown): ${msg.slice(0, 300)}`,
+            },
+          }
+        ).catch(() => {});
+      }
       throw providerErr;
     }
 

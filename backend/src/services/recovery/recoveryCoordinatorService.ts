@@ -1289,6 +1289,14 @@ export class RecoveryCoordinatorService {
           errors.push(msg);
           console.error(`[RECOVERY_COORDINATOR] ${msg}`);
         }
+        try {
+          const { expireStaleShipmentClaims } = await import('../../controllers/shipmentController');
+          await expireStaleShipmentClaims();
+        } catch (shipSweepErr: unknown) {
+          const msg = `Shipment claim sweep error: ${shipSweepErr instanceof Error ? shipSweepErr.message : String(shipSweepErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
       }
 
       const durationMs = Date.now() - startTime;
