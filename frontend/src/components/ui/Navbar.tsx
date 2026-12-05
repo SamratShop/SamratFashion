@@ -186,7 +186,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
       {/* Announcement Bar */}
       <div className="bg-neutral-950 text-neutral-300 py-2 px-4 text-center font-mono text-[11px] tracking-[0.2em] uppercase border-b border-neutral-800">
         <div className="max-w-container-max mx-auto flex justify-between items-center px-margin-mobile md:px-margin-desktop">
-          <span className="hidden md:inline text-neutral-400">NEW DELHI // IN</span>
+          <span className="hidden md:inline text-neutral-400">RAEBARELI, LUCKNOW // IN</span>
           {announcementBanner ? (
             <Link
               href={announcementBanner.ctaUrl || "/offers"}

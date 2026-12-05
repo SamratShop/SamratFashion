@@ -216,7 +216,7 @@ export function renderInvoiceDocument(
 
   const brandLine1 = 'Sold by: Samrat Fashion  ·  Retail Composition Scheme';
   const brandLine2 = 'Support: support@virasatclub.com  ·  Web: www.virasatclub.com';
-  const brandLine3 = 'Fulfillment Hub: New Delhi / Mumbai, India';
+  const brandLine3 = 'Fulfillment Hub: Raebareli, Lucknow, India';
   doc.fillColor('#64748B').fontSize(8).font('Inter');
   for (const line of [brandLine1, brandLine2, brandLine3]) {
     doc.text(line, leftX, leftHeaderY, { width: headerLeftWidth });

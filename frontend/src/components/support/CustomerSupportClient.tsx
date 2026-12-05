@@ -333,7 +333,7 @@ export default function CustomerSupportClient() {
           <div className="min-w-0">
             <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 font-bold">Support Hours</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface mt-0.5">Mon–Sat, 10 AM – 7 PM IST</p>
-            <p className="text-[11px] text-on-surface-variant mt-0.5">Virasat Club &bull; New Delhi, IN</p>
+            <p className="text-[11px] text-on-surface-variant mt-0.5">Virasat Club &bull; Raebareli, Lucknow, IN</p>
           </div>
         </div>
       </div>

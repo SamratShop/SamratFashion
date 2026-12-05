@@ -93,7 +93,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
             </p>
             <p className="flex items-center gap-2 text-neutral-400 font-mono text-[11px]">
               <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
-              <span>VIRASAT CLUB &bull; NEW DELHI, INDIA</span>
+              <span>VIRASAT CLUB &bull; RAEBARELI, LUCKNOW, INDIA</span>
             </p>
           </div>
         </div>
