@@ -1270,6 +1270,24 @@ export class RecoveryCoordinatorService {
         }
       }
 
+      if (!hasLostLock && (await renewOrAbort('Task H (expired coupon & stock reservations)'))) {
+        try {
+          const { expireStaleCouponReservations } = await import('../coupon/couponReservationService');
+          await expireStaleCouponReservations();
+        } catch (couponSweepErr: unknown) {
+          const msg = `Coupon reservation sweep error: ${couponSweepErr instanceof Error ? couponSweepErr.message : String(couponSweepErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
+        try {
+          await InventoryAllocationService.expireStaleStockReservations();
+        } catch (stockSweepErr: unknown) {
+          const msg = `Stock reservation sweep error: ${stockSweepErr instanceof Error ? stockSweepErr.message : String(stockSweepErr)}`;
+          errors.push(msg);
+          console.error(`[RECOVERY_COORDINATOR] ${msg}`);
+        }
+      }
+
       const durationMs = Date.now() - startTime;
       const finalStatus = hasLostLock
         ? 'ERROR'

@@ -41,7 +41,11 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const rawIdempotencyKey = req.header('Idempotency-Key') || req.body?.idempotencyKey;
+    const headerKey =
+      typeof req.header === 'function'
+        ? req.header('Idempotency-Key')
+        : (req.headers?.['idempotency-key'] as string | undefined);
+    const rawIdempotencyKey = headerKey || req.body?.idempotencyKey;
     const operationId =
       typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
         ? rawIdempotencyKey.trim().slice(0, 128)

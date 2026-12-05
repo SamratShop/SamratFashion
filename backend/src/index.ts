@@ -243,6 +243,7 @@ app.use("/uploads", (err: any, _req: Request, res: Response, next: NextFunction)
 // Health Routes
 app.use("/health", healthRoutes);
 app.use("/api/health", healthRoutes);
+app.use("/api/v1/health", healthRoutes);
 
 // Operational health + cron-triggered recovery (shared-secret authenticated).
 // Required on serverless hosts where the embedded scheduler cannot run.

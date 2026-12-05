@@ -1517,5 +1517,40 @@ export class InventoryAllocationService {
     return { resolvedCount };
   }
 
+  public static async expireStaleStockReservations(
+    now: Date = new Date()
+  ): Promise<{ releasedCount: number }> {
+    const stale = await StockReservation.find({
+      status: StockReservationStatus.RESERVED,
+      expiresAt: { $lte: now },
+    })
+      .select("orderId")
+      .limit(100)
+      .lean();
+
+    if (stale.length === 0) return { releasedCount: 0 };
+
+    const { Order } = await import("../../models/Order");
+    const uniqueOrderIds = Array.from(new Set(stale.map((r) => r.orderId.toString())));
+    let releasedCount = 0;
+
+    for (const oid of uniqueOrderIds) {
+      const order = await Order.findById(oid).select("status paymentStatus").lean();
+      if (order && (order.paymentStatus === "PAID" || ["CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED"].includes(order.status))) {
+        // Order already paid/confirmed: do not release stock; promote reservation to CONFIRMED
+        await StockReservation.updateMany(
+          { orderId: new mongoose.Types.ObjectId(oid), status: StockReservationStatus.RESERVED },
+          { $set: { status: StockReservationStatus.CONFIRMED, confirmedAt: new Date() }, $unset: { expiresAt: 1 } }
+        );
+        continue;
+      }
+
+      const res = await InventoryAllocationService.releaseInventoryReservation(oid, "RESERVATION_EXPIRED");
+      releasedCount += res.releasedCount;
+    }
+
+    return { releasedCount };
+  }
+
   public static restoreInventoryForReturn = InventoryAllocationService.restoreReturnInventory;
 }
