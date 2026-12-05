@@ -248,3 +248,23 @@ export async function resolveAdminLandingRoute(): Promise<string> {
     return "/admin";
   }
 }
+
+export type SensitiveActionKey = keyof AdminPermissionsData["sensitiveActions"];
+
+export function canManage(
+  permData: AdminPermissionsData | null | undefined,
+  module: AdminModule
+): boolean {
+  if (!permData) return false;
+  if (permData.isSuperAdmin) return true;
+  return permData.permissions?.[module] === "manage";
+}
+
+export function can(
+  permData: AdminPermissionsData | null | undefined,
+  action: SensitiveActionKey
+): boolean {
+  if (!permData) return false;
+  if (permData.isSuperAdmin) return true;
+  return Boolean(permData.sensitiveActions?.[action]);
+}

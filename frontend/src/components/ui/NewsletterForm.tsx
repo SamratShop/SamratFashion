@@ -4,12 +4,16 @@ import { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 
 export function NewsletterForm() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,18 +28,23 @@ export function NewsletterForm() {
       setError("Please enter a valid email address");
       return;
     }
+    if (captchaRequired && !captchaToken) {
+      setError("Please complete the security verification below.");
+      return;
+    }
 
     setError("");
     setIsSubmitting(true);
     try {
-      await api.post("/newsletter/subscribe", { email: trimmed, source: "footer" });
-      try {
-        localStorage.setItem("threadvibe_newsletter_email", trimmed);
-      } catch {
-        // Ignore localStorage availability errors
-      }
+      await api.post("/newsletter/subscribe", {
+        email: trimmed,
+        source: "footer",
+        captchaToken: captchaToken || undefined,
+      });
       setIsSubmitted(true);
     } catch (err: unknown) {
+      setCaptchaToken("");
+      setCaptchaResetKey((k) => k + 1);
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(msg || "Could not subscribe right now. Please try again.");
     } finally {
@@ -108,6 +117,18 @@ export function NewsletterForm() {
           {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "JOIN"}
         </button>
       </div>
+      {captchaRequired && (
+        <div className="pt-1">
+          <TurnstileWidget
+            action="newsletter"
+            resetKey={captchaResetKey}
+            onToken={(tok) => {
+              setCaptchaToken(tok);
+              if (error) setError("");
+            }}
+          />
+        </div>
+      )}
       {error && (
         <p id="newsletter-error" role="alert" className="text-red-400 font-mono text-[11px] pt-0.5">
           {error}

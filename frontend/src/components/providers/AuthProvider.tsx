@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const handleAuthExpired = () => {
       const wasAuthenticated = useAuthStore.getState().isAuthenticated;
-      logout();
+      void logout().catch(() => {});
 
       if (typeof window === "undefined") return;
 

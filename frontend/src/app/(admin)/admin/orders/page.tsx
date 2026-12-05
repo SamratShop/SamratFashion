@@ -12,6 +12,7 @@ import Image from "next/image";
 import { PDFDocument } from "pdf-lib";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { isOrderArchivable } from "@/lib/orderArchive";
+import { fetchAdminPermissions, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 interface OrderItem {
   _id?: string;
@@ -333,6 +334,13 @@ function AdminOrdersContent() {
   const [unreadCancellationsTab, setUnreadCancellationsTab] = useState(0);
   const [ordersUnreadCutoff, setOrdersUnreadCutoff] = useState<string | null | undefined>(undefined);
   const [cancelUnreadCutoff, setCancelUnreadCutoff] = useState<string | null | undefined>(undefined);
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+
+  useEffect(() => {
+    fetchAdminPermissions().then(setPerms).catch(() => {});
+  }, []);
+
+  const canManageOrders = canManage(perms, "orders");
   const markedSectionsRef = useRef<{ orders: boolean; cancellations: boolean }>({
     orders: false,
     cancellations: false,
@@ -1226,6 +1234,7 @@ function AdminOrdersContent() {
                 </span>
               )}
             </div>
+            {canManageOrders && (
             <div className="flex items-center gap-2 flex-wrap">
               {archivedOnly ? (
                 <button
@@ -1331,6 +1340,7 @@ function AdminOrdersContent() {
                 </>
               )}
             </div>
+            )}
           </div>
 
           {exceedsBulkLimit && (
@@ -1488,7 +1498,7 @@ function AdminOrdersContent() {
           </div>
 
           {/* Quick 1-click Archive Failed/Expired button across all pages or current page */}
-          {!archivedOnly && summary.archivableOrders > archivableOnPage.length ? (
+          {canManageOrders && !archivedOnly && summary.archivableOrders > archivableOnPage.length ? (
             <button
               type="button"
               disabled={archivingBusy}
@@ -1499,7 +1509,7 @@ function AdminOrdersContent() {
               <span className="material-symbols-outlined text-[16px] text-on-surface-variant">archive</span>
               <span>Archive All Failed ({summary.archivableOrders})</span>
             </button>
-          ) : !archivedOnly && archivableOnPage.length > 0 ? (
+          ) : canManageOrders && !archivedOnly && archivableOnPage.length > 0 ? (
             <button
               type="button"
               disabled={archivingBusy}

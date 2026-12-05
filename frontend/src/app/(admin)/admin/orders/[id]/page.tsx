@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use, useCallback } from "react";
+import { useEffect, useState, use, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import Link from "next/link";
 import Image from "next/image";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/trackingHistory";
 import { isOrderArchivable } from "@/lib/orderArchive";
 import { buildAdminOrderWhatsAppMessage, type WhatsAppOrderItem } from "@/lib/whatsappOrderMessage";
-import { fetchAdminPermissions, type AdminPermissionsData } from "@/lib/adminPermissions";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -252,6 +252,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
   const [refunds, setRefunds] = useState<any[]>([]);
   const [adminPerms, setAdminPerms] = useState<AdminPermissionsData | null>(null);
+  const opInFlightRef = useRef(false);
   const [shipment, setShipment] = useState<any>(null);
   const [fulfillment, setFulfillment] = useState<any>(null);
   const [inspectItem, setInspectItem] = useState<any | null>(null);
@@ -367,7 +368,9 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
         payload.trackingNumber = manualAwbInput.trim();
       }
 
-      await api.post(`/admin/orders/${orderId}/shipment`, payload);
+      await api.post(`/admin/orders/${orderId}/shipment`, payload, {
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
       setIsShipmentModalOpen(false);
       setManualAwbInput("");
       await fetchOrder();
@@ -467,28 +470,36 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleCancelOrder = async () => {
-    const reasonPrompt = await appPrompt({
-      title: "Cancel Order",
-      description: "Are you sure you want to cancel this order? Enter an optional cancellation reason:",
-      defaultValue: "Cancelled by admin",
-      placeholder: "Cancellation reason...",
-      confirmLabel: "Cancel Order",
-      variant: "danger",
-    });
-    if (reasonPrompt === null) return;
-    setOperationAction("cancel_order");
-    setStatusLoading(true);
-    setActionError("");
+    if (opInFlightRef.current) return;
+    opInFlightRef.current = true;
     try {
-      await api.post(`/admin/orders/${orderId}/cancel`, {
-        reason: reasonPrompt.trim() || "Cancelled by admin",
+      const reasonPrompt = await appPrompt({
+        title: "Cancel Order",
+        description: "Are you sure you want to cancel this order? Enter an optional cancellation reason:",
+        defaultValue: "Cancelled by admin",
+        placeholder: "Cancellation reason...",
+        confirmLabel: "Cancel Order",
+        variant: "danger",
       });
-      await fetchOrder(); // Reload
-    } catch (err: any) {
-      setActionError(err.response?.data?.message || "Failed to cancel order");
+      if (reasonPrompt === null) return;
+      setOperationAction("cancel_order");
+      setStatusLoading(true);
+      setActionError("");
+      try {
+        await api.post(
+          `/admin/orders/${orderId}/cancel`,
+          { reason: reasonPrompt.trim() || "Cancelled by admin" },
+          { headers: { "Idempotency-Key": crypto.randomUUID() } }
+        );
+        await fetchOrder(); // Reload
+      } catch (err: any) {
+        setActionError(err.response?.data?.message || "Failed to cancel order");
+      } finally {
+        setStatusLoading(false);
+        setOperationAction(null);
+      }
     } finally {
-      setStatusLoading(false);
-      setOperationAction(null);
+      opInFlightRef.current = false;
     }
   };
 
@@ -868,57 +879,63 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleIssueRefund = async () => {
-    const amountStr = await appPrompt({
-      title: "Issue Refund",
-      description: `Enter refund amount in ₹ (Order Total: ₹${order.total}):`,
-      defaultValue: String(order.total),
-      inputType: "number",
-      min: 1,
-      max: order.total,
-      step: "0.01",
-      required: true,
-      confirmLabel: "Next",
-      validate: (val) => {
-        const n = parseFloat(val);
-        if (isNaN(n) || n <= 0 || n > order.total) {
-          return `Invalid amount. Must be between ₹1 and ₹${order.total}`;
-        }
-        return null;
-      },
-    });
-    if (!amountStr) return;
-    const amount = parseFloat(amountStr);
-    if (isNaN(amount) || amount <= 0 || amount > order.total) {
-      toast.error(`Invalid amount. Must be between ₹1 and ₹${order.total}`);
-      return;
-    }
-    const reason = await appPrompt({
-      title: "Refund Reason",
-      description: "Enter reason for refund (e.g. Partial Return, Customer Compensation):",
-      defaultValue: "Partial Refund",
-      required: true,
-      confirmLabel: "Issue Refund",
-      variant: "danger",
-    });
-    if (!reason || !reason.trim()) return;
-
-    const refundIdempotencyKey = `refund_${orderId}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    setOperationAction("refund");
-    setStatusLoading(true);
+    if (opInFlightRef.current) return;
+    opInFlightRef.current = true;
     try {
-      await api.post(
-        `/admin/orders/${orderId}/refund`,
-        { amount, reason: reason.trim() },
-        { headers: { "Idempotency-Key": refundIdempotencyKey } }
-      );
-      toast.success(`Refund of ₹${amount} initiated successfully!`);
-      await fetchOrder();
-    } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      toast.error(e.response?.data?.message || "Failed to process refund");
+      const amountStr = await appPrompt({
+        title: "Issue Refund",
+        description: `Enter refund amount in ₹ (Order Total: ₹${order.total}):`,
+        defaultValue: String(order.total),
+        inputType: "number",
+        min: 1,
+        max: order.total,
+        step: "0.01",
+        required: true,
+        confirmLabel: "Next",
+        validate: (val) => {
+          const n = parseFloat(val);
+          if (isNaN(n) || n <= 0 || n > order.total) {
+            return `Invalid amount. Must be between ₹1 and ₹${order.total}`;
+          }
+          return null;
+        },
+      });
+      if (!amountStr) return;
+      const amount = parseFloat(amountStr);
+      if (isNaN(amount) || amount <= 0 || amount > order.total) {
+        toast.error(`Invalid amount. Must be between ₹1 and ₹${order.total}`);
+        return;
+      }
+      const reason = await appPrompt({
+        title: "Refund Reason",
+        description: "Enter reason for refund (e.g. Partial Return, Customer Compensation):",
+        defaultValue: "Partial Refund",
+        required: true,
+        confirmLabel: "Issue Refund",
+        variant: "danger",
+      });
+      if (!reason || !reason.trim()) return;
+
+      const refundIdempotencyKey = crypto.randomUUID();
+      setOperationAction("refund");
+      setStatusLoading(true);
+      try {
+        await api.post(
+          `/admin/orders/${orderId}/refund`,
+          { amount, reason: reason.trim() },
+          { headers: { "Idempotency-Key": refundIdempotencyKey } }
+        );
+        toast.success(`Refund of ₹${amount} initiated successfully!`);
+        await fetchOrder();
+      } catch (err: unknown) {
+        const e = err as { response?: { data?: { message?: string } } };
+        toast.error(e.response?.data?.message || "Failed to process refund");
+      } finally {
+        setStatusLoading(false);
+        setOperationAction(null);
+      }
     } finally {
-      setStatusLoading(false);
-      setOperationAction(null);
+      opInFlightRef.current = false;
     }
   };
   if (loading) return <div className="p-8 text-center text-on-surface-variant">Loading order details...</div>;
@@ -926,8 +943,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   if (!data) return <div className="p-8 text-on-surface-variant">Order not found</div>;
 
   const { order, payment, paymentAttempts } = data;
-  const canRefundAction = Boolean(adminPerms?.isSuperAdmin || adminPerms?.sensitiveActions?.canRefund);
-  const canManageOrdersAction = Boolean(adminPerms?.isSuperAdmin || adminPerms?.permissions?.orders === "manage");
+  const canRefundAction = can(adminPerms, "canRefund");
+  const canManageOrdersAction = canManage(adminPerms, "orders");
 
   // Order Lifecycle Timeline Stage helper
   const getTimelineStages = () => {

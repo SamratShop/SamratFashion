@@ -12,6 +12,7 @@ import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
+import { stripProductDescriptionTags } from "@/lib/sanitizeHtml";
 
 const ProductReviewsSection = dynamic(
   () => import("@/components/catalog/ProductReviewsSection"),
@@ -324,7 +325,7 @@ export function PDPClient({
   >("description");
 
   const { descriptionIntro, deduplicatedBullets } = useMemo(() => {
-    const raw = (product.description || "").trim();
+    const raw = stripProductDescriptionTags(product.description || "").trim();
     if (!raw) return { descriptionIntro: "", deduplicatedBullets: [] };
 
     // Separate intro and key features

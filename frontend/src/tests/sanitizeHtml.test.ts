@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeProductDescriptionHtml } from "../lib/sanitizeHtml.ts";
+import { sanitizeProductDescriptionHtml, stripProductDescriptionTags } from "../lib/sanitizeHtml.ts";
 
 test("sanitizeHtml: removes script elements and their payloads", () => {
   const cleaned = sanitizeProductDescriptionHtml('<p>Hello</p><script>alert("xss")</script>');
@@ -86,4 +86,13 @@ test("sanitizeHtml: preserves safe https, mailto, tel and same-origin links", ()
 
 test("sanitizeHtml: empty input returns an empty string", () => {
   assert.strictEqual(sanitizeProductDescriptionHtml(""), "");
+});
+
+test("stripProductDescriptionTags: strips script tags from PDP descriptions", () => {
+  const stripped = stripProductDescriptionTags(
+    'Crafted cotton jacket.<script>alert("xss")</script> Key Features:\n• Breathable weave'
+  );
+  assert.ok(!stripped.includes("<script>"));
+  assert.ok(!stripped.includes("alert("));
+  assert.match(stripped, /Crafted cotton jacket\./);
 });

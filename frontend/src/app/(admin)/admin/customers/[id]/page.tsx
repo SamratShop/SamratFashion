@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { formatCityStatePin, cleanAddressLine } from "@/lib/addressFormat";
 import { toast } from "sonner";
 import { appConfirm } from "@/lib/dialog";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 export default function AdminCustomerDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const unwrappedParams = use(params);
@@ -21,6 +22,13 @@ export default function AdminCustomerDetailsPage({ params }: { params: Promise<{
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [statusUpdating, setStatusUpdating] = useState(false);
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+
+  useEffect(() => {
+    fetchAdminPermissions().then(setPerms).catch(() => {});
+  }, []);
+
+  const canSuspendCustomers = canManage(perms, "customers") && can(perms, "canSuspendUsers");
 
   const fetchCustomer = useCallback(async () => {
     try {
@@ -110,7 +118,7 @@ export default function AdminCustomerDetailsPage({ params }: { params: Promise<{
             <div className="px-4 py-2 bg-secondary-container/10 text-secondary border border-secondary/20 rounded-lg font-label-caps text-[10px]">
               SUPER_ADMIN (IMMUTABLE)
             </div>
-          ) : customer.status === "ACTIVE" ? (
+          ) : customer.status === "ACTIVE" && canSuspendCustomers ? (
             <button 
               disabled={statusUpdating}
               onClick={() => toggleStatus("SUSPENDED")}
@@ -119,7 +127,7 @@ export default function AdminCustomerDetailsPage({ params }: { params: Promise<{
               <span className="material-symbols-outlined text-[18px]">block</span>
               Suspend Account
             </button>
-          ) : customer.status === "SUSPENDED" ? (
+          ) : customer.status === "SUSPENDED" && canSuspendCustomers ? (
             <button 
               disabled={statusUpdating}
               onClick={() => toggleStatus("ACTIVE")}

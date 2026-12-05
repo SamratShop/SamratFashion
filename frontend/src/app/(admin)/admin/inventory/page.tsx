@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import axios from "axios";
 import { api } from "@/lib/api";
+import { fetchAdminPermissions, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 import {
   type RawProduct,
   type NormalizedVariant,
@@ -33,6 +34,13 @@ export default function AdminInventoryPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+
+  useEffect(() => {
+    fetchAdminPermissions().then(setPerms).catch(() => {});
+  }, []);
+
+  const canManageInventory = canManage(perms, "inventory");
 
   // Pagination & Filtering state
   const [page, setPage] = useState(1);
@@ -859,8 +867,9 @@ export default function AdminInventoryPage() {
                                               <button
                                                 key={v.variantId}
                                                 type="button"
-                                                onClick={() => openAdjustPopover(v)}
-                                                className={`group relative inline-flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-label-caps font-semibold transition-all cursor-pointer hover:scale-105 active:scale-95 shadow-2xs ${
+                                                disabled={!canManageInventory}
+                                                onClick={() => canManageInventory && openAdjustPopover(v)}
+                                                className={`group relative inline-flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-label-caps font-semibold transition-all cursor-pointer hover:scale-105 active:scale-95 shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:scale-100 ${
                                                   isOOS
                                                     ? "bg-error-container/25 text-error border-error/40 hover:bg-error-container/40 ring-1 ring-error/20"
                                                     : isLow

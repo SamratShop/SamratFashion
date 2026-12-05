@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 function AdminCouponsContent() {
   const searchParams = useSearchParams();
@@ -20,6 +21,13 @@ function AdminCouponsContent() {
   const [page, setPage] = useState(1);
   const [, setTotalPages] = useState(1);
   const [, setTotal] = useState(0);
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+
+  useEffect(() => {
+    fetchAdminPermissions().then(setPerms).catch(() => {});
+  }, []);
+
+  const canManageCoupons = canManage(perms, "coupons") && can(perms, "canManageCoupons");
 
   useEffect(() => {
     if (urlSearch !== prevUrlSearchRef.current) {
@@ -72,13 +80,15 @@ function AdminCouponsContent() {
             Create and manage promotional discount codes, usage limits, and validity periods.
           </p>
         </div>
-        <Link
-          href="/admin/coupons/new"
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-mono text-xs uppercase font-bold rounded-lg hover:opacity-90 transition-opacity shadow-sm min-h-[40px]"
-        >
-          <span className="material-symbols-outlined text-[18px]">add</span>
-          Create Coupon
-        </Link>
+        {canManageCoupons && (
+          <Link
+            href="/admin/coupons/new"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-mono text-xs uppercase font-bold rounded-lg hover:opacity-90 transition-opacity shadow-sm min-h-[40px]"
+          >
+            <span className="material-symbols-outlined text-[18px]">add</span>
+            Create Coupon
+          </Link>
+        )}
       </div>
 
       {error && (
@@ -185,7 +195,7 @@ function AdminCouponsContent() {
                     {c.expiresAt ? new Date(c.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Never"}
                   </span>
                   <div className="flex items-center gap-2">
-                    {!(isExpired && c.status !== "ACTIVE") && (
+                    {canManageCoupons && !(isExpired && c.status !== "ACTIVE") && (
                       <button
                         type="button"
                         onClick={() => toggleStatus(c._id, c.status)}
@@ -280,7 +290,7 @@ function AdminCouponsContent() {
                     </td>
                     <td className="p-4 text-right">
                       <div className="flex justify-end gap-2">
-                        {!(isExpired && c.status !== "ACTIVE") && (
+                        {canManageCoupons && !(isExpired && c.status !== "ACTIVE") && (
                           <button
                             onClick={() => toggleStatus(c._id, c.status)}
                             className="px-2.5 py-1 text-xs font-label-caps border border-outline-variant rounded hover:bg-surface-container-high transition-colors"

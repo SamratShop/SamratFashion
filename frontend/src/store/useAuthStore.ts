@@ -1,8 +1,6 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
-import { clearAdminPermissionsCache } from "@/lib/adminPermissions";
-import { useCartStore } from "@/store/useCartStore";
-import { useWishlistStore } from "@/store/useWishlistStore";
+import { clearAllUserState } from "@/lib/clearUserState";
 
 export interface User {
   id: string;
@@ -44,19 +42,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         // Retry once on transient network failure before giving up
         await api.post("/auth/logout");
       }
-      localStorage.removeItem("accessToken");
-      api.defaults.headers.common.Authorization = undefined;
       window.dispatchEvent(new Event("auth-logged-out"));
     }
-    clearAdminPermissionsCache();
-    // Wipe any per-user local data so it never leaks to the next account on this device.
-    useCartStore.setState({
-      items: [],
-      coupon: null,
-      summary: { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 },
-      error: null,
-    });
-    useWishlistStore.setState({ items: [], error: null });
-    set({ user: null, isAuthenticated: false });
+    clearAllUserState();
   },
 }));

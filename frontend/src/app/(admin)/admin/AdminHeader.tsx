@@ -201,12 +201,11 @@ export function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
 
   const handleLogout = async () => {
     try {
-      await api.post("/auth/logout");
+      await logout();
+      router.push("/admin/login");
     } catch {
-      // ignore
+      // Logout failed after retry; keep local state intact and let user retry
     }
-    logout();
-    router.push("/admin/login");
   };
 
   // Create a readable breadcrumb from pathname

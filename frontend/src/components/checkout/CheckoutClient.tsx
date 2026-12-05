@@ -346,8 +346,21 @@ export function CheckoutClient() {
   const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
   const estimatedEarnPoints = Math.floor(finalPayableTotal * (loyaltyEarnRatePercent / 100));
 
-  // Rotate checkout idempotency key and clear cached retry order if address, loyalty redemption, or cart total changes
-  const checkoutFingerprint = `${selectedAddressId || ""}|${loyaltyPointsApplied}|${summary.total}`;
+  const buildItemSignature = (list: any[] | undefined): string =>
+    (list || [])
+      .map((it) => {
+        const pid = typeof it?.productId === "object" && it?.productId?._id ? it.productId._id : String(it?.productId || "");
+        const vid = String(it?.variantId || "");
+        const qty = Number(it?.quantity || 0);
+        return `${pid}:${vid}:${qty}`;
+      })
+      .sort()
+      .join("|");
+
+  const cartItemSignature = buildItemSignature(items);
+
+  // Rotate checkout idempotency key and clear cached retry order if address, loyalty, total, or items change
+  const checkoutFingerprint = `${selectedAddressId || ""}|${loyaltyPointsApplied}|${summary.total}|${cartItemSignature}`;
   useEffect(() => {
     if (typeof window === "undefined" || !selectedAddressId) return;
     const prev = sessionStorage.getItem("checkout_fingerprint");
@@ -376,12 +389,42 @@ export function CheckoutClient() {
     try {
       setIsPaymentProcessing(true);
       
-      // 1. Create Internal Order
+      // 1. Create Internal Order (refetch & validate any cached retry order first)
       let order = paymentRetryOrder;
+      let activeIdempotencyKey = checkoutSessionIdempotencyKey;
+      if (order) {
+        let retryValid = false;
+        try {
+          const checkRes = await api.get(`/orders/${order._id}`);
+          const freshOrder = checkRes.data?.data;
+          const freshSig = buildItemSignature(freshOrder?.items);
+          if (
+            freshOrder &&
+            freshOrder.status === "PENDING" &&
+            Math.round(Number(freshOrder.total)) === Math.round(finalPayableTotal) &&
+            freshSig === cartItemSignature
+          ) {
+            order = freshOrder;
+            retryValid = true;
+          }
+        } catch {
+          retryValid = false;
+        }
+        if (!retryValid) {
+          order = null;
+          setPaymentRetryOrder(null);
+          activeIdempotencyKey = `idemp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+          setCheckoutSessionIdempotencyKey(activeIdempotencyKey);
+          if (typeof window !== "undefined") {
+            sessionStorage.removeItem("checkout_retry_order");
+            sessionStorage.setItem("checkout_idempotency_key", activeIdempotencyKey);
+          }
+        }
+      }
       if (!order) {
         order = await createOrder(
           selectedAddressId,
-          checkoutSessionIdempotencyKey,
+          activeIdempotencyKey,
           useLoyaltyPoints && loyaltyPointsApplied > 0
             ? { useLoyaltyPoints: true, requestedLoyaltyPoints: loyaltyPointsApplied }
             : undefined

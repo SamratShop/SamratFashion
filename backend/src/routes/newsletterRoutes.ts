@@ -1,12 +1,13 @@
 import express, { Request, Response } from "express";
 import { NewsletterSubscriber } from "../models/NewsletterSubscriber";
 import { trackOrderLimiter } from "../middleware/rateLimiters";
+import { requireTurnstile } from "../middleware/turnstile";
 
 const router = express.Router();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-router.post("/subscribe", trackOrderLimiter, async (req: Request, res: Response) => {
+router.post("/subscribe", trackOrderLimiter, requireTurnstile("newsletter"), async (req: Request, res: Response) => {
   try {
     const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const rawSource = typeof req.body?.source === "string" ? req.body.source.trim().slice(0, 64) : "footer";

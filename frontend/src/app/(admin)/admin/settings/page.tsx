@@ -11,6 +11,7 @@ import {
   isSubscribedToPush,
   isPushSupported,
 } from "@/lib/pushNotifications";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 interface StoreSettings {
   freeShippingThreshold: number;
@@ -67,11 +68,15 @@ export default function AdminStoreSettingsPage() {
   const [emailInput, setEmailInput] = useState("");
   const [emailInputError, setEmailInputError] = useState("");
   const [savingEmails, setSavingEmails] = useState(false);
+  const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
 
   useEffect(() => {
     setPushSupported(isPushSupported());
     isSubscribedToPush().then((sub) => setIsPushSubscribed(sub)).catch(() => {});
+    fetchAdminPermissions().then(setPerms).catch(() => {});
   }, []);
+
+  const canManageSettings = canManage(perms, "settings") && can(perms, "canManageSettings");
 
   const handleTogglePush = async () => {
     setPushLoading(true);
@@ -453,7 +458,7 @@ export default function AdminStoreSettingsPage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
             <button
               type="submit"
-              disabled={loading || saving || !formValid || !isDirty}
+              disabled={loading || saving || !formValid || !isDirty || !canManageSettings}
               className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               <span
@@ -596,7 +601,7 @@ export default function AdminStoreSettingsPage() {
             <button
               type="button"
               onClick={handleAddEmail}
-              disabled={loading || savingEmails || alertEmails.length >= MAX_ALERT_EMAILS}
+              disabled={loading || savingEmails || alertEmails.length >= MAX_ALERT_EMAILS || !canManageSettings}
               className="min-h-[42px] px-4 py-2 bg-surface-container-high border border-outline-variant/40 text-on-surface rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-surface-container active:scale-[0.97] transition-[transform,background-color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -638,7 +643,7 @@ export default function AdminStoreSettingsPage() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1 border-t border-outline-variant/20">
           <button
             type="submit"
-            disabled={loading || savingEmails || !emailsDirty}
+            disabled={loading || savingEmails || !emailsDirty || !canManageSettings}
             className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 active:scale-[0.97] transition-[transform,background-color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
           >
             <span
@@ -799,7 +804,7 @@ export default function AdminStoreSettingsPage() {
         <div className="pt-1">
           <button
             type="submit"
-            disabled={loading || savingLoyalty}
+            disabled={loading || savingLoyalty || !canManageSettings}
             className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             <span className={`material-symbols-outlined text-[16px] ${savingLoyalty ? "animate-spin" : ""}`}>
