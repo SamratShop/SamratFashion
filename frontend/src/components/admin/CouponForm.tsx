@@ -28,6 +28,17 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  interface InfluencerCandidate {
+    _id: string;
+    name: string;
+    email?: string;
+    phone?: string;
+  }
+  const [influencerResults, setInfluencerResults] = useState<InfluencerCandidate[]>([]);
+  const [influencerSearching, setInfluencerSearching] = useState(false);
+  const [influencerDropdownOpen, setInfluencerDropdownOpen] = useState(false);
+  const [matchedInfluencer, setMatchedInfluencer] = useState<InfluencerCandidate | null>(null);
+
   useEffect(() => {
     if (!couponId) {
       api
@@ -77,6 +88,49 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
       fetchCoupon();
     }
   }, [couponId]);
+
+  useEffect(() => {
+    const q = formData.influencerIdentifier.trim();
+    if (q.length < 2) {
+      setInfluencerResults([]);
+      setMatchedInfluencer(null);
+      setInfluencerSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setInfluencerSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get("/admin/coupons/lookup-influencer", { params: { q } });
+        if (cancelled) return;
+        const list: InfluencerCandidate[] = Array.isArray(res.data?.data) ? res.data.data : [];
+        setInfluencerResults(list);
+
+        const qLower = q.toLowerCase();
+        const qDigits = q.replace(/\D/g, "").slice(-10);
+        const exact = list.find((u) => {
+          const emailMatch = u.email && u.email.toLowerCase() === qLower;
+          const uDigits = (u.phone || "").replace(/\D/g, "").slice(-10);
+          const phoneMatch = qDigits.length === 10 && uDigits === qDigits;
+          return Boolean(emailMatch || phoneMatch);
+        });
+        setMatchedInfluencer(exact || null);
+      } catch {
+        if (!cancelled) {
+          setInfluencerResults([]);
+          setMatchedInfluencer(null);
+        }
+      } finally {
+        if (!cancelled) setInfluencerSearching(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.influencerIdentifier]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -301,17 +355,68 @@ export default function CouponForm({ couponId }: { couponId?: string }) {
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div>
+            <div className="relative">
               <label className="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase">
                 Influencer Email or Mobile
               </label>
               <input
                 type="text"
-                placeholder="influencer@example.com or 9876543210"
+                placeholder="Search name, email or 10-digit mobile"
                 className="w-full bg-surface text-on-surface border border-outline-variant rounded px-4 py-3 focus:outline-none focus:border-primary"
                 value={formData.influencerIdentifier}
-                onChange={(e) => setFormData({ ...formData, influencerIdentifier: e.target.value })}
+                onFocus={() => {
+                  if (influencerResults.length > 0) setInfluencerDropdownOpen(true);
+                }}
+                onBlur={() => {
+                  setTimeout(() => setInfluencerDropdownOpen(false), 150);
+                }}
+                onChange={(e) => {
+                  setFormData({ ...formData, influencerIdentifier: e.target.value });
+                  setInfluencerDropdownOpen(true);
+                }}
               />
+              {influencerDropdownOpen && formData.influencerIdentifier.trim().length >= 2 && (influencerSearching || influencerResults.length > 0) && (
+                <div className="absolute z-20 left-0 right-0 mt-1 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-lg max-h-56 overflow-y-auto">
+                  {influencerSearching && influencerResults.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-on-surface-variant">Searching customers...</div>
+                  ) : (
+                    influencerResults.map((cand) => (
+                      <button
+                        key={cand._id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const chosenId = cand.email || cand.phone || "";
+                          setFormData((prev) => ({ ...prev, influencerIdentifier: chosenId }));
+                          setMatchedInfluencer(cand);
+                          setInfluencerDropdownOpen(false);
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-surface-container-low border-b border-outline-variant/20 last:border-b-0 transition-colors cursor-pointer"
+                      >
+                        <div className="text-xs font-bold text-on-surface">{cand.name}</div>
+                        <div className="text-[11px] font-mono text-on-surface-variant">
+                          {[cand.email, cand.phone].filter(Boolean).join(" · ")}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+              {matchedInfluencer ? (
+                <p className="mt-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1">
+                  Account: <strong>{matchedInfluencer.name}</strong>
+                  {[matchedInfluencer.email, matchedInfluencer.phone].filter(Boolean).length > 0
+                    ? ` (${[matchedInfluencer.email, matchedInfluencer.phone].filter(Boolean).join(" · ")})`
+                    : ""}
+                </p>
+              ) : !influencerSearching &&
+                formData.influencerIdentifier.trim().length >= 5 &&
+                (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.influencerIdentifier.trim()) ||
+                  formData.influencerIdentifier.replace(/\D/g, "").length === 10) ? (
+                <p className="mt-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1">
+                  No active customer account found for this email/mobile.
+                </p>
+              ) : null}
             </div>
 
             <div>

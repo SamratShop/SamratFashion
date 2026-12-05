@@ -7,7 +7,7 @@ import {
   LoyaltyTransactionStatus,
   LoyaltyTransactionType,
 } from "../models/LoyaltyTransaction";
-import { User, UserRole } from "../models/User";
+import { User, UserRole, UserStatus } from "../models/User";
 import { AuditLog } from "../models/AuditLog";
 import { AppError } from "../utils/AppError";
 import { normalizeIndianPhone, phoneLookupCandidates } from "../utils/phone";
@@ -583,6 +583,42 @@ export const getAdminInfluencers = async (req: AuthRequest, res: Response, next:
         summary,
         influencers: ranked,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const lookupInfluencerCandidates = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawQ = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (rawQ.length < 2) {
+      return res.status(200).json({ success: true, data: [] });
+    }
+
+    const escaped = rawQ.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escaped, "i");
+    const digits = rawQ.replace(/\D/g, "");
+    const phoneConds = digits.length >= 4 ? [{ phone: new RegExp(digits) }] : [];
+
+    const users = await User.find({
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+      $or: [{ email: regex }, { name: regex }, ...phoneConds],
+    })
+      .select("_id name email phone")
+      .sort({ updatedAt: -1 })
+      .limit(6)
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      data: users.map((u: any) => ({
+        _id: String(u._id),
+        name: u.name || "Customer",
+        email: u.email || "",
+        phone: u.phone || "",
+      })),
     });
   } catch (error) {
     next(error);
