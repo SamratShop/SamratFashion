@@ -128,14 +128,18 @@ export function ReverseShippingManager({
       );
 
       if (res.data?.success) {
-        const isQc = (c: CourierOption) => /delhivery|shadowfax|xpressbees/i.test(`${c.courierName} ${c.courierDisplayName || ""}`);
-        const available = [...(res.data.data.available || [])].sort((a, b) => Number(isQc(b)) - Number(isQc(a)));
+        const qcScore = (c: CourierOption) => {
+          const label = `${c.courierName} ${c.courierDisplayName || ""}`;
+          if (/reverse\s*qc|\bqc\b/i.test(label)) return 2;
+          if (/delhivery|shadowfax|xpressbees/i.test(label)) return 1;
+          return 0;
+        };
+        const available = [...(res.data.data.available || [])].sort((a, b) => qcScore(b) - qcScore(a));
         setCouriers(available);
         if (available.length > 0) {
-          const preferredQc = available.find(isQc);
-          const chosen = preferredQc || available[0];
+          const chosen = available[0];
           setSelectedCourierId(chosen.courierId);
-          setEnableQc(isQc(chosen));
+          setEnableQc(qcScore(chosen) > 0);
         }
       }
     } catch (err: unknown) {
@@ -481,7 +485,9 @@ export function ReverseShippingManager({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {couriers.map((courier) => {
                   const isSelected = selectedCourierId === courier.courierId;
-                  const qcSupported = /delhivery|shadowfax|xpressbees/i.test(`${courier.courierName} ${courier.courierDisplayName || ""}`);
+                  const label = `${courier.courierName} ${courier.courierDisplayName || ""}`;
+                  const isExplicitReverseQc = /reverse\s*qc|\bqc\b/i.test(label);
+                  const qcSupported = isExplicitReverseQc || /delhivery|shadowfax|xpressbees/i.test(label);
                   return (
                     <div
                       key={courier.courierId}
@@ -501,8 +507,12 @@ export function ReverseShippingManager({
                             {courier.courierDisplayName || courier.courierName}
                           </p>
                           {qcSupported && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[9px] font-bold uppercase">
-                              QC Supported
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] font-bold uppercase ${
+                              isExplicitReverseQc
+                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}>
+                              {isExplicitReverseQc ? "Reverse QC" : "QC Supported"}
                             </span>
                           )}
                         </div>
