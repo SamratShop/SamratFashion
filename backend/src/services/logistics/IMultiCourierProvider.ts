@@ -67,6 +67,7 @@ export interface CreateReverseShipmentParams {
   orderNumber: string;
   parentNimbusOrderId?: string;
   courierId?: string;
+  enableQc?: boolean;
   returnReason?: string;
   returnReasonNote?: string;
   pickupAddress: {

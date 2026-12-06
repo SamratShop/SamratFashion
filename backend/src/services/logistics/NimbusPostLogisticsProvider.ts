@@ -322,6 +322,21 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
 
     const reverseOrderNumber = `REV-${params.orderNumber}-${params.returnRequestId.slice(-4)}`;
 
+    const validPublicUrl = (u?: string): string | undefined => {
+      if (!u || typeof u !== 'string') return undefined;
+      const trimmed = u.trim();
+      return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+    };
+
+    const qcItems = params.enableQc
+      ? params.items
+          .map((item) => ({
+            item,
+            publicUrl: validPublicUrl(item.productImage),
+          }))
+          .filter((entry): entry is { item: typeof entry.item; publicUrl: string } => Boolean(entry.publicUrl))
+      : [];
+
     const payload: NimbusPostCreateShipmentRequest = {
       order_number: reverseOrderNumber,
       order_type: 'reverse',
@@ -341,14 +356,28 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
         pincode: customerPin,
         country: params.pickupAddress.country || 'India'
       },
-      items: params.items.map(item => ({
-        name: item.productName,
-        qty: item.quantity,
-        price: item.unitPrice,
-        tax_rate: 0,
-        sku: item.sku || 'SKU-RETURN',
-        ...(item.productImage ? { image: item.productImage } : {})
-      })),
+      items: params.items.map(item => {
+        const publicUrl = validPublicUrl(item.productImage);
+        return {
+          name: item.productName,
+          qty: item.quantity,
+          price: item.unitPrice,
+          tax_rate: 0,
+          sku: item.sku || 'SKU-RETURN',
+          ...(publicUrl ? { images: [publicUrl] } : {})
+        };
+      }),
+      ...(qcItems.length > 0
+        ? {
+            qc_status: true,
+            qc_data: qcItems.map(({ item, publicUrl }) => ({
+              name: item.productName,
+              sku: item.sku || 'SKU-RETURN',
+              qty: item.quantity,
+              images: [{ url: publicUrl, category: 'front' }],
+            })),
+          }
+        : {}),
       package: {
         weight: weightKg,
         length: lengthCm,

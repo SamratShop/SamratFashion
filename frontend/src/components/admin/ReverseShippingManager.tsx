@@ -88,6 +88,7 @@ export function ReverseShippingManager({
   const [quotesError, setQuotesError] = useState<string | null>(null);
   const [couriers, setCouriers] = useState<CourierOption[]>([]);
   const [selectedCourierId, setSelectedCourierId] = useState<string | null>(null);
+  const [enableQc, setEnableQc] = useState<boolean>(true);
 
   // Booking state
   const [bookingLoading, setBookingLoading] = useState(false);
@@ -132,7 +133,9 @@ export function ReverseShippingManager({
         setCouriers(available);
         if (available.length > 0) {
           const preferredQc = available.find(isQc);
-          setSelectedCourierId((preferredQc || available[0]).courierId);
+          const chosen = preferredQc || available[0];
+          setSelectedCourierId(chosen.courierId);
+          setEnableQc(isQc(chosen));
         }
       }
     } catch (err: unknown) {
@@ -166,6 +169,7 @@ export function ReverseShippingManager({
     try {
       await api.post(`/admin/returns/${returnId}/book-reverse-pickup`, {
         courierId: selectedCourierId || undefined,
+        enableQc,
         pickupAddress: {
           fullName: fullName.trim(),
           phone: phone.trim(),
@@ -481,7 +485,10 @@ export function ReverseShippingManager({
                   return (
                     <div
                       key={courier.courierId}
-                      onClick={() => setSelectedCourierId(courier.courierId)}
+                      onClick={() => {
+                        setSelectedCourierId(courier.courierId);
+                        setEnableQc(qcSupported);
+                      }}
                       className={`p-3 rounded-xl border transition-[border-color,background-color] duration-150 cursor-pointer flex justify-between items-center gap-2 ${
                         isSelected
                           ? "border-primary bg-primary/[0.04] ring-1 ring-primary"
@@ -519,6 +526,22 @@ export function ReverseShippingManager({
                   </span>
                 </div>
               )}
+
+              {/* QC Verification Toggle */}
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-container-low/60 border border-outline-variant/40 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableQc}
+                  onChange={(e) => setEnableQc(e.target.checked)}
+                  className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary cursor-pointer"
+                />
+                <span className="text-[11px] font-mono text-on-surface leading-snug">
+                  Enable Doorstep QC Check (<code className="text-[10px]">qc_status: true</code> + Product Photo)
+                  <span className="block text-[10px] text-on-surface-variant font-normal mt-0.5">
+                    Sends product public image URL in <code>qc_data</code> so the pickup rider can verify the garment. Requires Reverse QC enabled on your NimbusPost account.
+                  </span>
+                </span>
+              </label>
 
               {/* Booking Confirmation Action */}
               <div className="p-4 bg-surface-container-low rounded-xl border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-3">

@@ -1040,7 +1040,7 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
   const order = await Order.findById(returnRequest.orderId);
   if (!order) throw new AppError('Associated order not found', 404);
 
-  const { pickupAddress, packageDetails, courierId, returnReason, returnReasonNote, idempotencyKey } = req.body;
+  const { pickupAddress, packageDetails, courierId, enableQc, returnReason, returnReasonNote, idempotencyKey } = req.body;
 
   const addr = pickupAddress || returnRequest.pickupAddress || {
     fullName: order.shippingAddress.fullName,
@@ -1083,6 +1083,7 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     orderNumber: order.orderNumber,
     parentNimbusOrderId,
     courierId: courierId || undefined,
+    enableQc: Boolean(enableQc),
     returnReason: returnReason || returnRequest.items[0]?.reason || 'wrong_item',
     returnReasonNote: returnReasonNote || returnRequest.customerNote || 'Customer return',
     pickupAddress: addr,
