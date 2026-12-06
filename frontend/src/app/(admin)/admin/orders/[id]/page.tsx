@@ -275,6 +275,18 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [manualPayRef, setManualPayRef] = useState("");
   const [manualPayNotes, setManualPayNotes] = useState("");
   const [markingPaid, setMarkingPaid] = useState(false);
+  const [offlineRefundModal, setOfflineRefundModal] = useState<{
+    action: "issue" | "cancel" | "settle";
+    refundId?: string;
+  } | null>(null);
+  const [offlineRefundAmount, setOfflineRefundAmount] = useState("");
+  const [offlineRefundReason, setOfflineRefundReason] = useState("");
+  const [offlineRefundAlreadyPaid, setOfflineRefundAlreadyPaid] = useState(true);
+  const [offlineRefundMode, setOfflineRefundMode] = useState<"UPI" | "BANK_TRANSFER" | "CASH">("UPI");
+  const [offlineRefundRef, setOfflineRefundRef] = useState("");
+  const [offlineRefundNotes, setOfflineRefundNotes] = useState("");
+  const [offlineRefundSubmitting, setOfflineRefundSubmitting] = useState(false);
+  const [offlineRefundError, setOfflineRefundError] = useState("");
   const [isInitiateReturnOpen, setIsInitiateReturnOpen] = useState(false);
   const [returnItemQtyMap, setReturnItemQtyMap] = useState<Record<string, number>>({});
   const [returnItemReasonMap, setReturnItemReasonMap] = useState<Record<string, string>>({});
@@ -487,7 +499,137 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     }
   };
 
+  const isOfflinePaidOrder = Boolean(
+    data?.paymentStatus === "PAID" &&
+      (data?.payment?.isOffline || (data?.payment?.provider && data?.payment?.provider !== "RAZORPAY"))
+  );
+
+  const openOfflineRefundModal = (action: "issue" | "cancel" | "settle", refundObj?: any) => {
+    setOfflineRefundError("");
+    setOfflineRefundRef("");
+    setOfflineRefundNotes("");
+    const defaultMode =
+      data?.payment?.manualPaymentMode && ["UPI", "BANK_TRANSFER", "CASH"].includes(data.payment.manualPaymentMode)
+        ? (data.payment.manualPaymentMode as "UPI" | "BANK_TRANSFER" | "CASH")
+        : "UPI";
+    setOfflineRefundMode(defaultMode);
+    if (action === "issue") {
+      const remaining = Math.max(
+        0,
+        (data?.payment?.amount ?? data?.total ?? 0) -
+          (data?.payment?.refundedAmount || 0) -
+          (data?.payment?.pendingRefundAmount || 0)
+      );
+      setOfflineRefundAmount(String(remaining > 0 ? remaining : data?.total || ""));
+      setOfflineRefundReason("Partial Refund");
+      setOfflineRefundAlreadyPaid(true);
+      setOfflineRefundModal({ action: "issue" });
+    } else if (action === "cancel") {
+      setOfflineRefundAmount(String(data?.total || ""));
+      setOfflineRefundReason("Cancelled by admin");
+      setOfflineRefundAlreadyPaid(false);
+      setOfflineRefundModal({ action: "cancel" });
+    } else if (action === "settle" && refundObj) {
+      setOfflineRefundAmount(String(refundObj.amount || ""));
+      setOfflineRefundReason(refundObj.reason || "");
+      setOfflineRefundAlreadyPaid(true);
+      setOfflineRefundModal({ action: "settle", refundId: refundObj._id });
+    }
+  };
+
+  const handleSubmitOfflineRefundModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offlineRefundModal || offlineRefundSubmitting) return;
+    setOfflineRefundError("");
+
+    const mustValidateRef = offlineRefundModal.action === "settle" || offlineRefundAlreadyPaid;
+    const cleanRef = offlineRefundRef.trim();
+    if (mustValidateRef) {
+      if ((offlineRefundMode === "UPI" || offlineRefundMode === "BANK_TRANSFER") && !/^[A-Za-z0-9._-]{6,120}$/.test(cleanRef)) {
+        setOfflineRefundError(`${offlineRefundMode} refund requires a valid UTR / reference ID (min 6 alphanumeric chars).`);
+        return;
+      }
+      if (offlineRefundMode === "CASH" && cleanRef.length < 4) {
+        setOfflineRefundError("Cash refund receipt / reference must be at least 4 characters.");
+        return;
+      }
+    }
+
+    setOfflineRefundSubmitting(true);
+    try {
+      if (offlineRefundModal.action === "settle" && offlineRefundModal.refundId) {
+        await api.post(`/admin/orders/${orderId}/refunds/${offlineRefundModal.refundId}/settle-offline`, {
+          paymentMode: offlineRefundMode,
+          referenceId: cleanRef,
+          notes: offlineRefundNotes.trim() || undefined,
+        });
+        toast.success("Offline refund marked as paid.");
+      } else if (offlineRefundModal.action === "issue") {
+        const parsedAmount = parseFloat(offlineRefundAmount);
+        if (isNaN(parsedAmount) || parsedAmount <= 0 || parsedAmount > (data?.total || 0)) {
+          setOfflineRefundError(`Invalid amount. Must be between ₹1 and ₹${data?.total || 0}`);
+          setOfflineRefundSubmitting(false);
+          return;
+        }
+        if (!offlineRefundReason.trim()) {
+          setOfflineRefundError("Refund reason is required.");
+          setOfflineRefundSubmitting(false);
+          return;
+        }
+        await api.post(
+          `/admin/orders/${orderId}/refund`,
+          {
+            amount: parsedAmount,
+            reason: offlineRefundReason.trim(),
+            offlineRefundDetails: {
+              alreadyPaid: offlineRefundAlreadyPaid,
+              mode: offlineRefundMode,
+              referenceId: offlineRefundAlreadyPaid ? cleanRef : undefined,
+              notes: offlineRefundNotes.trim() || undefined,
+            },
+          },
+          { headers: { "Idempotency-Key": crypto.randomUUID() } }
+        );
+        toast.success(
+          offlineRefundAlreadyPaid
+            ? `Offline refund of ₹${parsedAmount} recorded as paid.`
+            : `Offline refund of ₹${parsedAmount} recorded as pending payout.`
+        );
+      } else if (offlineRefundModal.action === "cancel") {
+        await api.post(
+          `/admin/orders/${orderId}/cancel`,
+          {
+            reason: offlineRefundReason.trim() || "Cancelled by admin",
+            offlineRefundDetails: {
+              alreadyPaid: offlineRefundAlreadyPaid,
+              mode: offlineRefundMode,
+              referenceId: offlineRefundAlreadyPaid ? cleanRef : undefined,
+              notes: offlineRefundNotes.trim() || undefined,
+            },
+          },
+          { headers: { "Idempotency-Key": crypto.randomUUID() } }
+        );
+        toast.success(
+          offlineRefundAlreadyPaid
+            ? "Order cancelled and offline refund recorded as paid."
+            : "Order cancelled and offline refund marked as pending."
+        );
+      }
+
+      setOfflineRefundModal(null);
+      await fetchOrder();
+    } catch (err: any) {
+      setOfflineRefundError(err.response?.data?.message || "Failed to save offline refund");
+    } finally {
+      setOfflineRefundSubmitting(false);
+    }
+  };
+
   const handleCancelOrder = async () => {
+    if (isOfflinePaidOrder) {
+      openOfflineRefundModal("cancel");
+      return;
+    }
     if (opInFlightRef.current) return;
     opInFlightRef.current = true;
     try {
@@ -914,6 +1056,10 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   };
 
   const handleIssueRefund = async () => {
+    if (isOfflinePaidOrder) {
+      openOfflineRefundModal("issue");
+      return;
+    }
     if (opInFlightRef.current) return;
     opInFlightRef.current = true;
     try {
@@ -2601,23 +2747,27 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                       </div>
                     )}
 
-                    {hasPending && (
+                    {hasPending && (() => {
+                      const allOfflinePending = pendingRefunds.every((r: any) => r.refundMode === 'OFFLINE_MANUAL');
+                      return (
                       <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-lg space-y-2 text-xs my-2 dark:bg-amber-950/30 dark:border-amber-800">
                         <div className="flex items-center justify-between text-amber-900 dark:text-amber-200 font-medium">
                           <div className="flex items-center gap-1.5">
                             <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                            <span>Refund in Processing:</span>
+                            <span>{allOfflinePending ? "Offline Refund Pending Payout:" : "Refund in Processing:"}</span>
                           </div>
                           <strong className="font-mono text-sm">₹{pendingRefundAmount.toLocaleString("en-IN")}</strong>
                         </div>
                         <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 leading-relaxed">
-                          Awaiting bank confirmation via Razorpay webhook. Status updates automatically once settled by the gateway.
+                          {allOfflinePending
+                            ? "Refund has not been paid to the customer yet. Click 'Mark Refund Paid' below once transferred via UPI, Bank Transfer, or Cash."
+                            : "Awaiting bank confirmation via Razorpay webhook. Status updates automatically once settled by the gateway."}
                         </p>
                         <div className="pt-1 flex items-center justify-between gap-2">
                           <span className="text-[10px] text-amber-700/70 dark:text-amber-400/70">
                             {latestRefund?.createdAt ? `Initiated: ${new Date(latestRefund.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
                           </span>
-                          {canManageOrdersAction && canRefundAction && (
+                          {!allOfflinePending && canManageOrdersAction && canRefundAction && (
                             <button
                               type="button"
                               onClick={handleSyncRefunds}
@@ -2637,7 +2787,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                           </div>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {refunds && refunds.length > 0 && (
                       <div className="pt-4 border-t border-outline-variant/20 space-y-2">
@@ -2688,9 +2839,20 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                                   <span className="text-error block text-[10px] mt-0.5">{ref.failureReason}</span>
                                 )}
                               </div>
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${badgeStyle}`}>
-                                {ref.status}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                {ref.refundMode === 'OFFLINE_MANUAL' && ref.status === 'PENDING' && canManageOrdersAction && canRefundAction && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openOfflineRefundModal("settle", ref)}
+                                    className="px-2.5 py-1 rounded bg-primary text-on-primary text-[10px] font-bold hover:opacity-90 active:scale-[0.97] transition-[opacity,transform] duration-150 ease-out cursor-pointer"
+                                  >
+                                    Mark Refund Paid
+                                  </button>
+                                )}
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${badgeStyle}`}>
+                                  {ref.status}
+                                </span>
+                              </div>
                             </div>
                           );
                         })}
@@ -3341,6 +3503,186 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   className="px-5 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
                 >
                   {initiatingReturn ? "Creating Return..." : "Create & Approve Return"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Offline / Manual Refund Prompt & Settlement Modal */}
+      {offlineRefundModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-surface-container-lowest w-full max-w-md rounded-2xl border border-outline-variant/30 shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-outline-variant/20 bg-surface-bright flex items-center justify-between">
+              <div>
+                <h3 className="font-headline-sm text-[16px] text-on-surface">
+                  {offlineRefundModal.action === "settle"
+                    ? "Mark Offline Refund as Paid"
+                    : offlineRefundModal.action === "cancel"
+                    ? "Cancel Order & Offline Refund"
+                    : "Issue Offline Refund"}
+                </h3>
+                <p className="text-[11px] text-on-surface-variant">
+                  Order #{order.orderNumber} · Offline Payment ({payment?.manualPaymentMode || payment?.provider})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOfflineRefundModal(null)}
+                disabled={offlineRefundSubmitting}
+                className="p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitOfflineRefundModal} className="p-5 space-y-3.5 text-xs">
+              {offlineRefundError && (
+                <div className="p-2.5 rounded-lg bg-error/10 border border-error/30 text-error text-[11px] font-medium">
+                  {offlineRefundError}
+                </div>
+              )}
+
+              {offlineRefundModal.action === "issue" && (
+                <div>
+                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                    Refund Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={order.total}
+                    step="0.01"
+                    required
+                    value={offlineRefundAmount}
+                    onChange={(e) => setOfflineRefundAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono"
+                  />
+                </div>
+              )}
+
+              {offlineRefundModal.action !== "settle" && (
+                <div>
+                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                    {offlineRefundModal.action === "cancel" ? "Cancellation Reason *" : "Refund Reason *"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={offlineRefundReason}
+                    onChange={(e) => setOfflineRefundReason(e.target.value)}
+                    placeholder={offlineRefundModal.action === "cancel" ? "Cancelled by admin" : "Partial Return / Customer Compensation"}
+                    className="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface"
+                  />
+                </div>
+              )}
+
+              {offlineRefundModal.action !== "settle" && (
+                <div>
+                  <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1.5">
+                    Has the refund been paid to the customer? *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOfflineRefundAlreadyPaid(true)}
+                      className={`px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                        offlineRefundAlreadyPaid
+                          ? "border-primary bg-primary/10 text-primary font-bold"
+                          : "border-outline-variant bg-surface text-on-surface-variant"
+                      }`}
+                    >
+                      <div className="text-xs">Yes, Already Paid</div>
+                      <div className="text-[10px] opacity-80">Enter mode &amp; UTR</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOfflineRefundAlreadyPaid(false)}
+                      className={`px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                        !offlineRefundAlreadyPaid
+                          ? "border-amber-500 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-bold"
+                          : "border-outline-variant bg-surface text-on-surface-variant"
+                      }`}
+                    >
+                      <div className="text-xs">No, Pending Payout</div>
+                      <div className="text-[10px] opacity-80">Will pay later</div>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(offlineRefundModal.action === "settle" || offlineRefundAlreadyPaid) && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                        Refund Mode *
+                      </label>
+                      <select
+                        value={offlineRefundMode}
+                        onChange={(e) => setOfflineRefundMode(e.target.value as "UPI" | "BANK_TRANSFER" | "CASH")}
+                        className="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono"
+                      >
+                        <option value="UPI">UPI</option>
+                        <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                        <option value="CASH">Cash</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                        {offlineRefundMode === "CASH" ? "Receipt / Ref ID *" : "Refund UTR / Ref ID *"}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={offlineRefundMode === "CASH" ? 4 : 6}
+                        value={offlineRefundRef}
+                        onChange={(e) => setOfflineRefundRef(e.target.value)}
+                        placeholder={offlineRefundMode === "CASH" ? "CASH-REF-01" : "Refund UTR / Ref"}
+                        className="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                  Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={offlineRefundNotes}
+                  onChange={(e) => setOfflineRefundNotes(e.target.value)}
+                  placeholder="e.g. Refunded to customer GPay"
+                  className="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-outline-variant/20 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOfflineRefundModal(null)}
+                  disabled={offlineRefundSubmitting}
+                  className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container-low active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={offlineRefundSubmitting}
+                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:opacity-90 active:scale-[0.97] transition-[opacity,transform] duration-150 ease-out disabled:opacity-50 cursor-pointer"
+                >
+                  {offlineRefundSubmitting
+                    ? "Saving..."
+                    : offlineRefundModal.action === "settle"
+                    ? "Confirm Refund Paid"
+                    : offlineRefundModal.action === "cancel"
+                    ? "Cancel Order"
+                    : offlineRefundAlreadyPaid
+                    ? "Record Refund Paid"
+                    : "Record Pending Refund"}
                 </button>
               </div>
             </form>

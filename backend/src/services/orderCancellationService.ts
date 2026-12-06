@@ -9,7 +9,7 @@ import { Refund, IRefund } from '../models/Refund';
 import { Invoice, InvoiceStatus } from '../models/Invoice';
 import { CreditNote, generateCreditNoteNumber } from '../models/CreditNote';
 import { AppError } from '../utils/AppError';
-import { createInternalRefund, reconcileUnknownRefund } from './payment/refundService';
+import { createInternalRefund, reconcileUnknownRefund, OfflineRefundDetails } from './payment/refundService';
 import { InventoryAllocationService } from './inventory/inventoryAllocationService';
 import { InventoryTransaction } from '../models/InventoryTransaction';
 import { StockReservation, StockReservationStatus } from '../models/StockReservation';
@@ -33,6 +33,7 @@ export interface CancelOrderInput {
    * behaviour so operations staff can still resolve exceptional cases.
    */
   enforceCustomPrintLock?: boolean;
+  offlineRefundDetails?: OfflineRefundDetails;
 }
 
 export interface CancelOrderOutcome {
@@ -210,6 +211,7 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
           reason: `${source === 'CUSTOMER' ? 'Customer' : 'Admin'} Order Cancellation: ${reason}`,
           actorId: actorId || cancelledOrder.userId.toString(),
           actorRole: actorRole || source,
+          offlineRefundDetails: input.offlineRefundDetails,
         });
       } else if (payment && (payment.pendingRefundAmount || 0) > 0) {
         refundError = 'A previous refund attempt is still pending and will be reconciled automatically.';

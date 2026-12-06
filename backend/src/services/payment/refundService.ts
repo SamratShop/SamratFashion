@@ -10,6 +10,13 @@ import { User } from '../../models/User';
 import { AppError } from '../../utils/AppError';
 import { isMockPaymentPermitted, razorpayProvider } from './RazorpayProvider';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
+export interface OfflineRefundDetails {
+  alreadyPaid: boolean;
+  mode?: 'UPI' | 'BANK_TRANSFER' | 'CASH';
+  referenceId?: string;
+  notes?: string;
+}
+
 export interface CreateRefundParams {
   orderId: string;
   returnId?: string;
@@ -20,6 +27,26 @@ export interface CreateRefundParams {
   actorId: string;
   actorRole: string;
   session?: mongoose.ClientSession;
+  offlineRefundDetails?: OfflineRefundDetails;
+}
+
+const OFFLINE_REFUND_MODES = ['UPI', 'BANK_TRANSFER', 'CASH'] as const;
+
+function validateOfflineRefundReference(mode: string, rawRef?: string): string {
+  const clean = typeof rawRef === 'string' ? rawRef.trim() : '';
+  if (mode === 'UPI' || mode === 'BANK_TRANSFER') {
+    if (!/^[A-Za-z0-9._-]{6,120}$/.test(clean)) {
+      throw new AppError(
+        `${mode} refund requires a valid UTR / transaction reference (at least 6 alphanumeric characters).`,
+        400
+      );
+    }
+    return clean;
+  }
+  if (clean.length < 4 || clean.length > 120) {
+    throw new AppError('Cash refund reference / receipt number must be 4-120 characters.', 400);
+  }
+  return clean;
 }
 
 export interface SessionWithPostCommit extends mongoose.ClientSession {
@@ -2597,7 +2624,8 @@ export const createInternalRefund = async ({
   reason,
   actorId,
   actorRole,
-  session: callerSession
+  session: callerSession,
+  offlineRefundDetails
 }: CreateRefundParams): Promise<IRefund> => {
   const isCallerOwnedSession = Boolean(callerSession);
   const session = callerSession || (await mongoose.startSession());
@@ -2657,6 +2685,33 @@ export const createInternalRefund = async ({
             ? await User.findById(actorId).select('name').lean()
             : null;
 
+        const hasExplicitDetails = offlineRefundDetails !== undefined;
+        const alreadyPaid = hasExplicitDetails ? Boolean(offlineRefundDetails?.alreadyPaid) : true;
+
+        let refundModeChoice: string = payment.manualPaymentMode || payment.provider || 'UPI';
+        let refundReferenceId: string | undefined = payment.manualReferenceId || `OFFLINE-REF-${Date.now()}`;
+
+        if (hasExplicitDetails) {
+          const requestedMode = typeof offlineRefundDetails?.mode === 'string'
+            ? offlineRefundDetails.mode.trim().toUpperCase()
+            : '';
+          if (requestedMode && OFFLINE_REFUND_MODES.includes(requestedMode as (typeof OFFLINE_REFUND_MODES)[number])) {
+            refundModeChoice = requestedMode;
+          } else if (alreadyPaid) {
+            throw new AppError('Refund mode (UPI, BANK_TRANSFER, or CASH) is required when refund is already paid.', 400);
+          }
+
+          if (alreadyPaid) {
+            refundReferenceId = validateOfflineRefundReference(refundModeChoice, offlineRefundDetails?.referenceId);
+          } else {
+            refundReferenceId = undefined;
+          }
+        }
+
+        const noteSuffix = offlineRefundDetails?.notes?.trim()
+          ? ` (${offlineRefundDetails.notes.trim().slice(0, 200)})`
+          : '';
+
         const offlineRefund = await new Refund({
           orderId: order._id,
           paymentId: payment._id,
@@ -2664,37 +2719,42 @@ export const createInternalRefund = async ({
           returnId: returnId ? new mongoose.Types.ObjectId(returnId) : undefined,
           amount: offlineRefundAmount,
           currency: payment.currency || 'INR',
-          status: 'PROCESSED',
-          reason: reason || 'Offline/Manual refund recorded',
+          status: alreadyPaid ? 'PROCESSED' : 'PENDING',
+          reason: `${reason || 'Offline/Manual refund recorded'}${noteSuffix}`,
           refundMode: 'OFFLINE_MANUAL',
-          manualPaymentMode: payment.manualPaymentMode || payment.provider,
-          manualReferenceId: payment.manualReferenceId || `OFFLINE-REF-${Date.now()}`,
+          manualPaymentMode: refundModeChoice,
+          manualReferenceId: refundReferenceId,
           recordedByName: actorUser?.name || actorRole || 'Admin',
           initiatedBy:
             actorId && mongoose.Types.ObjectId.isValid(actorId)
               ? new mongoose.Types.ObjectId(actorId)
               : order.userId,
           initiatedByRole: actorRole || 'ADMIN',
-          submissionState: 'CONFIRMED',
-          accountingSettlementStatus: 'COMPLETED',
-          processedAt: new Date(),
+          submissionState: alreadyPaid ? 'CONFIRMED' : 'INTENT_CREATED',
+          accountingSettlementStatus: alreadyPaid ? 'COMPLETED' : 'PENDING',
+          ...(alreadyPaid ? { processedAt: new Date() } : {}),
         }).save();
 
-        payment.refundedAmount = (payment.refundedAmount || 0) + offlineRefundAmount;
-        if (payment.refundedAmount >= payment.amount) {
-          payment.status = 'REFUNDED';
-        }
-        await payment.save();
+        if (alreadyPaid) {
+          payment.refundedAmount = (payment.refundedAmount || 0) + offlineRefundAmount;
+          if (payment.refundedAmount >= payment.amount) {
+            payment.status = 'REFUNDED';
+          }
+          await payment.save();
 
-        if (payment.refundedAmount >= payment.amount && order.paymentStatus === 'PAID') {
-          order.paymentStatus = 'REFUNDED';
-          await order.save();
+          if (payment.refundedAmount >= payment.amount && order.paymentStatus === 'PAID') {
+            order.paymentStatus = 'REFUNDED';
+            await order.save();
+          }
+        } else {
+          payment.pendingRefundAmount = (payment.pendingRefundAmount || 0) + offlineRefundAmount;
+          await payment.save();
         }
 
         if (returnId) {
           await ReturnRequest.updateOne(
             { _id: new mongoose.Types.ObjectId(returnId) },
-            { $set: { refundStatus: 'PROCESSED', refundId: offlineRefund._id } }
+            { $set: { refundStatus: alreadyPaid ? 'PROCESSED' : 'PENDING', refundId: offlineRefund._id } }
           );
         }
 
@@ -2704,12 +2764,13 @@ export const createInternalRefund = async ({
               ? new mongoose.Types.ObjectId(actorId)
               : order.userId,
           actorRole: actorRole || 'ADMIN',
-          action: 'OFFLINE_REFUND_RECORDED',
+          action: alreadyPaid ? 'OFFLINE_REFUND_RECORDED' : 'OFFLINE_REFUND_PENDING',
           entityType: 'ORDER',
           entityId: order._id,
           metadata: {
             refundId: offlineRefund._id,
             amount: offlineRefundAmount,
+            alreadyPaid,
             mode: offlineRefund.manualPaymentMode,
             referenceId: offlineRefund.manualReferenceId,
             reason,
@@ -4871,4 +4932,103 @@ export async function reconcileIncompleteRefundOperations(options: {
     }
   }
   return { recoveredCount };
+}
+
+export async function settleOfflineRefund(params: {
+  orderId: string;
+  refundId: string;
+  paymentMode: 'UPI' | 'BANK_TRANSFER' | 'CASH';
+  referenceId: string;
+  notes?: string;
+  actorId: string;
+  actorRole: string;
+}): Promise<IRefund> {
+  const { orderId, refundId, paymentMode, referenceId, notes, actorId, actorRole } = params;
+
+  if (!mongoose.Types.ObjectId.isValid(orderId) || !mongoose.Types.ObjectId.isValid(refundId)) {
+    throw new AppError('Invalid orderId or refundId', 400);
+  }
+
+  const normalizedMode = typeof paymentMode === 'string' ? paymentMode.trim().toUpperCase() : '';
+  if (!OFFLINE_REFUND_MODES.includes(normalizedMode as (typeof OFFLINE_REFUND_MODES)[number])) {
+    throw new AppError('Invalid refund mode. Allowed: UPI, BANK_TRANSFER, CASH', 400);
+  }
+
+  const cleanRef = validateOfflineRefundReference(normalizedMode, referenceId);
+
+  const refund = await Refund.findOne({ _id: refundId, orderId });
+  if (!refund) {
+    throw new AppError('Refund record not found for this order', 404);
+  }
+  if (refund.refundMode !== 'OFFLINE_MANUAL') {
+    throw new AppError('Only OFFLINE_MANUAL refunds can be settled manually.', 400);
+  }
+  if (refund.status === 'PROCESSED') {
+    throw new AppError('This offline refund is already marked as PROCESSED.', 400);
+  }
+  if (refund.status !== 'PENDING') {
+    throw new AppError(`Cannot settle offline refund in status ${refund.status}.`, 400);
+  }
+
+  const order = await Order.findById(orderId);
+  if (!order) throw new AppError('Order not found', 404);
+
+  const payment = await Payment.findById(refund.paymentId);
+  if (!payment) throw new AppError('Payment record not found', 404);
+
+  const actorUser =
+    actorId && mongoose.Types.ObjectId.isValid(actorId)
+      ? await User.findById(actorId).select('name').lean()
+      : null;
+
+  refund.status = 'PROCESSED';
+  refund.manualPaymentMode = normalizedMode;
+  refund.manualReferenceId = cleanRef;
+  refund.recordedByName = actorUser?.name || actorRole || 'Admin';
+  refund.submissionState = 'CONFIRMED';
+  refund.accountingSettlementStatus = 'COMPLETED';
+  refund.processedAt = new Date();
+  if (notes && notes.trim()) {
+    refund.reason = `${refund.reason} (Settled: ${notes.trim().slice(0, 200)})`;
+  }
+  await refund.save();
+
+  payment.pendingRefundAmount = Math.max(0, (payment.pendingRefundAmount || 0) - refund.amount);
+  payment.refundedAmount = (payment.refundedAmount || 0) + refund.amount;
+  if (payment.refundedAmount >= payment.amount) {
+    payment.status = 'REFUNDED';
+  }
+  await payment.save();
+
+  if (payment.refundedAmount >= payment.amount && order.paymentStatus === 'PAID') {
+    order.paymentStatus = 'REFUNDED';
+    await order.save();
+  }
+
+  if (refund.returnId) {
+    await ReturnRequest.updateOne(
+      { _id: refund.returnId },
+      { $set: { refundStatus: 'PROCESSED', refundId: refund._id } }
+    );
+  }
+
+  await AuditLog.create({
+    actorId:
+      actorId && mongoose.Types.ObjectId.isValid(actorId)
+        ? new mongoose.Types.ObjectId(actorId)
+        : order.userId,
+    actorRole: actorRole || 'ADMIN',
+    action: 'OFFLINE_REFUND_SETTLED',
+    entityType: 'ORDER',
+    entityId: order._id,
+    metadata: {
+      refundId: refund._id,
+      amount: refund.amount,
+      mode: normalizedMode,
+      referenceId: cleanRef,
+      notes: notes?.trim() || undefined,
+    },
+  });
+
+  return refund;
 }

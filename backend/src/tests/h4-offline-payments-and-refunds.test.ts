@@ -13,7 +13,7 @@ import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
 import { Refund } from '../models/Refund';
 import { adminCreateOrderOnBehalf, markOrderManuallyPaid } from '../controllers/adminController';
-import { createInternalRefund } from '../services/payment/refundService';
+import { createInternalRefund, settleOfflineRefund } from '../services/payment/refundService';
 
 function mockRes() {
   const out: { statusCode: number; body: any } = { statusCode: 200, body: null };
@@ -221,6 +221,66 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
 
       const updatedOrder = await Order.findById(paidOrderId).lean();
       assert.equal(updatedOrder?.paymentStatus, 'REFUNDED');
+    }
+
+    // 6. Pending offline refund -> settleOfflineRefund with refund mode & refund UTR
+    {
+      const { res, out } = mockRes();
+      const utr2 = `UTR${suffix}654321`;
+      await adminCreateOrderOnBehalf(
+        {
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            customer: { name: 'H4 Customer', phone: `9811${suffix}` },
+            shippingAddress: {
+              fullName: 'H4 Customer',
+              phone: `9811${suffix}`,
+              addressLine1: '101 Civil Lines',
+              city: 'Raebareli',
+              state: 'Uttar Pradesh',
+              postalCode: '229001',
+            },
+            items: [{ productId: productId.toString(), variantId: variantId.toString(), quantity: 1 }],
+            paymentMode: 'PAID_UPI',
+            paymentReference: utr2,
+          },
+        } as any,
+        res
+      );
+      assert.equal(out.statusCode, 201);
+      const pendingOrderId = new mongoose.Types.ObjectId(out.body.data._id);
+      createdOrderIds.push(pendingOrderId);
+
+      const pendingRefund = await createInternalRefund({
+        orderId: pendingOrderId.toString(),
+        amount: 1200,
+        reason: 'Offline refund pending payout',
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+        offlineRefundDetails: { alreadyPaid: false },
+      });
+      assert.equal(pendingRefund.status, 'PENDING');
+      assert.equal((pendingRefund as any).refundMode, 'OFFLINE_MANUAL');
+
+      const settled = await settleOfflineRefund({
+        orderId: pendingOrderId.toString(),
+        refundId: pendingRefund._id.toString(),
+        paymentMode: 'BANK_TRANSFER',
+        referenceId: `NEFT${suffix}7777`,
+        notes: 'Transferred via NEFT',
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+      });
+      assert.equal(settled.status, 'PROCESSED');
+      assert.equal((settled as any).manualPaymentMode, 'BANK_TRANSFER');
+      assert.equal((settled as any).manualReferenceId, `NEFT${suffix}7777`);
+
+      const settledPayment = await Payment.findOne({ orderId: pendingOrderId }).lean();
+      assert.equal(settledPayment?.pendingRefundAmount, 0);
+      assert.equal(settledPayment?.refundedAmount, 1200);
+
+      const settledOrder = await Order.findById(pendingOrderId).lean();
+      assert.equal(settledOrder?.paymentStatus, 'REFUNDED');
     }
   } finally {
     await Refund.deleteMany({ orderId: { $in: createdOrderIds } });

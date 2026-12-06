@@ -2169,6 +2169,7 @@ export const adminCancelOrder = async (req: AuthRequest, res: Response) => {
       actorRole: req.user.role,
       reason: body.reason || 'Admin cancelled',
       source: 'ADMIN',
+      offlineRefundDetails: body.offlineRefundDetails,
     });
 
     const message = result.refund

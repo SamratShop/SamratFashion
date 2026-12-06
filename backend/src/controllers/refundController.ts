@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Refund } from '../models/Refund';
 import { AppError } from '../utils/AppError';
-import { createInternalRefund, reconcileUnknownRefund } from '../services/payment/refundService';
+import { createInternalRefund, reconcileUnknownRefund, settleOfflineRefund } from '../services/payment/refundService';
 
 interface AuthRequest extends Request {
   user?: {
@@ -57,12 +57,20 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
       amount: amount !== undefined && amount !== null ? Number(amount) : undefined,
       reason,
       actorId: req.user.id,
-      actorRole: req.user.role
+      actorRole: req.user.role,
+      offlineRefundDetails: req.body?.offlineRefundDetails,
     });
+
+    const msg =
+      refund.refundMode === 'OFFLINE_MANUAL'
+        ? refund.status === 'PROCESSED'
+          ? 'Offline refund recorded as paid.'
+          : 'Offline refund marked as pending manual payout.'
+        : 'Refund initiated successfully. Awaiting webhook confirmation.';
 
     res.status(200).json({
       success: true,
-      message: 'Refund initiated successfully. Awaiting webhook confirmation.',
+      message: msg,
       data: refund
     });
 
@@ -100,6 +108,7 @@ export const syncOrderRefunds = async (req: AuthRequest, res: Response) => {
     const pendingRefunds = await Refund.find({
       orderId,
       status: { $in: ['PROCESSING', 'PENDING', 'UNKNOWN'] },
+      refundMode: { $ne: 'OFFLINE_MANUAL' },
     });
 
     if (pendingRefunds.length === 0) {
@@ -154,6 +163,33 @@ export const syncOrderRefunds = async (req: AuthRequest, res: Response) => {
         refunds: updatedRefunds,
         results,
       },
+    });
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+export const settleOfflineOrderRefund = async (req: AuthRequest, res: Response) => {
+  try {
+    const orderId = req.params.id as string;
+    const refundId = req.params.refundId as string;
+    if (!req.user) throw new AppError('Unauthorized', 401);
+
+    const { paymentMode, referenceId, notes } = req.body || {};
+    const updated = await settleOfflineRefund({
+      orderId,
+      refundId,
+      paymentMode,
+      referenceId,
+      notes,
+      actorId: req.user.id,
+      actorRole: req.user.role,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Offline refund marked as paid.',
+      data: updated,
     });
   } catch (error: any) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
