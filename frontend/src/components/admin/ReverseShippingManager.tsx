@@ -5,7 +5,6 @@ import { api } from "@/lib/api";
 import { appConfirm } from "@/lib/dialog";
 import {
   selectReverseCouriers,
-  isQcCourierOption,
   type ReverseCourierOption,
 } from "@/lib/reverseCourierSelection";
 

@@ -6,6 +6,7 @@ import { PaymentAttempt } from '../../models/PaymentAttempt';
 import { Refund, IRefund } from '../../models/Refund';
 import { ReturnRequest, IReturnRequest } from '../../models/ReturnRequest';
 import { AuditLog } from '../../models/AuditLog';
+import { User } from '../../models/User';
 import { AppError } from '../../utils/AppError';
 import { isMockPaymentPermitted, razorpayProvider } from './RazorpayProvider';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
@@ -2600,17 +2601,7 @@ export const createInternalRefund = async ({
 }: CreateRefundParams): Promise<IRefund> => {
   const isCallerOwnedSession = Boolean(callerSession);
   const session = callerSession || (await mongoose.startSession());
-  const {
-    order,
-    payment,
-    attempt,
-    initialAttemptNumber,
-    refundAmount,
-    reservationFilter,
-    existingProcessedRefund,
-    existingPendingRefund,
-    existingFailedRefundToRetry,
-  } = await (async () => {
+  const initResult = await (async () => {
     try {
       const order = await Order.findById(orderId);
       if (!order) throw new AppError('Order not found', 404);
@@ -2639,6 +2630,93 @@ export const createInternalRefund = async ({
 
       if (payment.status !== 'CAPTURED') {
         throw new AppError('Refunds can only be processed for CAPTURED payments', 400);
+      }
+
+      const isOfflinePayment = Boolean(
+        payment.isOffline || (payment.provider && payment.provider !== 'RAZORPAY')
+      );
+      if (isOfflinePayment) {
+        if (!isCallerOwnedSession) {
+          await session.endSession().catch(() => {});
+        }
+        const remainingRefundable = Math.max(
+          0,
+          payment.amount - (payment.refundedAmount || 0) - (payment.pendingRefundAmount || 0)
+        );
+        const offlineRefundAmount =
+          typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+            ? Math.min(Math.round(amount), remainingRefundable)
+            : remainingRefundable;
+
+        if (offlineRefundAmount <= 0) {
+          throw new AppError('No refundable balance remaining for this offline-paid order', 400);
+        }
+
+        const actorUser =
+          actorId && mongoose.Types.ObjectId.isValid(actorId)
+            ? await User.findById(actorId).select('name').lean()
+            : null;
+
+        const offlineRefund = await new Refund({
+          orderId: order._id,
+          paymentId: payment._id,
+          userId: order.userId,
+          returnId: returnId ? new mongoose.Types.ObjectId(returnId) : undefined,
+          amount: offlineRefundAmount,
+          currency: payment.currency || 'INR',
+          status: 'PROCESSED',
+          reason: reason || 'Offline/Manual refund recorded',
+          refundMode: 'OFFLINE_MANUAL',
+          manualPaymentMode: payment.manualPaymentMode || payment.provider,
+          manualReferenceId: payment.manualReferenceId || `OFFLINE-REF-${Date.now()}`,
+          recordedByName: actorUser?.name || actorRole || 'Admin',
+          initiatedBy:
+            actorId && mongoose.Types.ObjectId.isValid(actorId)
+              ? new mongoose.Types.ObjectId(actorId)
+              : order.userId,
+          initiatedByRole: actorRole || 'ADMIN',
+          submissionState: 'CONFIRMED',
+          accountingSettlementStatus: 'COMPLETED',
+          processedAt: new Date(),
+        }).save();
+
+        payment.refundedAmount = (payment.refundedAmount || 0) + offlineRefundAmount;
+        if (payment.refundedAmount >= payment.amount) {
+          payment.status = 'REFUNDED';
+        }
+        await payment.save();
+
+        if (payment.refundedAmount >= payment.amount && order.paymentStatus === 'PAID') {
+          order.paymentStatus = 'REFUNDED';
+          await order.save();
+        }
+
+        if (returnId) {
+          await ReturnRequest.updateOne(
+            { _id: new mongoose.Types.ObjectId(returnId) },
+            { $set: { refundStatus: 'PROCESSED', refundId: offlineRefund._id } }
+          );
+        }
+
+        await AuditLog.create({
+          actorId:
+            actorId && mongoose.Types.ObjectId.isValid(actorId)
+              ? new mongoose.Types.ObjectId(actorId)
+              : order.userId,
+          actorRole: actorRole || 'ADMIN',
+          action: 'OFFLINE_REFUND_RECORDED',
+          entityType: 'ORDER',
+          entityId: order._id,
+          metadata: {
+            refundId: offlineRefund._id,
+            amount: offlineRefundAmount,
+            mode: offlineRefund.manualPaymentMode,
+            referenceId: offlineRefund.manualReferenceId,
+            reason,
+          },
+        });
+
+        return { offlineRefund };
       }
 
       const attempt = await PaymentAttempt.findOne({ paymentId: payment._id, status: 'CAPTURED' });
@@ -2825,6 +2903,22 @@ export const createInternalRefund = async ({
       throw preparationError;
     }
   })();
+
+  if ('offlineRefund' in initResult && initResult.offlineRefund) {
+    return initResult.offlineRefund;
+  }
+
+  const {
+    order,
+    payment,
+    attempt,
+    initialAttemptNumber,
+    refundAmount,
+    reservationFilter,
+    existingProcessedRefund,
+    existingPendingRefund,
+    existingFailedRefundToRetry,
+  } = initResult;
 
   if (existingProcessedRefund) {
     if (!isCallerOwnedSession && session) {

@@ -2440,31 +2440,39 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                           </span>
                         </div>
 
-                        {(payment?.razorpayPaymentId || paymentAttempts?.find((p: any) => p.razorpayPaymentId)?.razorpayPaymentId) ? (
-                          <div className="flex justify-between items-center">
-                            <span className="text-on-surface-variant text-[11px]">Payment ID:</span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-primary text-[11px] select-all">
-                                {payment?.razorpayPaymentId || paymentAttempts?.find((p: any) => p.razorpayPaymentId)?.razorpayPaymentId}
+                        {(() => {
+                          const displayPaymentRef =
+                            payment?.manualReferenceId ||
+                            payment?.razorpayPaymentId ||
+                            paymentAttempts?.find((p: any) => p.razorpayPaymentId)?.razorpayPaymentId;
+                          return displayPaymentRef ? (
+                            <div className="flex justify-between items-center">
+                              <span className="text-on-surface-variant text-[11px]">
+                                {payment?.isOffline ? "Manual Ref:" : "Payment ID:"}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyPaymentId(payment?.razorpayPaymentId || paymentAttempts?.find((p: any) => p.razorpayPaymentId)?.razorpayPaymentId)}
-                                className="p-1 hover:bg-surface-container rounded text-on-surface-variant transition-colors cursor-pointer"
-                                title="Copy Payment ID"
-                              >
-                                <span className="material-symbols-outlined text-[13px]">
-                                  {copiedPaymentId ? "check" : "content_copy"}
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-primary text-[11px] select-all">
+                                  {displayPaymentRef}
                                 </span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPaymentId(displayPaymentRef)}
+                                  className="p-1 hover:bg-surface-container rounded text-on-surface-variant transition-colors cursor-pointer"
+                                  title={payment?.isOffline ? "Copy Reference ID" : "Copy Payment ID"}
+                                >
+                                  <span className="material-symbols-outlined text-[13px]">
+                                    {copiedPaymentId ? "check" : "content_copy"}
+                                  </span>
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <div className="flex justify-between items-center text-on-surface-variant/60 text-[11px] italic">
-                            <span>Payment ID:</span>
-                            <span>Not available (Gateway ID pending)</span>
-                          </div>
-                        )}
+                          ) : (
+                            <div className="flex justify-between items-center text-on-surface-variant/60 text-[11px] italic">
+                              <span>Payment ID:</span>
+                              <span>Not available (Gateway ID pending)</span>
+                            </div>
+                          );
+                        })()}
 
                         {paymentAttempts?.[0]?.razorpayOrderId && (
                           <div className="flex justify-between items-center">
@@ -2666,7 +2674,15 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                                 </span>
                                 <span className="text-on-surface-variant block text-[11px]">
                                   {ref.reason || 'Partial / Full Refund'}
-                                  {ref.razorpayRefundId ? ` • ${ref.razorpayRefundId}` : ''}
+                                  {ref.refundMode === 'OFFLINE_MANUAL' ? (
+                                    <>
+                                      {` • Offline (${ref.manualPaymentMode || 'MANUAL'})`}
+                                      {ref.manualReferenceId ? ` • Ref: ${ref.manualReferenceId}` : ''}
+                                      {ref.recordedByName ? ` • By ${ref.recordedByName}` : ''}
+                                    </>
+                                  ) : (
+                                    ref.razorpayRefundId ? ` • ${ref.razorpayRefundId}` : ''
+                                  )}
                                 </span>
                                 {ref.failureReason && (
                                   <span className="text-error block text-[10px] mt-0.5">{ref.failureReason}</span>

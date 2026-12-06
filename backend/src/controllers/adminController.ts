@@ -2411,6 +2411,45 @@ export const syncOrderPaymentFromRazorpay = async (req: AuthRequest, res: Respon
 };
 
 /**
+ * Validates offline payment reference format per mode and enforces uniqueness across orders.
+ */
+async function validateOfflinePaymentReference(
+  mode: string,
+  referenceId: string,
+  excludeOrderId?: mongoose.Types.ObjectId
+): Promise<string> {
+  const ref = referenceId.trim();
+  const normalizedMode = mode.replace(/^PAID_/, '').toUpperCase();
+
+  if (normalizedMode === 'UPI' && !/^[A-Za-z0-9._-]{8,64}$/.test(ref)) {
+    throw new AppError('UPI payment requires a valid 8–64 character UTR / transaction reference.', 400, 'INVALID_PAYMENT_REFERENCE');
+  } else if (normalizedMode === 'BANK_TRANSFER' && !/^[A-Za-z0-9._-]{6,64}$/.test(ref)) {
+    throw new AppError('Bank transfer requires a valid 6–64 character NEFT/IMPS/RTGS UTR reference.', 400, 'INVALID_PAYMENT_REFERENCE');
+  } else if (normalizedMode === 'CASH' && !/^[A-Za-z0-9._\-\/ ]{4,64}$/.test(ref)) {
+    throw new AppError('Cash payment requires a valid 4–64 character receipt reference.', 400, 'INVALID_PAYMENT_REFERENCE');
+  } else if (normalizedMode === 'RAZORPAY_MANUAL' && !/^[A-Za-z0-9_-]{8,64}$/.test(ref)) {
+    throw new AppError('Razorpay manual reference must be 8–64 alphanumeric/underscore characters.', 400, 'INVALID_PAYMENT_REFERENCE');
+  }
+
+  const duplicate = await Payment.findOne({
+    ...(excludeOrderId ? { orderId: { $ne: excludeOrderId } } : {}),
+    $or: [{ manualReferenceId: ref }, { razorpayPaymentId: ref }],
+  })
+    .select('orderId')
+    .lean();
+
+  if (duplicate) {
+    throw new AppError(
+      'This payment reference / UTR ID has already been recorded for another order.',
+      409,
+      'DUPLICATE_PAYMENT_REFERENCE'
+    );
+  }
+
+  return ref;
+}
+
+/**
  * Super-Admin-only manual payment override (e.g., offline UPI, Bank Transfer, or Cash).
  */
 export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => {
@@ -2426,14 +2465,11 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
 
     const ALLOWED_MODES = ['UPI', 'BANK_TRANSFER', 'CASH', 'RAZORPAY_MANUAL'] as const;
     const rawMode = typeof req.body?.paymentMode === 'string' ? req.body.paymentMode.trim().toUpperCase() : '';
-    const referenceId = typeof req.body?.referenceId === 'string' ? req.body.referenceId.trim() : '';
+    const rawReferenceId = typeof req.body?.referenceId === 'string' ? req.body.referenceId.trim() : '';
     const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 500) : '';
 
     if (!ALLOWED_MODES.includes(rawMode as (typeof ALLOWED_MODES)[number])) {
       throw new AppError('Invalid paymentMode. Allowed: UPI, BANK_TRANSFER, CASH, RAZORPAY_MANUAL', 400);
-    }
-    if (referenceId.length < 4 || referenceId.length > 120) {
-      throw new AppError('Valid payment reference / UTR / receipt ID (4–120 chars) is required.', 400);
     }
 
     const order = await Order.findById(id);
@@ -2443,15 +2479,22 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     if (order.paymentStatus === 'PAID') {
       throw new AppError('Order is already marked as PAID.', 400);
     }
-    if (order.status === 'CANCELLED') {
-      throw new AppError('Cannot mark a cancelled order as PAID.', 400);
+    if (order.status === 'EXPIRED' || order.status === 'CANCELLED') {
+      throw new AppError(`Cannot mark an ${order.status} order as PAID.`, 400, 'INVALID_ORDER_STATE');
     }
+
+    const referenceId = await validateOfflinePaymentReference(rawMode, rawReferenceId, order._id);
 
     const existingPayment = await Payment.findOne({ orderId: order._id });
     if (existingPayment) {
       existingPayment.status = 'CAPTURED';
       existingPayment.provider = rawMode;
-      existingPayment.razorpayPaymentId = referenceId;
+      existingPayment.isOffline = rawMode !== 'RAZORPAY_MANUAL';
+      existingPayment.manualPaymentMode = rawMode;
+      existingPayment.manualReferenceId = referenceId;
+      if (rawMode === 'RAZORPAY_MANUAL') {
+        existingPayment.razorpayPaymentId = referenceId;
+      }
       await existingPayment.save();
     } else {
       await Payment.create({
@@ -2461,7 +2504,10 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
         currency: order.currency || 'INR',
         status: 'CAPTURED',
         provider: rawMode,
-        razorpayPaymentId: referenceId,
+        isOffline: rawMode !== 'RAZORPAY_MANUAL',
+        manualPaymentMode: rawMode,
+        manualReferenceId: referenceId,
+        ...(rawMode === 'RAZORPAY_MANUAL' ? { razorpayPaymentId: referenceId } : {}),
       });
     }
 
@@ -2469,10 +2515,15 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     const previousStatus = order.status;
     order.paymentStatus = 'PAID';
     order.paymentMethod = rawMode;
-    if (order.status === 'PENDING' || order.status === 'EXPIRED') {
+    if (order.status === 'PENDING') {
       order.status = 'CONFIRMED';
     }
     await order.save();
+
+    if (order.couponId) {
+      const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
+      await confirmCouponReservation(order._id).catch(() => {});
+    }
 
     await AuditLog.create({
       actorId: req.user.id,
@@ -2614,10 +2665,8 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
     }
 
     const isPrepaidOffline = mode !== 'PENDING';
-    const refId = typeof paymentReference === 'string' ? paymentReference.trim() : '';
-    if (isPrepaidOffline && refId.length < 4) {
-      throw new AppError('Payment reference / UTR ID (min 4 chars) is required for paid orders.', 400);
-    }
+    const rawRefId = typeof paymentReference === 'string' ? paymentReference.trim() : '';
+    const refId = isPrepaidOffline ? await validateOfflinePaymentReference(mode, rawRefId) : '';
 
     // 1. Find or create customer user
     let targetUser = await User.findOne({
@@ -2765,6 +2814,10 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         orderId: createdOrder._id,
         discountAmount: discount,
       });
+      if (isPrepaidOffline) {
+        const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
+        await confirmCouponReservation(createdOrder._id).catch(() => {});
+      }
     }
 
     if (isPrepaidOffline) {
@@ -2775,7 +2828,9 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         currency: 'INR',
         status: 'CAPTURED',
         provider: offlineMethod,
-        razorpayPaymentId: refId,
+        isOffline: true,
+        manualPaymentMode: offlineMethod,
+        manualReferenceId: refId,
       });
     }
 

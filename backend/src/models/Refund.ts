@@ -15,6 +15,10 @@ export interface IRefund extends Document {
   failureReason?: string;
   razorpayPaymentId?: string;
   razorpayRefundId?: string;
+  refundMode?: 'RAZORPAY' | 'OFFLINE_MANUAL';
+  manualReferenceId?: string;
+  manualPaymentMode?: string;
+  recordedByName?: string;
   initiatedBy: Types.ObjectId;
   initiatedByRole: string;
   submissionState?: 'INTENT_CREATED' | 'SUBMISSION_PENDING' | 'SUBMITTED' | 'RESPONSE_RECEIVED' | 'CONFIRMED';
@@ -52,6 +56,10 @@ const refundSchema = new Schema<IRefund>({
   failureReason: { type: String },
   razorpayPaymentId: { type: String },
   razorpayRefundId: { type: String, unique: true, sparse: true, index: true },
+  refundMode: { type: String, enum: ['RAZORPAY', 'OFFLINE_MANUAL'], default: 'RAZORPAY' },
+  manualReferenceId: { type: String, trim: true },
+  manualPaymentMode: { type: String, trim: true },
+  recordedByName: { type: String, trim: true },
   initiatedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   initiatedByRole: { type: String, required: true },
   submissionState: {

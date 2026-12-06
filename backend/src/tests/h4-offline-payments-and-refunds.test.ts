@@ -1,0 +1,233 @@
+process.env.NODE_ENV = 'test';
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
+import dotenv from 'dotenv';
+dotenv.config({ path: '../.env' });
+dotenv.config();
+
+import { connectSafeTestDb, createTestProduct } from './testHelpers';
+import { User, UserRole } from '../models/User';
+import { Order } from '../models/Order';
+import { Payment } from '../models/Payment';
+import { Refund } from '../models/Refund';
+import { adminCreateOrderOnBehalf, markOrderManuallyPaid } from '../controllers/adminController';
+import { createInternalRefund } from '../services/payment/refundService';
+
+function mockRes() {
+  const out: { statusCode: number; body: any } = { statusCode: 200, body: null };
+  const res: any = {
+    status(code: number) {
+      out.statusCode = code;
+      return res;
+    },
+    json(payload: any) {
+      out.body = payload;
+      return res;
+    },
+  };
+  return { res, out };
+}
+
+test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, and offline manual refund path', async () => {
+  await connectSafeTestDb();
+
+  const suffix = Date.now().toString().slice(-6);
+  const adminUser = await User.create({
+    name: 'H4 Super Admin',
+    email: `h4-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+
+  const customerUser = await User.create({
+    name: 'H4 Customer',
+    email: `h4-cust-${suffix}@test.local`,
+    phone: `9811${suffix}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  const { productId, variantIds } = await createTestProduct({
+    name: `H4 Nehru ${suffix}`,
+    basePrice: 1200,
+    variants: [
+      { size: 'M', color: 'Sage Green', stock: 15, additionalPrice: 0, isAvailable: true },
+    ],
+  });
+  const variantId = variantIds[0];
+
+  const validUtr = `UTR${suffix}123456`; // alphanumeric >= 12 chars
+  const createdOrderIds: mongoose.Types.ObjectId[] = [];
+
+  try {
+    // 1. Invalid UPI reference is rejected
+    {
+      const { res, out } = mockRes();
+      await adminCreateOrderOnBehalf(
+        {
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            customer: { name: 'H4 Customer', phone: `9811${suffix}` },
+            shippingAddress: {
+              fullName: 'H4 Customer',
+              phone: `9811${suffix}`,
+              addressLine1: '101 Civil Lines',
+              city: 'Raebareli',
+              state: 'Uttar Pradesh',
+              postalCode: '229001',
+            },
+            items: [{ productId: productId.toString(), variantId: variantId.toString(), quantity: 1 }],
+            paymentMode: 'PAID_UPI',
+            paymentReference: 'bad', // too short
+          },
+        } as any,
+        res
+      );
+      assert.equal(out.statusCode, 400, 'Short/invalid UPI UTR must be rejected with 400');
+    }
+
+    // 2. Valid PAID_UPI assisted order succeeds & creates offline Payment
+    let paidOrderId!: mongoose.Types.ObjectId;
+    {
+      const { res, out } = mockRes();
+      await adminCreateOrderOnBehalf(
+        {
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            customer: { name: 'H4 Customer', phone: `9811${suffix}` },
+            shippingAddress: {
+              fullName: 'H4 Customer',
+              phone: `9811${suffix}`,
+              addressLine1: '101 Civil Lines',
+              city: 'Raebareli',
+              state: 'Uttar Pradesh',
+              postalCode: '229001',
+            },
+            items: [{ productId: productId.toString(), variantId: variantId.toString(), quantity: 1 }],
+            paymentMode: 'PAID_UPI',
+            paymentReference: validUtr,
+          },
+        } as any,
+        res
+      );
+      assert.equal(out.statusCode, 201, `Expected 201, got ${out.statusCode}: ${JSON.stringify(out.body)}`);
+      paidOrderId = new mongoose.Types.ObjectId(out.body.data._id);
+      createdOrderIds.push(paidOrderId);
+
+      const payment = await Payment.findOne({ orderId: paidOrderId }).lean();
+      assert.ok(payment, 'Payment record should exist');
+      assert.equal((payment as any).isOffline, true);
+      assert.equal((payment as any).manualPaymentMode, 'UPI');
+      assert.equal((payment as any).manualReferenceId, validUtr);
+      assert.equal(payment!.razorpayPaymentId, undefined);
+    }
+
+    // 3. Duplicate payment reference on another order is rejected
+    {
+      const { res, out } = mockRes();
+      await adminCreateOrderOnBehalf(
+        {
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            customer: { name: 'H4 Customer', phone: `9811${suffix}` },
+            shippingAddress: {
+              fullName: 'H4 Customer',
+              phone: `9811${suffix}`,
+              addressLine1: '101 Civil Lines',
+              city: 'Raebareli',
+              state: 'Uttar Pradesh',
+              postalCode: '229001',
+            },
+            items: [{ productId: productId.toString(), variantId: variantId.toString(), quantity: 1 }],
+            paymentMode: 'PAID_UPI',
+            paymentReference: validUtr, // duplicate!
+          },
+        } as any,
+        res
+      );
+      assert.equal(out.statusCode, 409, 'Duplicate payment reference across orders must be rejected with 409');
+    }
+
+    // 4. markOrderManuallyPaid refuses EXPIRED orders
+    {
+      const expiredOrder = await new Order({
+        orderNumber: `SF-H4-EXP-${suffix}`,
+        userId: customerUser._id,
+        items: [
+          {
+            productId,
+            variantId,
+            productName: `H4 Nehru ${suffix}`,
+            sku: `SKU-H4-${suffix}`,
+            selectedSize: 'M',
+            selectedColor: 'Sage Green',
+            productImage: 'https://example.com/test.jpg',
+            unitPrice: 1200,
+            quantity: 1,
+            lineTotal: 1200,
+          },
+        ],
+        shippingAddress: {
+          fullName: 'H4 Customer',
+          phone: `9811${suffix}`,
+          addressLine1: '101 Civil Lines',
+          city: 'Raebareli',
+          state: 'Uttar Pradesh',
+          postalCode: '229001',
+          country: 'India',
+        },
+        subtotal: 1200,
+        discount: 0,
+        shipping: 0,
+        total: 1200,
+        status: 'EXPIRED',
+        paymentStatus: 'PENDING',
+        paymentMethod: 'RAZORPAY',
+        trackingTokenHash: `h4exp_${suffix}`,
+        trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+      }).save();
+      createdOrderIds.push(expiredOrder._id);
+
+      const { res, out } = mockRes();
+      await markOrderManuallyPaid(
+        {
+          params: { id: expiredOrder._id.toString() },
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            paymentMode: 'UPI',
+            referenceId: `UTR${suffix}999999`,
+          },
+        } as any,
+        res
+      );
+      assert.equal(out.statusCode, 400, 'EXPIRED order must not be resurrected by markOrderManuallyPaid');
+    }
+
+    // 5. Offline refund path succeeds without Razorpay PaymentAttempt
+    {
+      const refund = await createInternalRefund({
+        orderId: paidOrderId.toString(),
+        amount: 1200,
+        reason: 'Customer cancelled offline UPI order',
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+      });
+
+      assert.equal(refund.status, 'PROCESSED');
+      assert.equal((refund as any).refundMode, 'OFFLINE_MANUAL');
+      assert.equal((refund as any).manualPaymentMode, 'UPI');
+      assert.equal((refund as any).manualReferenceId, validUtr);
+      assert.equal((refund as any).recordedByName, 'H4 Super Admin');
+
+      const updatedOrder = await Order.findById(paidOrderId).lean();
+      assert.equal(updatedOrder?.paymentStatus, 'REFUNDED');
+    }
+  } finally {
+    await Refund.deleteMany({ orderId: { $in: createdOrderIds } });
+    await Payment.deleteMany({ orderId: { $in: createdOrderIds } });
+    await Order.deleteMany({ _id: { $in: createdOrderIds } });
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+    await mongoose.connection.collection('products').deleteOne({ _id: new mongoose.Types.ObjectId(productId) });
+    await mongoose.disconnect();
+  }
+});

@@ -32,6 +32,9 @@ export interface IPayment extends Document {
   refundReservations: IRefundReservation[];
   settledRefunds?: IPaymentSettledRefund[];
   razorpayPaymentId?: string;
+  isOffline?: boolean;
+  manualPaymentMode?: string;
+  manualReferenceId?: string;
   reconciliationRequired?: boolean;
   reconciliationReason?: string;
   createdAt: Date;
@@ -80,6 +83,9 @@ const paymentSchema = new Schema<IPayment>({
     }
   ],
   razorpayPaymentId: { type: String },
+  isOffline: { type: Boolean, default: false },
+  manualPaymentMode: { type: String, trim: true },
+  manualReferenceId: { type: String, trim: true, index: true, sparse: true },
   reconciliationRequired: { type: Boolean, default: false },
   reconciliationReason: { type: String },
 }, { timestamps: true });
