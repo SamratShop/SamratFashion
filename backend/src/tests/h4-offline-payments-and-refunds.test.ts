@@ -12,7 +12,7 @@ import { User, UserRole } from '../models/User';
 import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
 import { Refund } from '../models/Refund';
-import { adminCreateOrderOnBehalf, markOrderManuallyPaid } from '../controllers/adminController';
+import { adminCreateOrderOnBehalf, markOrderManuallyPaid, adminCancelOrderItems } from '../controllers/adminController';
 import { createInternalRefund, settleOfflineRefund } from '../services/payment/refundService';
 
 function mockRes() {
@@ -304,6 +304,140 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
 
       const settledOrder = await Order.findById(pendingOrderId).lean();
       assert.equal(settledOrder?.paymentStatus, 'REFUNDED');
+
+      // 7. Duplicate refund UTR across offline refunds is rejected with 409
+      await assert.rejects(
+        () =>
+          createInternalRefund({
+            orderId: paidOrderId.toString(),
+            amount: 100,
+            reason: 'Duplicate UTR attempt',
+            actorId: adminUser._id.toString(),
+            actorRole: UserRole.SUPER_ADMIN,
+            offlineRefundDetails: {
+              alreadyPaid: true,
+              mode: 'BANK_TRANSFER',
+              referenceId: `NEFT${suffix}7777`,
+            },
+          }),
+        (err: any) => err?.statusCode === 409 || err?.statusCode === 400
+      );
+    }
+
+    // 8. adminCancelOrderItems passes offlineRefundDetails (PENDING & PROCESSED)
+    {
+      const { res, out } = mockRes();
+      const utr3 = `UTR${suffix}888888`;
+      await adminCreateOrderOnBehalf(
+        {
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            customer: { name: 'H4 Customer', phone: `9811${suffix}` },
+            shippingAddress: {
+              fullName: 'H4 Customer',
+              phone: `9811${suffix}`,
+              addressLine1: '101 Civil Lines',
+              city: 'Raebareli',
+              state: 'Uttar Pradesh',
+              postalCode: '229001',
+            },
+            items: [{ productId: productId.toString(), variantId: variantId.toString(), quantity: 2 }],
+            paymentMode: 'PAID_UPI',
+            paymentReference: utr3,
+          },
+        } as any,
+        res
+      );
+      assert.equal(out.statusCode, 201);
+      const partialOrderId = new mongoose.Types.ObjectId(out.body.data._id);
+      createdOrderIds.push(partialOrderId);
+      const itemId = out.body.data.items[0]._id;
+
+      const cancelRes = mockRes();
+      await adminCancelOrderItems(
+        {
+          params: { id: partialOrderId.toString() },
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          headers: {},
+          body: {
+            items: [{ itemId, quantity: 1 }],
+            reason: 'Customer reduced qty',
+            offlineRefundDetails: {
+              alreadyPaid: false,
+            },
+          },
+        } as any,
+        cancelRes.res
+      );
+      assert.equal(cancelRes.out.statusCode, 200);
+      assert.equal(cancelRes.out.body.refund?.status, 'PENDING');
+      assert.equal(cancelRes.out.body.refund?.refundMode, 'OFFLINE_MANUAL');
+    }
+
+    // 9. RAZORPAY_MANUAL routes to Razorpay gateway path (throws 400 if razorpayPaymentId missing, never OFFLINE_MANUAL)
+    {
+      const rzpManualOrder = await new Order({
+        orderNumber: `SF-H4-RZP-${suffix}`,
+        userId: customerUser._id,
+        items: [
+          {
+            productId,
+            variantId,
+            productName: `H4 Nehru ${suffix}`,
+            sku: `SKU-H4-RZP-${suffix}`,
+            selectedSize: 'M',
+            selectedColor: 'Sage Green',
+            productImage: 'https://example.com/test.jpg',
+            unitPrice: 1200,
+            quantity: 1,
+            lineTotal: 1200,
+          },
+        ],
+        shippingAddress: {
+          fullName: 'H4 Customer',
+          phone: `9811${suffix}`,
+          addressLine1: '101 Civil Lines',
+          city: 'Raebareli',
+          state: 'Uttar Pradesh',
+          postalCode: '229001',
+          country: 'India',
+        },
+        subtotal: 1200,
+        discount: 0,
+        shipping: 0,
+        total: 1200,
+        status: 'CONFIRMED',
+        paymentStatus: 'PAID',
+        paymentMethod: 'RAZORPAY_MANUAL',
+        trackingTokenHash: `h4rzp_${suffix}`,
+        trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+      }).save();
+      createdOrderIds.push(rzpManualOrder._id);
+
+      await Payment.create({
+        orderId: rzpManualOrder._id,
+        userId: customerUser._id,
+        amount: 1200,
+        currency: 'INR',
+        status: 'CAPTURED',
+        provider: 'RAZORPAY_MANUAL',
+        isOffline: false,
+        manualPaymentMode: 'RAZORPAY_MANUAL',
+        manualReferenceId: `RZP_MAN_${suffix}`,
+        // intentionally omit razorpayPaymentId to verify gateway path (400) instead of OFFLINE_MANUAL fallback
+      });
+
+      await assert.rejects(
+        () =>
+          createInternalRefund({
+            orderId: rzpManualOrder._id.toString(),
+            amount: 1200,
+            reason: 'RAZORPAY_MANUAL gateway check',
+            actorId: adminUser._id.toString(),
+            actorRole: UserRole.SUPER_ADMIN,
+          }),
+        (err: any) => err?.statusCode === 400 && /Valid Razorpay Payment ID not found/i.test(err?.message || '')
+      );
     }
   } finally {
     await Refund.deleteMany({ orderId: { $in: createdOrderIds } });

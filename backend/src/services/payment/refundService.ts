@@ -2742,28 +2742,39 @@ export const createInternalRefund = async ({
           ? ` (${offlineRefundDetails.notes.trim().slice(0, 200)})`
           : '';
 
-        const offlineRefund = await new Refund({
-          orderId: order._id,
-          paymentId: payment._id,
-          userId: order.userId,
-          returnId: returnId ? new mongoose.Types.ObjectId(returnId) : undefined,
-          amount: offlineRefundAmount,
-          currency: payment.currency || 'INR',
-          status: alreadyPaid ? 'PROCESSED' : 'PENDING',
-          reason: `${reason || 'Offline/Manual refund recorded'}${noteSuffix}`,
-          refundMode: 'OFFLINE_MANUAL',
-          manualPaymentMode: refundModeChoice,
-          manualReferenceId: refundReferenceId,
-          recordedByName: actorUser?.name || actorRole || 'Admin',
-          initiatedBy:
-            actorId && mongoose.Types.ObjectId.isValid(actorId)
-              ? new mongoose.Types.ObjectId(actorId)
-              : order.userId,
-          initiatedByRole: actorRole || 'ADMIN',
-          submissionState: alreadyPaid ? 'CONFIRMED' : 'INTENT_CREATED',
-          accountingSettlementStatus: alreadyPaid ? 'COMPLETED' : 'PENDING',
-          ...(alreadyPaid ? { processedAt: new Date() } : {}),
-        }).save();
+        let offlineRefund: IRefund;
+        try {
+          offlineRefund = await new Refund({
+            orderId: order._id,
+            paymentId: payment._id,
+            userId: order.userId,
+            returnId: returnId ? new mongoose.Types.ObjectId(returnId) : undefined,
+            amount: offlineRefundAmount,
+            currency: payment.currency || 'INR',
+            status: alreadyPaid ? 'PROCESSED' : 'PENDING',
+            reason: `${reason || 'Offline/Manual refund recorded'}${noteSuffix}`,
+            refundMode: 'OFFLINE_MANUAL',
+            manualPaymentMode: refundModeChoice,
+            manualReferenceId: refundReferenceId,
+            recordedByName: actorUser?.name || actorRole || 'Admin',
+            initiatedBy:
+              actorId && mongoose.Types.ObjectId.isValid(actorId)
+                ? new mongoose.Types.ObjectId(actorId)
+                : order.userId,
+            initiatedByRole: actorRole || 'ADMIN',
+            submissionState: alreadyPaid ? 'CONFIRMED' : 'INTENT_CREATED',
+            accountingSettlementStatus: alreadyPaid ? 'COMPLETED' : 'PENDING',
+            ...(alreadyPaid ? { processedAt: new Date() } : {}),
+          }).save();
+        } catch (saveErr: any) {
+          if (saveErr?.code === 11000 && refundReferenceId) {
+            throw new AppError(
+              `Refund reference "${refundReferenceId}" has already been recorded on another refund.`,
+              409
+            );
+          }
+          throw saveErr;
+        }
 
         if (alreadyPaid) {
           payment.refundedAmount = (payment.refundedAmount || 0) + offlineRefundAmount;
@@ -5030,7 +5041,17 @@ export async function settleOfflineRefund(params: {
   if (notes && notes.trim()) {
     refund.reason = `${refund.reason} (Settled: ${notes.trim().slice(0, 200)})`;
   }
-  await refund.save();
+  try {
+    await refund.save();
+  } catch (saveErr: any) {
+    if (saveErr?.code === 11000) {
+      throw new AppError(
+        `Refund reference "${cleanRef}" has already been recorded on another refund.`,
+        409
+      );
+    }
+    throw saveErr;
+  }
 
   payment.pendingRefundAmount = Math.max(0, (payment.pendingRefundAmount || 0) - refund.amount);
   payment.refundedAmount = (payment.refundedAmount || 0) + refund.amount;

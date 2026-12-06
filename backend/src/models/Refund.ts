@@ -113,5 +113,18 @@ refundSchema.index(
   }
 );
 
+// Atomic uniqueness for OFFLINE_MANUAL refund UTR / reference IDs
+refundSchema.index(
+  { manualReferenceId: 1 },
+  {
+    unique: true,
+    name: 'uniq_offline_manual_refund_ref',
+    partialFilterExpression: {
+      refundMode: 'OFFLINE_MANUAL',
+      manualReferenceId: { $exists: true, $type: 'string' }
+    }
+  }
+);
+
 
 export const Refund = mongoose.model<IRefund>('Refund', refundSchema);
