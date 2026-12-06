@@ -542,7 +542,10 @@ test('H4-race-11000: uniq_offline_manual_refund_ref index rejects direct duplica
       (err: any) => err?.code === 11000
     );
 
-    // 2. Two concurrent settleOfflineRefund calls on different PENDING refunds with the SAME UTR -> 1 wins, 1 gets 409
+    // 2. Duplicate-UTR concurrent race test (Option a): two concurrent settles on different PENDING refunds
+    // with the SAME UTR. The loser may fail at either assertDistinctOfflineRefundReference's findOne (409)
+    // or the 11000 partial unique index (409) — the guarantee proven is the 1-winner / 1-loser 409 outcome.
+    // (Part 1 above proves the 11000 index directly; H4-race-settle below proves the atomic PENDING claim with different UTRs.)
     const oA = await new Order({
       orderNumber: `SF-RACE-A-${suffix}`,
       userId: customerUser._id,
@@ -828,6 +831,158 @@ test('H4-race-settle: concurrent settleOfflineRefund on the same PENDING refund 
     }
     await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
   }
+});
+
+test('H4-settle-atomicity: failure after Refund claim rolls back cleanly leaving PENDING refund and untouched Payment/Order', async () => {
+  await connectSafeTestDb();
+
+  const suffix = `A1_${Date.now().toString().slice(-6)}`;
+  const adminUser = await User.create({
+    name: 'H4 Atomicity Admin',
+    email: `h4-atom-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+  const customerUser = await User.create({
+    name: 'H4 Atomicity Cust',
+    email: `h4-atom-cust-${suffix}@test.local`,
+    phone: `9855${Date.now().toString().slice(-6)}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  let orderId!: mongoose.Types.ObjectId;
+  const origPaymentFindOneAndUpdate = Payment.findOneAndUpdate.bind(Payment);
+
+  try {
+    const order = await new Order({
+      orderNumber: `SF-ATOM-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Atomicity Item',
+          sku: `SKU-AT-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          productImage: 'https://example.com/at.jpg',
+          unitPrice: 1200,
+          quantity: 1,
+          lineTotal: 1200,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Atomicity Cust',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 1200,
+      discount: 0,
+      shipping: 0,
+      total: 1200,
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `at_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+    orderId = order._id;
+
+    const payment = await Payment.create({
+      orderId: order._id,
+      userId: customerUser._id,
+      amount: 1200,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYAT_${suffix}`,
+      pendingRefundAmount: 1200,
+      refundedAmount: 0,
+    });
+
+    const pendingRefund = await new Refund({
+      orderId: order._id,
+      paymentId: payment._id,
+      userId: customerUser._id,
+      amount: 1200,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Atomicity failure check',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    // Force Payment.findOneAndUpdate to throw AFTER Refund.findOneAndUpdate claims the refund
+    (Payment as any).findOneAndUpdate = async () => {
+      throw new Error('Simulated Payment update crash');
+    };
+
+    await assert.rejects(
+      () =>
+        settleOfflineRefund({
+          orderId: order._id.toString(),
+          refundId: pendingRefund._id.toString(),
+          paymentMode: 'BANK_TRANSFER',
+          referenceId: `REFAT_${suffix}`,
+          actorId: adminUser._id.toString(),
+          actorRole: UserRole.SUPER_ADMIN,
+        }),
+      (err: any) => /Simulated Payment update crash/.test(err?.message || '')
+    );
+
+    const afterRefund = await Refund.findById(pendingRefund._id).lean();
+    assert.equal(afterRefund?.status, 'PENDING', 'Refund status must roll back to PENDING');
+    assert.equal((afterRefund as any)?.manualReferenceId, undefined, 'manualReferenceId must be unset on rollback');
+    assert.equal(afterRefund?.processedAt, undefined, 'processedAt must be unset on rollback');
+
+    const afterPayment = await Payment.findById(payment._id).lean();
+    assert.equal(afterPayment?.pendingRefundAmount, 1200, 'pendingRefundAmount must remain untouched');
+    assert.equal(afterPayment?.refundedAmount, 0, 'refundedAmount must remain untouched');
+    assert.equal(afterPayment?.status, 'CAPTURED', 'Payment status must remain CAPTURED');
+
+    const afterOrder = await Order.findById(order._id).lean();
+    assert.equal(afterOrder?.paymentStatus, 'PAID', 'Order paymentStatus must remain PAID');
+  } finally {
+    (Payment as any).findOneAndUpdate = origPaymentFindOneAndUpdate;
+    if (orderId) {
+      await Refund.deleteMany({ orderId });
+      await Payment.deleteMany({ orderId });
+      await Order.deleteOne({ _id: orderId });
+    }
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+  }
+});
+
+test('H4-init-index: db.ts Refund.init() startup path exposes uniq_offline_manual_refund_ref with expected partial filter', async () => {
+  await connectSafeTestDb();
+
+  // Exercise the same Refund.init() call db.ts runs at startup
+  try {
+    await Refund.init();
+  } catch (err: any) {
+    // If an unrelated legacy index (e.g. uniq_return_attempt) in the shared test DB fails on stale data,
+    // fail if the error is on uniq_offline_manual_refund_ref itself.
+    if (/uniq_offline_manual_refund_ref/i.test(err?.message || '')) {
+      throw err;
+    }
+  }
+
+  const indexes = await Refund.collection.indexes();
+  const idx = indexes.find((i: any) => i.name === 'uniq_offline_manual_refund_ref');
+  assert.ok(idx, 'uniq_offline_manual_refund_ref index must exist on refunds collection');
+  assert.equal(idx.unique, true);
+  assert.deepEqual(idx.key, { manualReferenceId: 1 });
+  assert.deepEqual(idx.partialFilterExpression, {
+    refundMode: 'OFFLINE_MANUAL',
+    manualReferenceId: { $exists: true, $type: 'string' },
+  });
 });
 
 test.after(async () => {

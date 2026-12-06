@@ -10,6 +10,7 @@ import { User } from '../../models/User';
 import { AppError } from '../../utils/AppError';
 import { isMockPaymentPermitted, razorpayProvider } from './RazorpayProvider';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
+import { isTransactionSupported } from '../coupon/couponReservationService';
 export interface OfflineRefundDetails {
   alreadyPaid: boolean;
   mode?: 'UPI' | 'BANK_TRANSFER' | 'CASH';
@@ -5033,99 +5034,169 @@ export async function settleOfflineRefund(params: {
       ? await User.findById(actorId).select('name').lean()
       : null;
 
-  let refund: IRefund | null;
-  try {
-    refund = await Refund.findOneAndUpdate(
-      {
-        _id: existing._id,
-        orderId,
-        refundMode: 'OFFLINE_MANUAL',
-        status: 'PENDING',
-      },
-      {
-        $set: {
-          status: 'PROCESSED',
-          manualPaymentMode: normalizedMode,
-          manualReferenceId: cleanRef,
-          recordedByName: actorUser?.name || actorRole || 'Admin',
-          submissionState: 'CONFIRMED',
-          accountingSettlementStatus: 'COMPLETED',
-          processedAt: new Date(),
-          ...(notes && notes.trim()
-            ? { reason: `${existing.reason} (Settled: ${notes.trim().slice(0, 200)})` }
-            : {}),
+  let claimedRefundForCompensation: IRefund | null = null;
+
+  const executeSettleCore = async (txSession?: mongoose.ClientSession): Promise<IRefund> => {
+    let refund: IRefund | null;
+    try {
+      refund = await Refund.findOneAndUpdate(
+        {
+          _id: existing._id,
+          orderId,
+          refundMode: 'OFFLINE_MANUAL',
+          status: 'PENDING',
         },
-      },
-      { returnDocument: 'after' }
-    );
-  } catch (saveErr: any) {
-    if (saveErr?.code === 11000) {
+        {
+          $set: {
+            status: 'PROCESSED',
+            manualPaymentMode: normalizedMode,
+            manualReferenceId: cleanRef,
+            recordedByName: actorUser?.name || actorRole || 'Admin',
+            submissionState: 'CONFIRMED',
+            accountingSettlementStatus: 'COMPLETED',
+            processedAt: new Date(),
+            ...(notes && notes.trim()
+              ? { reason: `${existing.reason} (Settled: ${notes.trim().slice(0, 200)})` }
+              : {}),
+          },
+        },
+        { returnDocument: 'after', session: txSession || undefined }
+      );
+    } catch (saveErr: any) {
+      if (saveErr?.code === 11000) {
+        throw new AppError(
+          `Refund reference "${cleanRef}" has already been recorded on another refund.`,
+          409
+        );
+      }
+      throw saveErr;
+    }
+
+    if (!refund) {
       throw new AppError(
-        `Refund reference "${cleanRef}" has already been recorded on another refund.`,
+        'This offline refund has already been settled or is no longer PENDING.',
         409
       );
     }
-    throw saveErr;
-  }
 
-  if (!refund) {
-    throw new AppError(
-      'This offline refund has already been settled or is no longer PENDING.',
-      409
-    );
-  }
+    if (!txSession) {
+      claimedRefundForCompensation = refund;
+    }
 
-  const updatedPayment = await Payment.findOneAndUpdate(
-    { _id: payment._id },
-    [
-      {
-        $set: {
-          pendingRefundAmount: {
-            $max: [0, { $subtract: [{ $ifNull: ['$pendingRefundAmount', 0] }, refund.amount] }],
-          },
-          refundedAmount: {
-            $add: [{ $ifNull: ['$refundedAmount', 0] }, refund.amount],
+    const updatedPayment = await Payment.findOneAndUpdate(
+      { _id: payment._id },
+      [
+        {
+          $set: {
+            pendingRefundAmount: {
+              $max: [0, { $subtract: [{ $ifNull: ['$pendingRefundAmount', 0] }, refund.amount] }],
+            },
+            refundedAmount: {
+              $add: [{ $ifNull: ['$refundedAmount', 0] }, refund.amount],
+            },
           },
         },
-      },
-    ],
-    { returnDocument: 'after', updatePipeline: true }
-  );
-
-  if (updatedPayment && updatedPayment.refundedAmount >= updatedPayment.amount) {
-    if (updatedPayment.status !== 'REFUNDED') {
-      await Payment.updateOne({ _id: updatedPayment._id }, { $set: { status: 'REFUNDED' } });
-    }
-    if (order.paymentStatus === 'PAID') {
-      order.paymentStatus = 'REFUNDED';
-      await order.save();
-    }
-  }
-
-  if (refund.returnId) {
-    await ReturnRequest.updateOne(
-      { _id: refund.returnId },
-      { $set: { refundStatus: 'PROCESSED', refundId: refund._id } }
+      ],
+      { returnDocument: 'after', updatePipeline: true, session: txSession || undefined }
     );
+
+    if (!updatedPayment) {
+      throw new AppError('Payment record not found during settlement', 404);
+    }
+
+    if (updatedPayment.refundedAmount >= updatedPayment.amount) {
+      if (updatedPayment.status !== 'REFUNDED') {
+        await Payment.updateOne(
+          { _id: updatedPayment._id },
+          { $set: { status: 'REFUNDED' } },
+          { session: txSession || undefined }
+        );
+      }
+      if (order.paymentStatus === 'PAID') {
+        await Order.updateOne(
+          { _id: order._id, paymentStatus: 'PAID' },
+          { $set: { paymentStatus: 'REFUNDED' } },
+          { session: txSession || undefined }
+        );
+      }
+    }
+
+    if (refund.returnId) {
+      await ReturnRequest.updateOne(
+        { _id: refund.returnId },
+        { $set: { refundStatus: 'PROCESSED', refundId: refund._id } },
+        { session: txSession || undefined }
+      );
+    }
+
+    await AuditLog.create(
+      [
+        {
+          actorId:
+            actorId && mongoose.Types.ObjectId.isValid(actorId)
+              ? new mongoose.Types.ObjectId(actorId)
+              : order.userId,
+          actorRole: actorRole || 'ADMIN',
+          action: 'OFFLINE_REFUND_SETTLED',
+          entityType: 'ORDER',
+          entityId: order._id,
+          metadata: {
+            refundId: refund._id,
+            amount: refund.amount,
+            mode: normalizedMode,
+            referenceId: cleanRef,
+            notes: notes?.trim() || undefined,
+          },
+        },
+      ],
+      { session: txSession || undefined }
+    );
+
+    return refund;
+  };
+
+  if (isTransactionSupported()) {
+    const session = await mongoose.startSession();
+    try {
+      let settled!: IRefund;
+      await session.withTransaction(async () => {
+        settled = await executeSettleCore(session);
+      });
+      return settled;
+    } finally {
+      await session.endSession().catch(() => {});
+    }
   }
 
-  await AuditLog.create({
-    actorId:
-      actorId && mongoose.Types.ObjectId.isValid(actorId)
-        ? new mongoose.Types.ObjectId(actorId)
-        : order.userId,
-    actorRole: actorRole || 'ADMIN',
-    action: 'OFFLINE_REFUND_SETTLED',
-    entityType: 'ORDER',
-    entityId: order._id,
-    metadata: {
-      refundId: refund._id,
-      amount: refund.amount,
-      mode: normalizedMode,
-      referenceId: cleanRef,
-      notes: notes?.trim() || undefined,
-    },
-  });
-
-  return refund;
+  try {
+    return await executeSettleCore(undefined);
+  } catch (err) {
+    if (claimedRefundForCompensation) {
+      const revertSet: Record<string, any> = {
+        status: 'PENDING',
+        manualPaymentMode: existing.manualPaymentMode,
+        submissionState: existing.submissionState || 'INTENT_CREATED',
+        accountingSettlementStatus: existing.accountingSettlementStatus || 'PENDING',
+        reason: existing.reason,
+      };
+      const revertUnset: Record<string, 1> = { processedAt: 1 };
+      if (existing.manualReferenceId) {
+        revertSet.manualReferenceId = existing.manualReferenceId;
+      } else {
+        revertUnset.manualReferenceId = 1;
+      }
+      if (existing.recordedByName) {
+        revertSet.recordedByName = existing.recordedByName;
+      } else {
+        revertUnset.recordedByName = 1;
+      }
+      await Refund.updateOne(
+        { _id: existing._id, status: 'PROCESSED' },
+        { $set: revertSet, $unset: revertUnset }
+      ).catch((compErr: unknown) => {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_FAILED]', compErr);
+      });
+    }
+    throw err;
+  }
 }
