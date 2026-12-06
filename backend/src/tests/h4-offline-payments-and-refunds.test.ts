@@ -203,20 +203,43 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
       assert.equal(out.statusCode, 400, 'EXPIRED order must not be resurrected by markOrderManuallyPaid');
     }
 
-    // 5. Offline refund path succeeds without Razorpay PaymentAttempt
+    // 5. Offline refund path rejects reusing payment UTR, and succeeds with distinct refund UTR
     {
+      await assert.rejects(
+        () =>
+          createInternalRefund({
+            orderId: paidOrderId.toString(),
+            amount: 1200,
+            reason: 'Customer cancelled offline UPI order',
+            actorId: adminUser._id.toString(),
+            actorRole: UserRole.SUPER_ADMIN,
+            offlineRefundDetails: {
+              alreadyPaid: true,
+              mode: 'UPI',
+              referenceId: validUtr, // same as customer payment UTR!
+            },
+          }),
+        (err: any) => err?.statusCode === 400
+      );
+
+      const refundUtr = `REF${validUtr}`;
       const refund = await createInternalRefund({
         orderId: paidOrderId.toString(),
         amount: 1200,
         reason: 'Customer cancelled offline UPI order',
         actorId: adminUser._id.toString(),
         actorRole: UserRole.SUPER_ADMIN,
+        offlineRefundDetails: {
+          alreadyPaid: true,
+          mode: 'UPI',
+          referenceId: refundUtr,
+        },
       });
 
       assert.equal(refund.status, 'PROCESSED');
       assert.equal((refund as any).refundMode, 'OFFLINE_MANUAL');
       assert.equal((refund as any).manualPaymentMode, 'UPI');
-      assert.equal((refund as any).manualReferenceId, validUtr);
+      assert.equal((refund as any).manualReferenceId, refundUtr);
       assert.equal((refund as any).recordedByName, 'H4 Super Admin');
 
       const updatedOrder = await Order.findById(paidOrderId).lean();
@@ -251,13 +274,13 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
       const pendingOrderId = new mongoose.Types.ObjectId(out.body.data._id);
       createdOrderIds.push(pendingOrderId);
 
+      // Automated / return / RTO path (without offlineRefundDetails) defaults to PENDING
       const pendingRefund = await createInternalRefund({
         orderId: pendingOrderId.toString(),
         amount: 1200,
         reason: 'Offline refund pending payout',
         actorId: adminUser._id.toString(),
         actorRole: UserRole.SUPER_ADMIN,
-        offlineRefundDetails: { alreadyPaid: false },
       });
       assert.equal(pendingRefund.status, 'PENDING');
       assert.equal((pendingRefund as any).refundMode, 'OFFLINE_MANUAL');

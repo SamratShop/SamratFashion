@@ -49,6 +49,36 @@ function validateOfflineRefundReference(mode: string, rawRef?: string): string {
   return clean;
 }
 
+async function assertDistinctOfflineRefundReference(
+  payment: IPayment,
+  cleanRef: string,
+  excludeRefundId?: mongoose.Types.ObjectId
+): Promise<void> {
+  if (
+    payment.manualReferenceId &&
+    payment.manualReferenceId.trim().toUpperCase() === cleanRef.toUpperCase()
+  ) {
+    throw new AppError(
+      'Refund UTR / reference cannot be the same as the original customer payment reference.',
+      400
+    );
+  }
+  const escaped = cleanRef.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const duplicate = await Refund.findOne({
+    ...(excludeRefundId ? { _id: { $ne: excludeRefundId } } : {}),
+    refundMode: 'OFFLINE_MANUAL',
+    manualReferenceId: new RegExp(`^${escaped}$`, 'i'),
+  })
+    .select('_id orderId')
+    .lean();
+  if (duplicate) {
+    throw new AppError(
+      `Refund reference "${cleanRef}" has already been recorded on another refund.`,
+      409
+    );
+  }
+}
+
 export interface SessionWithPostCommit extends mongoose.ClientSession {
   _postCommitHooks?: Array<() => Promise<void> | void>;
   _postCommitInstalled?: boolean;
@@ -2661,7 +2691,8 @@ export const createInternalRefund = async ({
       }
 
       const isOfflinePayment = Boolean(
-        payment.isOffline || (payment.provider && payment.provider !== 'RAZORPAY')
+        payment.isOffline ||
+          (payment.provider && !['RAZORPAY', 'RAZORPAY_MANUAL'].includes(payment.provider))
       );
       if (isOfflinePayment) {
         if (!isCallerOwnedSession) {
@@ -2686,10 +2717,10 @@ export const createInternalRefund = async ({
             : null;
 
         const hasExplicitDetails = offlineRefundDetails !== undefined;
-        const alreadyPaid = hasExplicitDetails ? Boolean(offlineRefundDetails?.alreadyPaid) : true;
+        const alreadyPaid = hasExplicitDetails ? Boolean(offlineRefundDetails?.alreadyPaid) : false;
 
         let refundModeChoice: string = payment.manualPaymentMode || payment.provider || 'UPI';
-        let refundReferenceId: string | undefined = payment.manualReferenceId || `OFFLINE-REF-${Date.now()}`;
+        let refundReferenceId: string | undefined = undefined;
 
         if (hasExplicitDetails) {
           const requestedMode = typeof offlineRefundDetails?.mode === 'string'
@@ -2703,8 +2734,7 @@ export const createInternalRefund = async ({
 
           if (alreadyPaid) {
             refundReferenceId = validateOfflineRefundReference(refundModeChoice, offlineRefundDetails?.referenceId);
-          } else {
-            refundReferenceId = undefined;
+            await assertDistinctOfflineRefundReference(payment, refundReferenceId);
           }
         }
 
@@ -2780,10 +2810,14 @@ export const createInternalRefund = async ({
         return { offlineRefund };
       }
 
-      const attempt = await PaymentAttempt.findOne({ paymentId: payment._id, status: 'CAPTURED' });
-      if (!attempt || !attempt.razorpayPaymentId) {
+      const capturedAttempt = await PaymentAttempt.findOne({ paymentId: payment._id, status: 'CAPTURED' });
+      const resolvedRazorpayPaymentId =
+        capturedAttempt?.razorpayPaymentId ||
+        (payment.provider === 'RAZORPAY_MANUAL' ? payment.razorpayPaymentId : undefined);
+      if (!resolvedRazorpayPaymentId) {
         throw new AppError('Valid Razorpay Payment ID not found', 400);
       }
+      const attempt = capturedAttempt || ({ razorpayPaymentId: resolvedRazorpayPaymentId } as any);
 
       let initialAttemptNumber = 1;
       if (returnId) {
@@ -3429,7 +3463,10 @@ export async function submitRefundToGateway(refundId: string): Promise<IRefund> 
   const payment = await Payment.findById(refund.paymentId);
   if (!payment) throw new AppError('Payment not found for gateway dispatch', 404);
   const attempt = await PaymentAttempt.findOne({ paymentId: payment._id, status: 'CAPTURED' });
-  if (!attempt || !attempt.razorpayPaymentId) {
+  const resolvedRazorpayPaymentId =
+    attempt?.razorpayPaymentId ||
+    (payment.provider === 'RAZORPAY_MANUAL' ? payment.razorpayPaymentId : undefined);
+  if (!resolvedRazorpayPaymentId) {
     throw new AppError('Valid Razorpay Payment ID not found', 400);
   }
 
@@ -3481,7 +3518,7 @@ export async function submitRefundToGateway(refundId: string): Promise<IRefund> 
       idempotencyKey;
 
     const razorpayRefund = await razorpayProvider.createRefund(
-      attempt.razorpayPaymentId,
+      resolvedRazorpayPaymentId,
       amountInPaise,
       {
         internal_refund_id: refund._id.toString(),
@@ -4975,6 +5012,8 @@ export async function settleOfflineRefund(params: {
 
   const payment = await Payment.findById(refund.paymentId);
   if (!payment) throw new AppError('Payment record not found', 404);
+
+  await assertDistinctOfflineRefundReference(payment, cleanRef, refund._id);
 
   const actorUser =
     actorId && mongoose.Types.ObjectId.isValid(actorId)

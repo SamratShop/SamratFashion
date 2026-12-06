@@ -2247,6 +2247,7 @@ export const adminCancelOrderItems = async (req: AuthRequest, res: Response) => 
       enforceCustomPrintLock: false,
       allowBelowThreshold,
       overrideReason,
+      offlineRefundDetails: body.offlineRefundDetails,
     });
 
     const message = result.refund

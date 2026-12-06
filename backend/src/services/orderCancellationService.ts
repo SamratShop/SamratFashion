@@ -59,6 +59,7 @@ export interface CancelOrderItemsInput {
   operationId?: string;
   allowBelowThreshold?: boolean;
   overrideReason?: string;
+  offlineRefundDetails?: OfflineRefundDetails;
 }
 
 export interface CancelOrderItemsOutcome {
@@ -1481,6 +1482,7 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
           reason: `${source === 'CUSTOMER' ? 'Customer' : 'Admin'} Item Cancellation: ${reason}`,
           actorId: actorId || updatedOrder.userId.toString(),
           actorRole: actorRole || source,
+          offlineRefundDetails: input.offlineRefundDetails,
         });
 
         if (refund) {

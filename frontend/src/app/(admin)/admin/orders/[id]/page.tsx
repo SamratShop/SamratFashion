@@ -501,7 +501,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
   const isOfflinePaidOrder = Boolean(
     data?.paymentStatus === "PAID" &&
-      (data?.payment?.isOffline || (data?.payment?.provider && data?.payment?.provider !== "RAZORPAY"))
+      (data?.payment?.isOffline ||
+        (data?.payment?.provider && !["RAZORPAY", "RAZORPAY_MANUAL"].includes(data?.payment?.provider)))
   );
 
   const openOfflineRefundModal = (action: "issue" | "cancel" | "settle", refundObj?: any) => {
@@ -551,6 +552,13 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       }
       if (offlineRefundMode === "CASH" && cleanRef.length < 4) {
         setOfflineRefundError("Cash refund receipt / reference must be at least 4 characters.");
+        return;
+      }
+      if (
+        data?.payment?.manualReferenceId &&
+        data.payment.manualReferenceId.trim().toUpperCase() === cleanRef.toUpperCase()
+      ) {
+        setOfflineRefundError("Refund UTR / reference cannot be the same as the customer payment reference.");
         return;
       }
     }
@@ -700,11 +708,43 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
         return;
       }
 
+      const cleanCancelRef = offlineRefundRef.trim();
+      if (isOfflinePaidOrder && offlineRefundAlreadyPaid) {
+        if ((offlineRefundMode === "UPI" || offlineRefundMode === "BANK_TRANSFER") && !/^[A-Za-z0-9._-]{6,120}$/.test(cleanCancelRef)) {
+          setCancelItemsError(`${offlineRefundMode} refund requires a valid UTR / reference ID (min 6 alphanumeric chars).`);
+          setCancelItemsLoading(false);
+          return;
+        }
+        if (offlineRefundMode === "CASH" && cleanCancelRef.length < 4) {
+          setCancelItemsError("Cash refund receipt / reference must be at least 4 characters.");
+          setCancelItemsLoading(false);
+          return;
+        }
+        if (
+          data?.payment?.manualReferenceId &&
+          data.payment.manualReferenceId.trim().toUpperCase() === cleanCancelRef.toUpperCase()
+        ) {
+          setCancelItemsError("Refund UTR / reference cannot be the same as the customer payment reference.");
+          setCancelItemsLoading(false);
+          return;
+        }
+      }
+
       await api.post(
         `/admin/orders/${orderId}/cancel-items`,
         {
           items: itemsToCancel,
           reason: adminCancelReason.trim() || "Admin cancelled items",
+          ...(isOfflinePaidOrder
+            ? {
+                offlineRefundDetails: {
+                  alreadyPaid: offlineRefundAlreadyPaid,
+                  mode: offlineRefundMode,
+                  referenceId: offlineRefundAlreadyPaid ? cleanCancelRef : undefined,
+                  notes: offlineRefundNotes.trim() || undefined,
+                },
+              }
+            : {}),
         },
         { headers: { "Idempotency-Key": crypto.randomUUID() } }
       );
@@ -3363,6 +3403,73 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/50 rounded-lg text-xs font-mono text-on-surface focus:outline-none focus:border-primary"
                 />
               </div>
+
+              {isOfflinePaidOrder && (
+                <div className="p-3.5 rounded-xl border border-outline-variant/40 bg-surface-container-low/60 space-y-3 text-xs">
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase font-bold text-on-surface-variant mb-1.5">
+                      Offline Refund Status — Has the refund been paid? *
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOfflineRefundAlreadyPaid(false)}
+                        className={`px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                          !offlineRefundAlreadyPaid
+                            ? "border-amber-500 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-bold"
+                            : "border-outline-variant bg-surface text-on-surface-variant"
+                        }`}
+                      >
+                        <div className="text-xs">No, Pending Payout</div>
+                        <div className="text-[10px] opacity-80">Mark Paid later</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOfflineRefundAlreadyPaid(true)}
+                        className={`px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                          offlineRefundAlreadyPaid
+                            ? "border-primary bg-primary/10 text-primary font-bold"
+                            : "border-outline-variant bg-surface text-on-surface-variant"
+                        }`}
+                      >
+                        <div className="text-xs">Yes, Already Paid</div>
+                        <div className="text-[10px] opacity-80">Enter mode &amp; UTR</div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {offlineRefundAlreadyPaid && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                          Refund Mode *
+                        </label>
+                        <select
+                          value={offlineRefundMode}
+                          onChange={(e) => setOfflineRefundMode(e.target.value as "UPI" | "BANK_TRANSFER" | "CASH")}
+                          className="w-full px-2.5 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono"
+                        >
+                          <option value="UPI">UPI</option>
+                          <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                          <option value="CASH">Cash</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                          {offlineRefundMode === "CASH" ? "Receipt / Ref ID *" : "Refund UTR / Ref ID *"}
+                        </label>
+                        <input
+                          type="text"
+                          value={offlineRefundRef}
+                          onChange={(e) => setOfflineRefundRef(e.target.value)}
+                          placeholder={offlineRefundMode === "CASH" ? "CASH-REF-01" : "Refund UTR / Ref"}
+                          className="w-full px-2.5 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="px-6 py-4 border-t border-outline-variant/20 bg-surface flex justify-end gap-3">
