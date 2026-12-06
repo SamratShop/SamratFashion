@@ -513,7 +513,10 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                     : (order.paymentStatus === 'REFUNDED' || (order.refunds && order.refunds.some((r: any) => String(r.status).toUpperCase() === 'PROCESSED')))
                     ? 'This order was cancelled before shipment and the refund has been processed to your original payment method (typically reflects within 5-7 business days).'
                     : (order.paymentStatus === 'PAID' || (order.refunds && order.refunds.some((r: any) => ['PENDING', 'PROCESSING'].includes(String(r.status).toUpperCase()))))
-                    ? 'This order was cancelled and your payment is being refunded to your original payment method (typically reflects within 5-7 business days).'
+                    ? ((order.refunds && order.refunds.some((r: any) => r.refundMode === 'OFFLINE_MANUAL' && String(r.status).toUpperCase() === 'PENDING')) ||
+                      ['UPI', 'BANK_TRANSFER', 'CASH'].includes(String((order as any).paymentMethod || '').toUpperCase()))
+                      ? 'This order was cancelled. Your offline refund is pending and will be paid manually by our team (UPI, bank transfer, or cash) — you will be updated once it is paid.'
+                      : 'This order was cancelled and your payment is being refunded to your original payment method (typically reflects within 5-7 business days).'
                     : 'This order was cancelled and will not be shipped.'}
                 </p>
               </div>

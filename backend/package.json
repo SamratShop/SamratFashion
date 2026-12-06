@@ -14,6 +14,7 @@
     "reconcile:payment": "tsc && node dist/scripts/reconcileCapturedPayment.js",
     "verify-db-tx": "tsc && node dist/scripts/verifyDatabaseTransactions.js",
     "migrate:coupon-indexes": "tsc && node dist/scripts/migrateCouponUsageIndexes.js",
+    "check:offline-refund-dups": "tsc && node dist/scripts/checkDuplicateOfflineRefundRefs.js",
     "seed": "ts-node src/seeder.ts",
     "test:guard": "tsc && node dist/tests/test-db-guard.test.js",
     "test:loyalty": "tsc && node dist/tests/loyalty-influencer.test.js",

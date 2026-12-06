@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Product } from "../models/Product";
 import { Shipment } from "../models/Shipment";
+import { Refund } from "../models/Refund";
 import { isStrictProductionOrStaging } from "./env";
 
 export const connectDB = async () => {
@@ -38,6 +39,14 @@ export const connectDB = async () => {
       console.error(
         "CRITICAL: could not enforce unique Shipment.orderId index. " +
         "Check duplicate shipments in `shipments.orderId` and restart. " +
+        error.message
+      );
+    });
+
+    Refund.init().catch((error: Error) => {
+      console.error(
+        "CRITICAL: could not enforce unique offline refund reference index (`uniq_offline_manual_refund_ref`). " +
+        "Run `npm run check:offline-refund-dups` to inspect duplicate `manualReferenceId` values in `refunds` and restart. " +
         error.message
       );
     });
