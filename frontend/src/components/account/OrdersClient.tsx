@@ -2,6 +2,7 @@
 
 import { useOrderStore, type Order } from "@/store/useOrderStore";
 import { useAuthStore } from "@/store/useAuthStore";
+import { api } from "@/lib/api";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import {
   getOrderStatusBadges,
@@ -83,6 +84,8 @@ export function OrdersClient() {
   const [isInfiniteMode, setIsInfiniteMode] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
+  const [earnedByOrderNumber, setEarnedByOrderNumber] = useState<Record<string, number>>({});
 
   // Sentinel ref for Intersection Observer
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +94,30 @@ export function OrdersClient() {
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
       fetchOrders();
+      api
+        .get("/loyalty/me")
+        .then((res) => {
+          if (res.data?.success && res.data.data) {
+            if (typeof res.data.data.earnRatePercent === "number") {
+              setLoyaltyEarnRatePercent(res.data.data.earnRatePercent);
+            }
+            const map: Record<string, number> = {};
+            if (Array.isArray(res.data.data.history)) {
+              for (const tx of res.data.data.history) {
+                if (
+                  tx?.type === "EARN" &&
+                  tx?.source === "ORDER_PURCHASE" &&
+                  tx?.orderNumber &&
+                  typeof tx?.points === "number"
+                ) {
+                  map[tx.orderNumber] = (map[tx.orderNumber] || 0) + tx.points;
+                }
+              }
+            }
+            setEarnedByOrderNumber(map);
+          }
+        })
+        .catch(() => {});
     }
   }, [authLoading, isAuthenticated, fetchOrders]);
 
@@ -525,6 +552,49 @@ export function OrdersClient() {
                 ₹{order.total.toLocaleString("en-IN")}
               </span>
             </div>
+
+            {(() => {
+              const earnedPts = earnedByOrderNumber[order.orderNumber] || 0;
+              const hasReturn = getOrderStatusBadges(order).some(
+                (b) => b.key === "RETURN_REQUESTED" || b.key === "RETURNED"
+              );
+              const estPts =
+                loyaltyEarnRatePercent !== null
+                  ? Math.floor(Math.max(0, order.total) * (loyaltyEarnRatePercent / 100))
+                  : 0;
+
+              if (earnedPts > 0) {
+                return (
+                  <div className="flex items-center gap-1 sm:pl-3 sm:border-l sm:border-outline-variant/40 text-emerald-700 font-semibold">
+                    <span>Reward Earned:</span>
+                    <span>+{earnedPts.toLocaleString("en-IN")} pts</span>
+                  </div>
+                );
+              }
+              if (
+                order.status !== "CANCELLED" &&
+                order.status !== "EXPIRED" &&
+                order.paymentStatus === "PAID"
+              ) {
+                if (hasReturn) {
+                  return (
+                    <div className="flex items-center gap-1 sm:pl-3 sm:border-l sm:border-outline-variant/40 text-amber-700 font-medium">
+                      <span>Reward:</span>
+                      <span>Held (Return)</span>
+                    </div>
+                  );
+                }
+                if (estPts > 0) {
+                  return (
+                    <div className="flex items-center gap-1 sm:pl-3 sm:border-l sm:border-outline-variant/40 text-emerald-700 font-semibold">
+                      <span>Est. Reward:</span>
+                      <span>~+{estPts.toLocaleString("en-IN")} pts</span>
+                    </div>
+                  );
+                }
+              }
+              return null;
+            })()}
           </div>
         </div>
 
