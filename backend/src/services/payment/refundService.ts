@@ -4319,16 +4319,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   let recoveredCount = 0;
   const thresholdMs = options.staleThresholdMs !== undefined ? options.staleThresholdMs : 60_000;
   const staleThreshold = new Date(Date.now() - thresholdMs);
-  // 1. Recover any ReturnRequests stuck in PROCESSING without linked refund
-  // Must only treat as orphaned if claim lease has EXPIRED
-  const orphanReturnRequests = await ReturnRequest.find({
-    refundStatus: 'PROCESSING',
-    refundId: null,
-    $or: [
-      { refundClaimExpiresAt: { $lt: new Date() } },
-      { refundClaimExpiresAt: { $exists: false } }
-    ]
-  });
+  const now = new Date();
 
   const runWithFence = async <T>(fn: (session?: mongoose.ClientSession) => Promise<T>): Promise<T> => {
     if (options.withFence) {
@@ -4340,9 +4331,32 @@ export async function reconcileIncompleteRefundOperations(options: {
     return await fn();
   };
 
-  for (const ret of orphanReturnRequests) {
-    if (options.leaseGuard && !(await options.leaseGuard())) break;
-    await runWithFence(async (session) => {
+  const runSection = async (sectionName: string, fn: () => Promise<void>): Promise<void> => {
+    try {
+      await fn();
+    } catch (sectionErr: unknown) {
+      if (isRecognizedWorkerFenceOrAbortError(sectionErr)) {
+        throw sectionErr;
+      }
+      console.error(`[RECOVERY] Section ${sectionName} failed:`, sectionErr);
+    }
+  };
+
+  // 1. Recover any ReturnRequests stuck in PROCESSING without linked refund
+  await runSection('orphanReturnRequests', async () => {
+    // Must only treat as orphaned if claim lease has EXPIRED
+    const orphanReturnRequests = await ReturnRequest.find({
+      refundStatus: 'PROCESSING',
+      refundId: null,
+      $or: [
+        { refundClaimExpiresAt: { $lt: new Date() } },
+        { refundClaimExpiresAt: { $exists: false } }
+      ]
+    });
+
+    for (const ret of orphanReturnRequests) {
+      if (options.leaseGuard && !(await options.leaseGuard())) break;
+      await runWithFence(async (session) => {
       const freshRet = await ReturnRequest.findById(ret._id).session(session || null);
       if (!freshRet || freshRet.refundStatus !== 'PROCESSING' || freshRet.refundId) return;
 
@@ -4391,10 +4405,12 @@ export async function reconcileIncompleteRefundOperations(options: {
         recoveredCount++;
       }
     });
-  }
+    }
+  });
+
   // 1b. Reconcile stale PROCESSING refunds (H3)
-  const now = new Date();
-  const staleRefunds = await Refund.find({
+  await runSection('staleProcessingRefunds', async () => {
+    const staleRefunds = await Refund.find({
     status: 'PROCESSING',
     updatedAt: { $lt: staleThreshold },
     $or: [
@@ -4557,9 +4573,12 @@ export async function reconcileIncompleteRefundOperations(options: {
         console.warn(`[RECOVERY] Failed to reconcile stale refund ${sRef._id}:`, recErr);
       }
     }
-  }
+    }
+  });
+
   // 1c. Reconcile in-doubt UNKNOWN and PENDING refunds with bounded lookups & backoff (H4)
-  const eligibleInDoubtRefunds = await Refund.find({
+  await runSection('inDoubtRefunds', async () => {
+    const eligibleInDoubtRefunds = await Refund.find({
     status: { $in: ['UNKNOWN', 'PENDING'] },
     $or: [
       { nextReconcileAt: { $exists: false } },
@@ -4620,10 +4639,12 @@ export async function reconcileIncompleteRefundOperations(options: {
         await Refund.updateOne({ _id: ref._id }, errUpdateDoc);
       }
     }
-  }
+    }
+  });
 
   // 1d. Recover terminal refunds with incomplete accounting settlement (B4)
-  const unsettledFilter: Record<string, unknown> = {
+  await runSection('unsettledTerminalRefunds', async () => {
+    const unsettledFilter: Record<string, unknown> = {
     status: { $in: ['PROCESSED', 'FAILED'] },
     accountingSettlementStatus: { $in: ['PENDING', 'PROCESSING'] },
     $or: [
@@ -4751,10 +4772,12 @@ export async function reconcileIncompleteRefundOperations(options: {
     } else {
       await runUnsettledRecovery();
     }
-  }
+    }
+  });
 
   // 1e. Sweep stale AUTHORIZED payments (P-H1) & failed late-capture auto-refunds (P-M4)
-  const authCutoff = new Date(Date.now() - 2 * 60_000);
+  await runSection('staleAuthorizedPayments', async () => {
+    const authCutoff = new Date(Date.now() - 2 * 60_000);
   const staleAuthorizedPayments = await Payment.find({
     status: 'AUTHORIZED',
     updatedAt: { $lte: authCutoff },
@@ -4783,10 +4806,12 @@ export async function reconcileIncompleteRefundOperations(options: {
     } catch (authErr: unknown) {
       console.error(`Stale AUTHORIZED sweep failed for payment ${authPay._id}:`, authErr instanceof Error ? authErr.message : String(authErr));
     }
-  }
+    }
+  });
 
   // P-M4: Retry failed/uncreated late-capture auto-refunds
-  const lateCapturePayments = await Payment.find({
+  await runSection('lateCapturePayments', async () => {
+    const lateCapturePayments = await Payment.find({
     status: 'CAPTURED',
     reconciliationRequired: true,
     reconciliationReason: /late-capture/i,
@@ -4828,10 +4853,12 @@ export async function reconcileIncompleteRefundOperations(options: {
     } catch (lcErr: unknown) {
       console.error(`Late-capture auto-refund retry failed for payment ${lcPay._id}:`, lcErr instanceof Error ? lcErr.message : String(lcErr));
     }
-  }
+    }
+  });
 
   // 2. Recover any payments with orphaned PENDING reservations
-  const paymentsWithPendingReservations = await Payment.find({
+  await runSection('orphanedPendingReservations', async () => {
+    const paymentsWithPendingReservations = await Payment.find({
     'refundReservations.status': 'PENDING'
   });
 
@@ -4923,10 +4950,12 @@ export async function reconcileIncompleteRefundOperations(options: {
         await runPendingResRecovery();
       }
     }
-  }
+    }
+  });
 
   // 3. Read-only reconciliation check for pending balances and reservations (H2)
-  const allPaymentsWithPending = await Payment.find({
+  await runSection('pendingBalanceAudit', async () => {
+    const allPaymentsWithPending = await Payment.find({
     $or: [
       { pendingRefundAmount: { $gt: 0 } },
       { 'refundReservations.status': 'PENDING' }
@@ -4979,7 +5008,8 @@ export async function reconcileIncompleteRefundOperations(options: {
         }
       );
     }
-  }
+    }
+  });
 
   try {
     const { repairedCount } = await reconcileOfflineManualRefunds();
@@ -5088,6 +5118,20 @@ export async function settleOfflineRefund(params: {
     }
 
     if (!refund) {
+      if (txSession) {
+        const alreadyCommitted = await Refund.findOne({
+          _id: existing._id,
+          orderId,
+          refundMode: 'OFFLINE_MANUAL',
+          status: 'PROCESSED',
+          manualPaymentMode: normalizedMode,
+          manualReferenceId: cleanRef,
+          amount: existing.amount,
+        }).session(txSession);
+        if (alreadyCommitted) {
+          return alreadyCommitted;
+        }
+      }
       throw new AppError(
         'This offline refund has already been settled or is no longer PENDING.',
         409
@@ -5218,42 +5262,6 @@ export async function settleOfflineRefund(params: {
         console.error('[SETTLE_OFFLINE_COMPENSATE_RETURN_FAILED]', compErr);
       });
     }
-    if (orderStatusUpdated) {
-      await Order.updateOne(
-        { _id: order._id, paymentStatus: 'REFUNDED' },
-        { $set: { paymentStatus: order.paymentStatus } }
-      ).catch((compErr: unknown) => {
-        console.error('[SETTLE_OFFLINE_COMPENSATE_ORDER_FAILED]', compErr);
-      });
-    }
-    if (paymentStatusUpdated) {
-      await Payment.updateOne(
-        { _id: payment._id },
-        { $set: { status: payment.status } }
-      ).catch((compErr: unknown) => {
-        console.error('[SETTLE_OFFLINE_COMPENSATE_PAYMENT_STATUS_FAILED]', compErr);
-      });
-    }
-    if (paymentAmountsMoved) {
-      await Payment.findOneAndUpdate(
-        { _id: payment._id },
-        [
-          {
-            $set: {
-              pendingRefundAmount: {
-                $add: [{ $ifNull: ['$pendingRefundAmount', 0] }, existing.amount],
-              },
-              refundedAmount: {
-                $max: [0, { $subtract: [{ $ifNull: ['$refundedAmount', 0] }, existing.amount] }],
-              },
-            },
-          },
-        ],
-        { updatePipeline: true }
-      ).catch((compErr: unknown) => {
-        console.error('[SETTLE_OFFLINE_COMPENSATE_PAYMENT_AMOUNTS_FAILED]', compErr);
-      });
-    }
     if (claimedRefundForCompensation) {
       const revertSet: Record<string, any> = {
         status: 'PENDING',
@@ -5279,6 +5287,37 @@ export async function settleOfflineRefund(params: {
       ).catch((compErr: unknown) => {
         console.error('[SETTLE_OFFLINE_COMPENSATE_FAILED]', compErr);
       });
+    }
+    if (paymentAmountsMoved || paymentStatusUpdated || orderStatusUpdated) {
+      try {
+        // Recompute Payment & Order totals from live Refund documents so any interleaved refund is preserved accurately
+        const allForPayment = await Refund.find({ paymentId: payment._id }).lean();
+        const liveSettled = allForPayment
+          .filter((r) => r.status === 'PROCESSED')
+          .reduce((sum, r) => sum + (r.amount || 0), 0);
+        const livePending = allForPayment
+          .filter((r) => r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN')
+          .reduce((sum, r) => sum + (r.amount || 0), 0);
+        const livePaymentStatus =
+          liveSettled >= payment.amount && payment.amount > 0 ? 'REFUNDED' : 'CAPTURED';
+
+        await Payment.updateOne(
+          { _id: payment._id },
+          {
+            $set: {
+              refundedAmount: liveSettled,
+              pendingRefundAmount: livePending,
+              status: livePaymentStatus,
+            },
+          }
+        );
+        await Order.updateOne(
+          { _id: order._id, paymentStatus: { $in: ['PAID', 'REFUNDED'] } },
+          { $set: { paymentStatus: livePaymentStatus === 'REFUNDED' ? 'REFUNDED' : 'PAID' } }
+        );
+      } catch (compErr: unknown) {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_LIVE_RECOMPUTE_FAILED]', compErr);
+      }
     }
     throw err;
   }
@@ -5349,11 +5388,10 @@ export async function reconcileOfflineManualRefunds(): Promise<{ repairedCount: 
       if (res.modifiedCount > 0) {
         repairedCount++;
       }
-    } else if (
-      (r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN') &&
-      r.returnId
-    ) {
-      // Only revert ReturnRequest when refundId strictly matches this pending refund (never touch another refund's ReturnRequest)
+    } else if (r.status === 'PENDING' && r.returnId) {
+      // Assumption: pre-settle ReturnRequest.refundStatus is assumed to be 'PENDING'
+      // (best-effort crash recovery; the reconcile cannot observe arbitrary pre-crash states).
+      // The strict `refundId: r._id` match guarantees we never touch a ReturnRequest owned by another refund.
       const res = await ReturnRequest.updateOne(
         { _id: r.returnId, refundStatus: 'PROCESSED', refundId: r._id },
         { $set: { refundStatus: 'PENDING' }, $unset: { refundId: 1 } }

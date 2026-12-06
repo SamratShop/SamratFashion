@@ -13,6 +13,7 @@ import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
 import { Refund } from '../models/Refund';
 import { ReturnRequest } from '../models/ReturnRequest';
+import { AuditLog } from '../models/AuditLog';
 import { adminCreateOrderOnBehalf, markOrderManuallyPaid, adminCancelOrderItems } from '../controllers/adminController';
 import {
   createInternalRefund,
@@ -959,8 +960,13 @@ test('H4-settle-atomicity: failure after Refund claim rolls back cleanly leaving
 
     // Case 2: Restore Payment.findOneAndUpdate, force Order.updateOne to throw AFTER Payment already moved
     (Payment as any).findOneAndUpdate = origPaymentFindOneAndUpdate;
-    (Order as any).updateOne = async () => {
-      throw new Error('Simulated Order update crash');
+    let orderCrashInjected = false;
+    (Order as any).updateOne = async (...args: any[]) => {
+      if (!orderCrashInjected) {
+        orderCrashInjected = true;
+        throw new Error('Simulated Order update crash');
+      }
+      return origOrderUpdateOne(...(args as [any, any, any]));
     };
 
     await assert.rejects(
@@ -1337,6 +1343,272 @@ test('H4-reconcile-offline: recoverPendingRefunds & reconcileOfflineManualRefund
       await Refund.deleteMany({ orderId: { $in: orderIds } });
       await Payment.deleteMany({ orderId: { $in: orderIds } });
       await Order.deleteMany({ _id: { $in: orderIds } });
+    }
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+  }
+});
+
+test('H4-coordinator-isolation: failure in an earlier coordinator section does not skip reconcileOfflineManualRefunds', async () => {
+  await connectSafeTestDb();
+
+  const suffix = `ISO_${Date.now().toString().slice(-6)}`;
+  const adminUser = await User.create({
+    name: 'H4 Iso Admin',
+    email: `h4-iso-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+  const customerUser = await User.create({
+    name: 'H4 Iso Cust',
+    email: `h4-iso-cust-${suffix}@test.local`,
+    phone: `9877${Date.now().toString().slice(-6)}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  let orderId!: mongoose.Types.ObjectId;
+  const origReturnFind = ReturnRequest.find.bind(ReturnRequest);
+
+  try {
+    const order = await new Order({
+      orderNumber: `SF-ISO-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Iso Item',
+          sku: `SKU-ISO-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          productImage: 'https://example.com/iso.jpg',
+          unitPrice: 500,
+          quantity: 1,
+          lineTotal: 500,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Iso Cust',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      total: 500,
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `iso_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+    orderId = order._id;
+
+    const payment = await Payment.create({
+      orderId: order._id,
+      userId: customerUser._id,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYISO_${suffix}`,
+      pendingRefundAmount: 500,
+      refundedAmount: 0,
+    });
+
+    await new Refund({
+      orderId: order._id,
+      paymentId: payment._id,
+      userId: customerUser._id,
+      amount: 500,
+      currency: 'INR',
+      status: 'PROCESSED',
+      reason: 'Iso drift',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `REFISO_${suffix}`,
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+      processedAt: new Date(),
+    }).save();
+
+    // Force Section 1 (orphanReturnRequests) to throw
+    (ReturnRequest as any).find = () => {
+      throw new Error('Simulated section 1 failure');
+    };
+
+    const res = await reconcileIncompleteRefundOperations({
+      executionMode: 'ADMINISTRATIVE',
+      allowUnfencedAdmin: true,
+    });
+    assert.ok(res.recoveredCount >= 1, 'Offline reconcile must still run and repair drift');
+
+    const fixedPayment = await Payment.findById(payment._id).lean();
+    assert.equal(fixedPayment?.refundedAmount, 500);
+    assert.equal(fixedPayment?.pendingRefundAmount, 0);
+    assert.equal(fixedPayment?.status, 'REFUNDED');
+  } finally {
+    (ReturnRequest as any).find = origReturnFind;
+    if (orderId) {
+      await Refund.deleteMany({ orderId });
+      await Payment.deleteMany({ orderId });
+      await Order.deleteOne({ _id: orderId });
+    }
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+  }
+});
+
+test('H4-rollback-interleave: standalone rollback recomputes live Payment totals when another refund interleaves', async () => {
+  await connectSafeTestDb();
+
+  const suffix = `INT_${Date.now().toString().slice(-6)}`;
+  const adminUser = await User.create({
+    name: 'H4 Int Admin',
+    email: `h4-int-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+  const customerUser = await User.create({
+    name: 'H4 Int Cust',
+    email: `h4-int-cust-${suffix}@test.local`,
+    phone: `9888${Date.now().toString().slice(-6)}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  let orderId!: mongoose.Types.ObjectId;
+  const origAuditCreate = AuditLog.create.bind(AuditLog);
+
+  try {
+    const order = await new Order({
+      orderNumber: `SF-INT-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Int Item',
+          sku: `SKU-INT-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          productImage: 'https://example.com/int.jpg',
+          unitPrice: 1000,
+          quantity: 1,
+          lineTotal: 1000,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Int Cust',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 1000,
+      discount: 0,
+      shipping: 0,
+      total: 1000,
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `int_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+    orderId = order._id;
+
+    const payment = await Payment.create({
+      orderId: order._id,
+      userId: customerUser._id,
+      amount: 1000,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYINT_${suffix}`,
+      pendingRefundAmount: 1000,
+      refundedAmount: 0,
+    });
+
+    const r1 = await new Refund({
+      orderId: order._id,
+      paymentId: payment._id,
+      userId: customerUser._id,
+      amount: 600,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Interleave R1',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    const r2 = await new Refund({
+      orderId: order._id,
+      paymentId: payment._id,
+      userId: customerUser._id,
+      amount: 400,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Interleave R2',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    // Simulate R2 completing concurrently right before R1's AuditLog.create throws
+    let injected = false;
+    (AuditLog as any).create = async (...args: any[]) => {
+      if (!injected) {
+        injected = true;
+        await Refund.updateOne(
+          { _id: r2._id },
+          { $set: { status: 'PROCESSED', manualReferenceId: `REFINT2_${suffix}`, processedAt: new Date() } }
+        );
+        await Payment.updateOne(
+          { _id: payment._id },
+          { $set: { refundedAmount: 1000, pendingRefundAmount: 0, status: 'REFUNDED' } }
+        );
+        throw new Error('Simulated AuditLog crash after R2 interleaved');
+      }
+      return origAuditCreate(...(args as [any, any]));
+    };
+
+    await assert.rejects(
+      () =>
+        settleOfflineRefund({
+          orderId: order._id.toString(),
+          refundId: r1._id.toString(),
+          paymentMode: 'UPI',
+          referenceId: `REFINT1_${suffix}`,
+          actorId: adminUser._id.toString(),
+          actorRole: UserRole.SUPER_ADMIN,
+        }),
+      (err: any) => /Simulated AuditLog crash/.test(err?.message || '')
+    );
+
+    const afterR1 = await Refund.findById(r1._id).lean();
+    assert.equal(afterR1?.status, 'PENDING');
+
+    const afterR2 = await Refund.findById(r2._id).lean();
+    assert.equal(afterR2?.status, 'PROCESSED');
+
+    const afterPay = await Payment.findById(payment._id).lean();
+    assert.equal(afterPay?.refundedAmount, 400, 'Live recompute must preserve R2 settled 400');
+    assert.equal(afterPay?.pendingRefundAmount, 600, 'Live recompute must preserve R1 pending 600');
+    assert.equal(afterPay?.status, 'CAPTURED');
+  } finally {
+    (AuditLog as any).create = origAuditCreate;
+    if (orderId) {
+      await Refund.deleteMany({ orderId });
+      await Payment.deleteMany({ orderId });
+      await Order.deleteOne({ _id: orderId });
     }
     await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
   }
