@@ -954,6 +954,64 @@ export const rejectReturnAfterInspection = catchAsync(async (req: AuthRequest, r
 });
 
 /**
+ * POST /api/admin/returns/:id/reopen
+ * Reopen a REJECTED, REJECTED_AFTER_INSPECTION, or CANCELLED return/exchange (gated by returns:manage).
+ * Never reopens ACCEPTED/COMPLETED returns or returns with processed refunds/exchange orders/restored stock.
+ */
+export const reopenReturn = catchAsync(async (req: AuthRequest, res: Response) => {
+  const returnRequest = await ReturnRequest.findById(req.params.id);
+  if (!returnRequest) throw new AppError('Return not found', 404);
+
+  if (!['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED'].includes(returnRequest.status)) {
+    throw new AppError(
+      `Cannot reopen return in ${returnRequest.status} state. Only REJECTED, REJECTED_AFTER_INSPECTION, or CANCELLED workflows can be reopened.`,
+      400
+    );
+  }
+
+  if (
+    returnRequest.refundStatus === 'PROCESSED' ||
+    Boolean(returnRequest.exchangeOrderId) ||
+    Boolean(returnRequest.inventoryRestored)
+  ) {
+    throw new AppError(
+      'Cannot reopen this return because a refund, exchange order, or inventory restoration has already been completed.',
+      400
+    );
+  }
+
+  const previousStatus = returnRequest.status;
+  const nextStatus = previousStatus === 'REJECTED_AFTER_INSPECTION' ? 'INSPECTING' : 'REQUESTED';
+
+  returnRequest.status = nextStatus;
+  returnRequest.rejectedAt = undefined;
+  returnRequest.cancelledAt = undefined;
+  if (typeof req.body?.adminNote === 'string' && req.body.adminNote.trim()) {
+    returnRequest.adminNote = req.body.adminNote.trim().slice(0, 500);
+  }
+  await returnRequest.save();
+
+  await AuditLog.create({
+    actorId: req.user!.id,
+    actorRole: req.user!.role,
+    action: 'ADMIN_RETURN_REOPENED',
+    entityType: 'RETURN',
+    entityId: returnRequest._id,
+    metadata: {
+      previousStatus,
+      newStatus: nextStatus,
+      adminNote: returnRequest.adminNote || undefined,
+    },
+  });
+
+  res.status(200).json({
+    success: true,
+    data: returnRequest,
+    message: `Workflow reopened from ${previousStatus} to ${nextStatus}.`,
+  });
+});
+
+/**
  * POST /api/admin/returns/:id/reverse-quotes
  * Fetch live reverse courier quotes (customer location -> Raebareli warehouse) via NimbusPost V2
  */

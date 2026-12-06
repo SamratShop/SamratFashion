@@ -2,6 +2,7 @@
 
 import { useEffect, useState, use, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
+import { fetchAdminPermissions, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 import { markAdminSectionSeen } from "@/lib/adminUnread";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,6 +14,8 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
   const unwrappedParams = use(params);
   const router = useRouter();
   const returnId = unwrappedParams.id;
+  const [adminPerms, setAdminPerms] = useState<AdminPermissionsData | null>(null);
+  const canManageReturns = canManage(adminPerms, "returns");
   
   const [ret, setRet] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -40,6 +43,7 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
 
   useEffect(() => {
     fetchReturn();
+    fetchAdminPermissions().then(setAdminPerms).catch(() => {});
     if (!markedSeenRef.current) {
       markedSeenRef.current = true;
       markAdminSectionSeen("returns");
@@ -298,9 +302,22 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
                 </>
               )}
               {['ACCEPTED', 'COMPLETED', 'REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED'].includes(ret.status) && (
-                <div className="p-4 bg-surface-container-low rounded-lg text-center">
-                  <span className="material-symbols-outlined text-[24px] text-on-surface-variant mb-2">lock</span>
-                  <p className="font-body-sm text-[13px] text-on-surface-variant">This return workflow is locked. No further actions can be taken.</p>
+                <div className="p-4 bg-surface-container-low rounded-lg text-center space-y-3">
+                  <div>
+                    <span className="material-symbols-outlined text-[24px] text-on-surface-variant mb-2">lock</span>
+                    <p className="font-body-sm text-[13px] text-on-surface-variant">This return workflow is locked. No further actions can be taken.</p>
+                  </div>
+                  {canManageReturns && ['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED'].includes(ret.status) && (
+                    <button
+                      type="button"
+                      onClick={() => handleAction('reopen')}
+                      disabled={statusLoading}
+                      className="w-full py-2.5 px-3 bg-amber-500/15 text-amber-900 dark:text-amber-200 border border-amber-500/40 rounded-lg font-label-caps text-[11px] font-bold hover:bg-amber-500/25 active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">lock_open</span>
+                      <span>Reopen Workflow</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

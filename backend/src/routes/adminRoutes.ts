@@ -53,6 +53,7 @@ import {
   inspectReturn, 
   acceptReturn, 
   rejectReturnAfterInspection,
+  reopenReturn,
   getReverseCourierQuotes,
   bookReversePickup,
   manualReturnShipping,
@@ -160,6 +161,7 @@ router.post('/returns/:id/receive', returnLimiter, requirePermission('returns', 
 router.post('/returns/:id/inspect', returnLimiter, requirePermission('returns', 'manage'), inspectReturn);
 router.post('/returns/:id/accept', returnLimiter, requirePermission('returns', 'manage'), acceptReturn);
 router.post('/returns/:id/reject-after-inspection', returnLimiter, requirePermission('returns', 'manage'), rejectReturnAfterInspection);
+router.post('/returns/:id/reopen', returnLimiter, requirePermission('returns', 'manage'), reopenReturn);
 router.post('/returns/:id/reverse-quotes', requirePermission('returns', 'manage'), getReverseCourierQuotes);
 router.post('/returns/:id/book-reverse-pickup', requirePermission('returns', 'manage', 'canBookCouriers'), bookReversePickup);
 router.post('/returns/:id/manual-shipping', requirePermission('returns', 'manage'), manualReturnShipping);
