@@ -19,6 +19,7 @@ import {
   adminCancelOrderItems,
   syncOrderPaymentFromRazorpay,
   markOrderManuallyPaid,
+  adminCreateOrderOnBehalf,
 } from '../controllers/adminController';
 
 import { 
@@ -54,7 +55,8 @@ import {
   getReverseCourierQuotes,
   bookReversePickup,
   manualReturnShipping,
-  getReturnReverseShipment
+  getReturnReverseShipment,
+  adminCreateReturn
 } from '../controllers/returnController';
 
 import { getAdminDiagnostics } from '../controllers/healthController';
@@ -94,6 +96,8 @@ import { getCreditNotesByOrder } from '../controllers/invoiceController';
 router.get('/orders/poll', requirePermission('orders', 'view'), getLiveOrderPoll);
 router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrdersPDF);
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
+router.post('/orders', requirePermission('orders', 'manage'), adminCreateOrderOnBehalf);
+router.post('/orders/:id/returns', returnLimiter, requirePermission('returns', 'manage'), adminCreateReturn);
 router.patch('/orders/bulk-status', requirePermission('orders', 'manage'), bulkUpdateOrderStatus);
 router.patch('/orders/bulk-archive', requirePermission('orders', 'manage'), bulkArchiveOrders);
 router.patch('/orders/archive-expired', requirePermission('orders', 'manage'), archiveAllExpiredOrders);

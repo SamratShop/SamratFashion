@@ -1287,3 +1287,126 @@ export const getReturnReverseShipment = catchAsync(async (req: AuthRequest, res:
   const reverseShipment = await ReverseShipment.findOne({ returnRequestId: returnId });
   res.status(200).json({ success: true, data: reverseShipment });
 });
+
+/**
+ * POST /api/admin/orders/:id/returns
+ * Admin-initiated return or exchange on behalf of a customer for a DELIVERED order.
+ */
+export const adminCreateReturn = catchAsync(async (req: AuthRequest, res: Response) => {
+  const orderId = req.params.id as string;
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    throw new AppError('Invalid order ID', 400);
+  }
+
+  const { items, adminNote, customerNote, requestType: rawRequestType } = req.body;
+  const requestType: 'RETURN' | 'EXCHANGE' = rawRequestType === 'EXCHANGE' ? 'EXCHANGE' : 'RETURN';
+
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new AppError('At least one return item with variantId, quantity, and reason is required.', 400);
+  }
+
+  const order = await Order.findById(orderId);
+  if (!order) throw new AppError('Order not found', 404);
+
+  if (order.status !== 'DELIVERED') {
+    throw new AppError('Returns can only be initiated for DELIVERED orders.', 400);
+  }
+
+  const existingReturns = await ReturnRequest.find({
+    orderId: order._id,
+    status: { $nin: ['CANCELLED', 'REJECTED', 'REJECTED_AFTER_INSPECTION'] },
+  });
+
+  const returnedQuantities: Record<string, number> = {};
+  for (const r of existingReturns) {
+    for (const rItem of r.items) {
+      const key = rItem.variantId.toString();
+      returnedQuantities[key] = (returnedQuantities[key] || 0) + rItem.quantity;
+    }
+  }
+
+  const ALLOWED_REASONS = ['DAMAGED', 'DEFECTIVE', 'NOT_AS_DESCRIBED', 'OTHER', 'WRONG_PRODUCT', 'WRONG_SIZE'] as const;
+  type ReturnReasonType = (typeof ALLOWED_REASONS)[number];
+
+  const processedItems = [];
+  for (const item of items) {
+    const { variantId, quantity, reason } = item;
+    if (!variantId || !Number.isInteger(quantity) || quantity <= 0 || !reason) {
+      throw new AppError('Each return item must include variantId, positive integer quantity, and reason.', 400);
+    }
+
+    const rawReason = String(reason).trim().toUpperCase();
+    const mappedReason: ReturnReasonType = ALLOWED_REASONS.includes(rawReason as ReturnReasonType)
+      ? (rawReason as ReturnReasonType)
+      : rawReason === 'QUALITY_ISSUE'
+      ? 'DEFECTIVE'
+      : 'OTHER';
+
+    const orderItems = order.items.filter((oi) => oi.variantId.toString() === variantId.toString());
+    if (orderItems.length === 0) {
+      throw new AppError(`Variant ${variantId} is not part of this order.`, 400);
+    }
+
+    const purchasedQty = orderItems.reduce((sum, oi) => sum + oi.quantity, 0);
+    const cancelledQty = orderItems.reduce((sum, oi) => sum + (oi.cancelledQuantity || 0), 0);
+    const netPurchasedQty = Math.max(0, purchasedQty - cancelledQty);
+    const alreadyReturned = returnedQuantities[variantId.toString()] || 0;
+
+    if (alreadyReturned + quantity > netPurchasedQty) {
+      throw new AppError(
+        `Cannot return ${quantity} unit(s) of ${orderItems[0].productName}. Remaining returnable quantity: ${Math.max(0, netPurchasedQty - alreadyReturned)}.`,
+        400
+      );
+    }
+
+    returnedQuantities[variantId.toString()] = alreadyReturned + quantity;
+    processedItems.push({
+      productId: orderItems[0].productId,
+      variantId,
+      quantity,
+      reason: mappedReason,
+    });
+  }
+
+  const now = new Date();
+  const returnRequest = await new ReturnRequest({
+    orderId: order._id,
+    userId: order.userId,
+    requestType,
+    items: processedItems,
+    customerNote: typeof customerNote === 'string' ? customerNote.trim() : undefined,
+    adminNote: typeof adminNote === 'string' && adminNote.trim() ? adminNote.trim() : 'Initiated by admin on behalf of customer',
+    pickupAddress: order.shippingAddress
+      ? {
+          fullName: order.shippingAddress.fullName || '',
+          phone: order.shippingAddress.phone || '',
+          alternatePhone: order.shippingAddress.alternatePhone || '',
+          addressLine1: order.shippingAddress.addressLine1 || '',
+          addressLine2: order.shippingAddress.addressLine2 || '',
+          city: order.shippingAddress.city || '',
+          state: order.shippingAddress.state || '',
+          postalCode: order.shippingAddress.postalCode || '',
+          country: order.shippingAddress.country || 'India',
+        }
+      : undefined,
+    status: 'APPROVED',
+    approvedAt: now,
+    reviewedBy: req.user!.id as any,
+  }).save();
+
+  await AuditLog.create({
+    actorId: req.user!.id,
+    actorRole: req.user!.role,
+    action: 'ADMIN_RETURN_CREATED',
+    entityType: 'RETURN',
+    entityId: returnRequest._id,
+    metadata: {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      requestType,
+      items: processedItems,
+    },
+  });
+
+  res.status(201).json({ success: true, data: returnRequest });
+});

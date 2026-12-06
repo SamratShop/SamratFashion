@@ -15,6 +15,10 @@ import { resolveEffectivePermissions } from '../middleware/rbac';
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
 import { processPaymentSuccess } from '../services/payment/paymentProcessor';
+import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
+import { calculateShipping, getStoreSettings } from '../services/storeSettingsService';
+import { generateTrackingToken } from './orderController';
+import crypto from 'crypto';
 import { AppError } from '../utils/AppError';
 import { isOrderArchivable } from '../utils/orderArchive';
 
@@ -2489,6 +2493,205 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
       success: true,
       data: order,
       message: `Order manually marked as PAID (${rawMode} • Ref: ${referenceId}).`,
+    });
+  } catch (error: any) {
+    handleControllerError(res, error);
+  }
+};
+
+/**
+ * POST /api/admin/orders
+ * Create an order on behalf of a customer (phone / WhatsApp / walk-in assisted order).
+ */
+export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) => {
+  try {
+    const { customer, shippingAddress, items, paymentMode, paymentReference, freeShipping, notes } = req.body || {};
+
+    const rawPhone = typeof customer?.phone === 'string' ? customer.phone.replace(/\D/g, '') : '';
+    const cleanPhone = rawPhone.length === 12 && rawPhone.startsWith('91') ? rawPhone.slice(2) : rawPhone;
+    const customerName = typeof customer?.name === 'string' ? customer.name.trim() : '';
+    const customerEmail = typeof customer?.email === 'string' ? customer.email.trim().toLowerCase() : '';
+
+    if (!customerName || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+      throw new AppError('Customer name and valid 10-digit Indian phone number are required.', 400);
+    }
+
+    if (
+      !shippingAddress?.fullName?.trim() ||
+      !shippingAddress?.addressLine1?.trim() ||
+      !shippingAddress?.city?.trim() ||
+      !shippingAddress?.state?.trim() ||
+      !/^[1-9][0-9]{5}$/.test(String(shippingAddress?.postalCode || '').trim())
+    ) {
+      throw new AppError('Complete shipping address (fullName, addressLine1, city, state, 6-digit postalCode) is required.', 400);
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new AppError('At least one product item is required.', 400);
+    }
+
+    const ALLOWED_MODES = ['PENDING', 'PAID_UPI', 'PAID_BANK_TRANSFER', 'PAID_CASH'] as const;
+    const mode = typeof paymentMode === 'string' ? paymentMode.trim().toUpperCase() : 'PENDING';
+    if (!ALLOWED_MODES.includes(mode as (typeof ALLOWED_MODES)[number])) {
+      throw new AppError('Invalid paymentMode.', 400);
+    }
+
+    const isPrepaidOffline = mode !== 'PENDING';
+    const refId = typeof paymentReference === 'string' ? paymentReference.trim() : '';
+    if (isPrepaidOffline && refId.length < 4) {
+      throw new AppError('Payment reference / UTR ID (min 4 chars) is required for paid orders.', 400);
+    }
+
+    // 1. Find or create customer user
+    let targetUser = await User.findOne({
+      $or: [
+        { phone: cleanPhone },
+        { phone: `+91${cleanPhone}` },
+        ...(customerEmail ? [{ email: customerEmail }] : []),
+      ],
+    });
+
+    if (!targetUser) {
+      const fallbackEmail = customerEmail || `customer-${cleanPhone}@virasatclub.local`;
+      targetUser = await User.create({
+        name: customerName,
+        email: fallbackEmail,
+        phone: cleanPhone,
+        role: UserRole.CUSTOMER,
+        authProvider: 'local',
+      });
+    }
+
+    // 2. Validate products & variants and build order items
+    const orderItems: any[] = [];
+    const allocations: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; totalQuantity: number }> = [];
+    let subtotal = 0;
+    let allItemsFreeDelivery = true;
+
+    for (const reqItem of items) {
+      const { productId, variantId, quantity } = reqItem || {};
+      const qty = Number(quantity);
+      if (!productId || !variantId || !Number.isInteger(qty) || qty <= 0) {
+        throw new AppError('Each item must have valid productId, variantId, and positive integer quantity.', 400);
+      }
+
+      const product = await Product.findById(productId);
+      if (!product || product.status !== ProductStatus.ACTIVE) {
+        throw new AppError('Selected product is not active or does not exist.', 400);
+      }
+
+      const variant = product.variants.find((v: any) => v._id?.toString() === String(variantId));
+      if (!variant || !variant._id || variant.isAvailable === false || (variant.stock ?? 0) < qty) {
+        throw new AppError(`Insufficient stock for ${product.name} (${variant?.size || 'variant'}).`, 400);
+      }
+
+      if (!product.freeDelivery) allItemsFreeDelivery = false;
+      const unitPrice = Math.round(product.basePrice + (variant.additionalPrice || 0));
+      subtotal += unitPrice * qty;
+
+      const variantImage = Array.isArray(variant.images) && variant.images.length > 0 ? variant.images[0] : undefined;
+      orderItems.push({
+        productId: product._id,
+        variantId: variant._id,
+        productName: product.name,
+        selectedSize: variant.size,
+        selectedColor: variant.color,
+        sku: variant.sku,
+        image: variantImage || (Array.isArray(product.images) ? product.images[0] : undefined),
+        unitPrice,
+        quantity: qty,
+        totalPrice: unitPrice * qty,
+      });
+      allocations.push({
+        productId: product._id,
+        variantId: variant._id,
+        totalQuantity: qty,
+      });
+    }
+
+    const storeSettings = await getStoreSettings();
+    const shipping = freeShipping || allItemsFreeDelivery ? 0 : calculateShipping(subtotal, 0, storeSettings);
+    const total = Math.max(0, subtotal + shipping);
+
+    const orderId = new mongoose.Types.ObjectId();
+    const { tokenHash, expiresAt: trackingExpiresAt } = generateTrackingToken();
+    const year = new Date().getFullYear();
+    const orderNumber = `SF-${year}-${Math.floor(100000 + Math.random() * 900000)}`;
+    const addrPhone = String(shippingAddress.phone || cleanPhone).replace(/\D/g, '').slice(-10) || cleanPhone;
+    const offlineMethod = mode.replace(/^PAID_/, '');
+
+    await InventoryAllocationService.reserveInventoryForOrder(orderId, allocations);
+
+    const createdOrder = await new Order({
+      _id: orderId,
+      trackingTokenHash: tokenHash,
+      trackingTokenCreatedAt: new Date(),
+      trackingTokenExpiresAt: trackingExpiresAt,
+      orderNumber,
+      userId: targetUser._id,
+      items: orderItems,
+      shippingAddress: {
+        fullName: shippingAddress.fullName.trim(),
+        phone: addrPhone,
+        addressLine1: shippingAddress.addressLine1.trim(),
+        addressLine2: shippingAddress.addressLine2?.trim() || undefined,
+        city: shippingAddress.city.trim(),
+        state: shippingAddress.state.trim(),
+        postalCode: String(shippingAddress.postalCode).trim(),
+        country: 'India',
+      },
+      subtotal,
+      discount: 0,
+      shipping,
+      tax: 0,
+      total,
+      initialSubtotal: subtotal,
+      initialDiscount: 0,
+      initialShipping: shipping,
+      initialTotal: total,
+      freeShippingThresholdSnapshot: storeSettings.freeShippingThreshold,
+      shippingFeeSnapshot: storeSettings.standardShippingFee,
+      qualifiedForFreeShipping: shipping === 0,
+      freeShippingReason: shipping === 0 ? (allItemsFreeDelivery ? 'ALL_ITEMS_FREE' : 'THRESHOLD') : 'NONE',
+      currency: 'INR',
+      status: isPrepaidOffline ? 'CONFIRMED' : 'PENDING',
+      paymentStatus: isPrepaidOffline ? 'PAID' : 'PENDING',
+      paymentMethod: isPrepaidOffline ? offlineMethod : 'RAZORPAY',
+      idempotencyKey: `admin_${crypto.randomUUID()}`,
+      ...(notes ? { staffNotes: [{ text: String(notes).trim().slice(0, 500), createdBy: { id: req.user!.id, name: 'Admin' }, createdAt: new Date() }] } : {}),
+    }).save();
+
+    if (isPrepaidOffline) {
+      await Payment.create({
+        orderId: createdOrder._id,
+        userId: targetUser._id,
+        amount: total,
+        currency: 'INR',
+        status: 'CAPTURED',
+        provider: offlineMethod,
+        razorpayPaymentId: refId,
+      });
+    }
+
+    await AuditLog.create({
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      action: 'ADMIN_ORDER_CREATED_ON_BEHALF',
+      entityType: 'ORDER',
+      entityId: createdOrder._id,
+      metadata: {
+        orderNumber: createdOrder.orderNumber,
+        customerId: targetUser._id,
+        customerPhone: cleanPhone,
+        paymentMode: mode,
+        total,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      data: createdOrder,
+      message: `Order ${createdOrder.orderNumber} created successfully on behalf of ${customerName}.`,
     });
   } catch (error: any) {
     handleControllerError(res, error);

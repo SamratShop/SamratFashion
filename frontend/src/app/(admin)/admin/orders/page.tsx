@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { PDFDocument } from "pdf-lib";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { AdminCreateOrderModal } from "@/components/admin/AdminCreateOrderModal";
 import { isOrderArchivable } from "@/lib/orderArchive";
 import { fetchAdminPermissions, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
@@ -335,6 +336,7 @@ function AdminOrdersContent() {
   const [ordersUnreadCutoff, setOrdersUnreadCutoff] = useState<string | null | undefined>(undefined);
   const [cancelUnreadCutoff, setCancelUnreadCutoff] = useState<string | null | undefined>(undefined);
   const [perms, setPerms] = useState<AdminPermissionsData | null>(null);
+  const [isCreateOrderOpen, setIsCreateOrderOpen] = useState(false);
 
   useEffect(() => {
     fetchAdminPermissions().then(setPerms).catch(() => {});
@@ -922,6 +924,16 @@ function AdminOrdersContent() {
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap justify-start md:justify-end">
+          {canManageOrders && (
+            <button
+              type="button"
+              onClick={() => setIsCreateOrderOpen(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-primary text-on-primary text-xs font-bold rounded-lg hover:opacity-90 transition-[opacity,transform] duration-150 ease-out active:scale-[0.97] shadow-xs cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px]">add_shopping_cart</span>
+              <span>Place Order</span>
+            </button>
+          )}
           {/* Export Dropdown */}
           <div className="relative" ref={exportMenuRef}>
             <button
@@ -1986,6 +1998,19 @@ function AdminOrdersContent() {
       </div>
 
       <div className="h-4" />
+
+      <AdminCreateOrderModal
+        isOpen={isCreateOrderOpen}
+        onClose={() => setIsCreateOrderOpen(false)}
+        onCreated={(newOrderId) => {
+          setIsCreateOrderOpen(false);
+          if (newOrderId) {
+            router.push(`/admin/orders/${newOrderId}`);
+          } else {
+            fetchOrders();
+          }
+        }}
+      />
     </div>
   );
 }

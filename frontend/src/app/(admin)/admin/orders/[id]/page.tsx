@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, use, useCallback, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import Link from "next/link";
 import Image from "next/image";
@@ -252,6 +253,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
   const [refunds, setRefunds] = useState<any[]>([]);
   const [adminPerms, setAdminPerms] = useState<AdminPermissionsData | null>(null);
+  const router = useRouter();
   const opInFlightRef = useRef(false);
   const [shipment, setShipment] = useState<any>(null);
   const [fulfillment, setFulfillment] = useState<any>(null);
@@ -273,6 +275,11 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const [manualPayRef, setManualPayRef] = useState("");
   const [manualPayNotes, setManualPayNotes] = useState("");
   const [markingPaid, setMarkingPaid] = useState(false);
+  const [isInitiateReturnOpen, setIsInitiateReturnOpen] = useState(false);
+  const [returnItemQtyMap, setReturnItemQtyMap] = useState<Record<string, number>>({});
+  const [returnItemReasonMap, setReturnItemReasonMap] = useState<Record<string, string>>({});
+  const [returnAdminNote, setReturnAdminNote] = useState("");
+  const [initiatingReturn, setInitiatingReturn] = useState(false);
   const [shipmentModalError, setShipmentModalError] = useState("");
   const [shipmentAction, setShipmentAction] = useState<"pickup" | "tracking" | "cancel" | null>(null);
   const [shipmentActionError, setShipmentActionError] = useState("");
@@ -1013,6 +1020,60 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
   const { order, payment, paymentAttempts } = data;
   const canRefundAction = can(adminPerms, "canRefund");
   const canManageOrdersAction = canManage(adminPerms, "orders");
+  const canManageReturnsAction = canManage(adminPerms, "returns");
+
+  const handleOpenInitiateReturn = () => {
+    const qtyMap: Record<string, number> = {};
+    const reasonMap: Record<string, string> = {};
+    (order.items || []).forEach((it: any) => {
+      const vId = String(it.variantId);
+      const netQty = Math.max(0, (it.quantity || 0) - (it.cancelledQuantity || 0));
+      if (netQty > 0 && qtyMap[vId] === undefined) {
+        qtyMap[vId] = netQty;
+        reasonMap[vId] = "WRONG_SIZE";
+      }
+    });
+    setReturnItemQtyMap(qtyMap);
+    setReturnItemReasonMap(reasonMap);
+    setReturnAdminNote("");
+    setIsInitiateReturnOpen(true);
+  };
+
+  const handleSubmitInitiateReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (initiatingReturn) return;
+    const selected = Object.entries(returnItemQtyMap)
+      .filter(([, qty]) => qty > 0)
+      .map(([variantId, quantity]) => ({
+        variantId,
+        quantity,
+        reason: returnItemReasonMap[variantId] || "OTHER",
+      }));
+    if (selected.length === 0) {
+      toast.error("Select at least one item quantity to return.");
+      return;
+    }
+    setInitiatingReturn(true);
+    try {
+      const res = await api.post(`/admin/orders/${orderId}/returns`, {
+        requestType: "RETURN",
+        items: selected,
+        adminNote: returnAdminNote.trim() || undefined,
+      });
+      toast.success("Return initiated and approved. Redirecting to reverse pickup...");
+      setIsInitiateReturnOpen(false);
+      const returnId = res.data?.data?._id;
+      if (returnId) {
+        router.push(`/admin/returns/${returnId}`);
+      } else {
+        await fetchOrder();
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Failed to initiate return.");
+    } finally {
+      setInitiatingReturn(false);
+    }
+  };
 
   // Order Lifecycle Timeline Stage helper
   const getTimelineStages = () => {
@@ -1232,6 +1293,18 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
           {/* Sensitive / Destructive Actions (Grouped & Visually Distinct) */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {order.status === 'DELIVERED' && canManageReturnsAction && (
+              <button
+                type="button"
+                onClick={handleOpenInitiateReturn}
+                disabled={statusLoading}
+                className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 bg-surface-container-high border border-outline-variant/40 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container active:scale-[0.97] transition-colors flex items-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
+                title="Initiate a return on behalf of customer and book reverse pickup"
+              >
+                <span className="material-symbols-outlined text-[18px] text-primary">assignment_return</span>
+                <span>Initiate Return</span>
+              </button>
+            )}
             {order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' && canManageOrdersAction && canRefundAction && (
               <button
                 type="button"
@@ -3132,6 +3205,120 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Initiate Return Modal */}
+      {isInitiateReturnOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="initiate-return-modal-title"
+        >
+          <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-outline-variant/30 flex items-center justify-between bg-surface">
+              <div>
+                <h2 id="initiate-return-modal-title" className="font-headline-sm text-base font-bold text-on-surface">
+                  Initiate Return on Behalf of Customer
+                </h2>
+                <p className="text-[11px] font-mono text-on-surface-variant mt-0.5">
+                  Creates an approved return so you can immediately book Reverse QC pickup.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsInitiateReturnOpen(false)}
+                className="p-1.5 text-on-surface-variant hover:text-on-surface rounded-lg cursor-pointer"
+                aria-label="Close modal"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitInitiateReturn} className="p-5 overflow-y-auto space-y-4">
+              <div className="space-y-2.5">
+                {(order.items || []).map((it: any) => {
+                  const vId = String(it.variantId);
+                  const maxQty = Math.max(0, (it.quantity || 0) - (it.cancelledQuantity || 0));
+                  if (maxQty <= 0) return null;
+                  const qty = returnItemQtyMap[vId] ?? 0;
+                  return (
+                    <div key={vId} className="p-3 rounded-lg border border-outline-variant/40 bg-surface-container-low/40 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-on-surface truncate">{it.productName}</p>
+                          <p className="text-[11px] font-mono text-on-surface-variant">
+                            {it.selectedColor || "Default"} · {it.selectedSize || "Std"} · Max {maxQty}
+                          </p>
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          max={maxQty}
+                          value={qty}
+                          onChange={(e) =>
+                            setReturnItemQtyMap((prev) => ({
+                              ...prev,
+                              [vId]: Math.max(0, Math.min(maxQty, Number(e.target.value) || 0)),
+                            }))
+                          }
+                          className="w-16 px-2 py-1 text-xs font-mono font-bold text-center bg-surface border border-outline-variant rounded"
+                        />
+                      </div>
+                      {qty > 0 && (
+                        <select
+                          value={returnItemReasonMap[vId] || "WRONG_SIZE"}
+                          onChange={(e) =>
+                            setReturnItemReasonMap((prev) => ({ ...prev, [vId]: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-surface border border-outline-variant rounded"
+                        >
+                          <option value="WRONG_SIZE">Size / Fit Issue</option>
+                          <option value="DAMAGED">Damaged / Defective</option>
+                          <option value="WRONG_PRODUCT">Wrong Product Delivered</option>
+                          <option value="QUALITY_ISSUE">Quality Issue</option>
+                          <option value="CHANGED_MIND">Customer Changed Mind</option>
+                          <option value="OTHER">Other</option>
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
+                  Admin Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={returnAdminNote}
+                  onChange={(e) => setReturnAdminNote(e.target.value)}
+                  placeholder="e.g. Customer requested return on WhatsApp"
+                  className="w-full px-3 py-2 text-xs bg-surface border border-outline-variant rounded-lg"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-outline-variant/20 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsInitiateReturnOpen(false)}
+                  disabled={initiatingReturn}
+                  className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container-low cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={initiatingReturn}
+                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  {initiatingReturn ? "Creating Return..." : "Create & Approve Return"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
