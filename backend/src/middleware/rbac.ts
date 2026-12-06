@@ -68,6 +68,8 @@ export async function resolveEffectivePermissions(userId: string | mongoose.Type
     canSuspendUsers: true,
     canManageSettings: true,
     canManageWebhooks: true,
+    canPlaceAssistedOrders: true,
+    canBookCouriers: true,
   };
 
   const allSensitiveFalse: IRoleSensitiveActions = {
@@ -77,6 +79,8 @@ export async function resolveEffectivePermissions(userId: string | mongoose.Type
     canSuspendUsers: false,
     canManageSettings: false,
     canManageWebhooks: false,
+    canPlaceAssistedOrders: false,
+    canBookCouriers: false,
   };
 
   const nonePermissions = {} as Record<AdminModule, PermissionLevel>;
@@ -182,6 +186,8 @@ export async function resolveEffectivePermissions(userId: string | mongoose.Type
       canSuspendUsers: Boolean(role.canSuspendUsers),
       canManageSettings: Boolean(role.canManageSettings),
       canManageWebhooks: Boolean(role.canManageWebhooks),
+      canPlaceAssistedOrders: Boolean(role.canPlaceAssistedOrders),
+      canBookCouriers: Boolean(role.canBookCouriers),
     },
   };
 }

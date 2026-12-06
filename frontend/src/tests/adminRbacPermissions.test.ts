@@ -12,8 +12,8 @@ import {
   can,
 } from "../lib/adminPermissions.ts";
 
-test("adminRbac: ADMIN_MODULES matches exactly the 27 specified modules", () => {
-  assert.strictEqual(ADMIN_MODULES.length, 27);
+test("adminRbac: ADMIN_MODULES matches exactly the 28 specified modules", () => {
+  assert.strictEqual(ADMIN_MODULES.length, 28);
   const expectedModules = [
     // Overview
     "dashboard",
@@ -22,7 +22,7 @@ test("adminRbac: ADMIN_MODULES matches exactly the 27 specified modules", () => 
     // Custom Printing & Production
     "printCatalog", "printPricing", "customOrders", "bulkOrders", "production",
     // Marketing & CMS
-    "banners", "campaigns", "coupons", "themes",
+    "banners", "campaigns", "coupons", "influencers", "themes",
     // Operations & Reporting
     "invoices", "inventoryLedger", "notifications", "paymentReconciliation", "paymentDiagnostics", "auditLogs", "webhooks", "systemHealth"
   ];
@@ -56,6 +56,8 @@ test("adminRbac: isRouteAllowed allows SUPER_ADMIN everywhere including team", (
       canSuspendUsers: true,
       canManageSettings: true,
       canManageWebhooks: true,
+      canPlaceAssistedOrders: true,
+      canBookCouriers: true,
     },
     features: { customDesign: true, bulkOrders: true },
   };
@@ -89,6 +91,7 @@ test("adminRbac: isRouteAllowed strictly forbids /admin/team for non-superadmin 
       banners: "none",
       campaigns: "none",
       coupons: "none",
+      influencers: "none",
       themes: "none",
       invoices: "none",
       inventoryLedger: "none",
@@ -106,6 +109,8 @@ test("adminRbac: isRouteAllowed strictly forbids /admin/team for non-superadmin 
       canSuspendUsers: false,
       canManageSettings: false,
       canManageWebhooks: false,
+      canPlaceAssistedOrders: false,
+      canBookCouriers: false,
     },
     features: { customDesign: false, bulkOrders: false },
   };
@@ -140,6 +145,7 @@ test("adminRbac: getFirstAllowedRoute finds the first permitted module when dash
       banners: "none",
       campaigns: "none",
       coupons: "none",
+      influencers: "none",
       themes: "none",
       invoices: "none",
       inventoryLedger: "none",
@@ -157,6 +163,8 @@ test("adminRbac: getFirstAllowedRoute finds the first permitted module when dash
       canSuspendUsers: false,
       canManageSettings: false,
       canManageWebhooks: false,
+      canPlaceAssistedOrders: false,
+      canBookCouriers: false,
     },
     features: { customDesign: false, bulkOrders: false },
   };
@@ -190,6 +198,7 @@ function buildAdminPerms(
       banners: "none",
       campaigns: "none",
       coupons: "none",
+      influencers: "none",
       themes: "none",
       invoices: "none",
       inventoryLedger: "none",
@@ -208,6 +217,8 @@ function buildAdminPerms(
       canSuspendUsers: false,
       canManageSettings: false,
       canManageWebhooks: false,
+      canPlaceAssistedOrders: false,
+      canBookCouriers: false,
     },
     features: {
       customDesign: false,

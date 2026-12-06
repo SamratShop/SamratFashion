@@ -23,6 +23,7 @@ export const ADMIN_MODULES = [
   "banners",
   "campaigns",
   "coupons",
+  "influencers",
   "themes",
   // Operations & Reporting
   "invoices",
@@ -49,6 +50,8 @@ export interface IRoleSensitiveActions {
   canSuspendUsers: boolean;
   canManageSettings: boolean;
   canManageWebhooks: boolean;
+  canPlaceAssistedOrders: boolean;
+  canBookCouriers: boolean;
 }
 
 export interface IRole extends Document {
@@ -61,6 +64,8 @@ export interface IRole extends Document {
   canSuspendUsers: boolean;
   canManageSettings: boolean;
   canManageWebhooks: boolean;
+  canPlaceAssistedOrders: boolean;
+  canBookCouriers: boolean;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -110,6 +115,14 @@ const roleSchema = new Schema<IRole>(
       default: false,
     },
     canManageWebhooks: {
+      type: Boolean,
+      default: false,
+    },
+    canPlaceAssistedOrders: {
+      type: Boolean,
+      default: false,
+    },
+    canBookCouriers: {
       type: Boolean,
       default: false,
     },

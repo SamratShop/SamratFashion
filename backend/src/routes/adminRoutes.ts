@@ -96,7 +96,7 @@ import { getCreditNotesByOrder } from '../controllers/invoiceController';
 router.get('/orders/poll', requirePermission('orders', 'view'), getLiveOrderPoll);
 router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrdersPDF);
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
-router.post('/orders', requirePermission('orders', 'manage'), adminCreateOrderOnBehalf);
+router.post('/orders', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminCreateOrderOnBehalf);
 router.post('/orders/:id/returns', returnLimiter, requirePermission('returns', 'manage'), adminCreateReturn);
 router.patch('/orders/bulk-status', requirePermission('orders', 'manage'), bulkUpdateOrderStatus);
 router.patch('/orders/bulk-archive', requirePermission('orders', 'manage'), bulkArchiveOrders);
@@ -136,10 +136,10 @@ router.post('/orders/:id/fulfillment/package-details', requirePermission('orders
 
 // Fulfillment / Shipments
 router.get('/orders/:id/shipment', requirePermission('orders', 'view'), getShipment);
-router.post('/orders/:id/shipment', requirePermission('orders', 'manage'), createShipment);
+router.post('/orders/:id/shipment', requirePermission('orders', 'manage', 'canBookCouriers'), createShipment);
 router.patch('/orders/:id/shipment', requirePermission('orders', 'manage'), updateShipment);
 router.get('/orders/:id/shipment/label', requirePermission('orders', 'view'), getShippingLabel);
-router.post('/orders/:id/shipment/pickup', requirePermission('orders', 'manage'), requestPickup);
+router.post('/orders/:id/shipment/pickup', requirePermission('orders', 'manage', 'canBookCouriers'), requestPickup);
 router.post('/orders/:id/shipment/tracking/refresh', requirePermission('orders', 'manage'), refreshTracking);
 router.post('/orders/:id/shipment/cancel', requirePermission('orders', 'manage'), cancelShipment);
 
@@ -158,7 +158,7 @@ router.post('/returns/:id/inspect', returnLimiter, requirePermission('returns', 
 router.post('/returns/:id/accept', returnLimiter, requirePermission('returns', 'manage'), acceptReturn);
 router.post('/returns/:id/reject-after-inspection', returnLimiter, requirePermission('returns', 'manage'), rejectReturnAfterInspection);
 router.post('/returns/:id/reverse-quotes', requirePermission('returns', 'manage'), getReverseCourierQuotes);
-router.post('/returns/:id/book-reverse-pickup', requirePermission('returns', 'manage'), bookReversePickup);
+router.post('/returns/:id/book-reverse-pickup', requirePermission('returns', 'manage', 'canBookCouriers'), bookReversePickup);
 router.post('/returns/:id/manual-shipping', requirePermission('returns', 'manage'), manualReturnShipping);
 router.get('/returns/:id/reverse-shipment', requirePermission('returns', 'view'), getReturnReverseShipment);
 
@@ -175,7 +175,7 @@ router.post('/coupons', refundLimiter, requirePermission('coupons', 'manage', 'c
 router.get('/coupons/:id', requirePermission('coupons', 'view'), adminCouponController.getAdminCouponById);
 router.put('/coupons/:id', refundLimiter, requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.updateCoupon);
 router.patch('/coupons/:id/status', refundLimiter, requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.updateCouponStatus);
-router.get('/influencers', requirePermission('coupons', 'view'), adminCouponController.getAdminInfluencers);
+router.get('/influencers', requirePermission('influencers', 'view'), adminCouponController.getAdminInfluencers);
 
 // Operations & Reporting Endpoints
 import {

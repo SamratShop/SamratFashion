@@ -318,6 +318,8 @@ export const createRole = async (req: AuthRequest, res: Response, next: NextFunc
       canSuspendUsers,
       canManageSettings,
       canManageWebhooks,
+      canPlaceAssistedOrders,
+      canBookCouriers,
     } = req.body;
 
     if (!name || typeof name !== "string" || !name.trim()) {
@@ -350,6 +352,8 @@ export const createRole = async (req: AuthRequest, res: Response, next: NextFunc
       canSuspendUsers: Boolean(canSuspendUsers),
       canManageSettings: Boolean(canManageSettings),
       canManageWebhooks: Boolean(canManageWebhooks),
+      canPlaceAssistedOrders: Boolean(canPlaceAssistedOrders),
+      canBookCouriers: Boolean(canBookCouriers),
       createdBy: new mongoose.Types.ObjectId(req.user!.id),
     });
 
@@ -367,6 +371,8 @@ export const createRole = async (req: AuthRequest, res: Response, next: NextFunc
         canSuspendUsers: role.canSuspendUsers,
         canManageSettings: role.canManageSettings,
         canManageWebhooks: role.canManageWebhooks,
+        canPlaceAssistedOrders: role.canPlaceAssistedOrders,
+        canBookCouriers: role.canBookCouriers,
       },
     });
 
@@ -396,6 +402,8 @@ export const updateRole = async (req: AuthRequest, res: Response, next: NextFunc
       canSuspendUsers,
       canManageSettings,
       canManageWebhooks,
+      canPlaceAssistedOrders,
+      canBookCouriers,
     } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(roleId)) {
@@ -441,6 +449,8 @@ export const updateRole = async (req: AuthRequest, res: Response, next: NextFunc
     if (canSuspendUsers !== undefined) role.canSuspendUsers = Boolean(canSuspendUsers);
     if (canManageSettings !== undefined) role.canManageSettings = Boolean(canManageSettings);
     if (canManageWebhooks !== undefined) role.canManageWebhooks = Boolean(canManageWebhooks);
+    if (canPlaceAssistedOrders !== undefined) role.canPlaceAssistedOrders = Boolean(canPlaceAssistedOrders);
+    if (canBookCouriers !== undefined) role.canBookCouriers = Boolean(canBookCouriers);
 
     await role.save();
 

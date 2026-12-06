@@ -23,6 +23,7 @@ export const ADMIN_MODULES = [
   "banners",
   "campaigns",
   "coupons",
+  "influencers",
   "themes",
   // Operations & Reporting
   "invoices",
@@ -49,6 +50,8 @@ export interface AdminPermissionsData {
     canSuspendUsers: boolean;
     canManageSettings: boolean;
     canManageWebhooks: boolean;
+    canPlaceAssistedOrders: boolean;
+    canBookCouriers: boolean;
   };
   features: {
     customDesign: boolean;
@@ -75,6 +78,7 @@ export const MODULE_ROUTE_MAP: Record<AdminModule, string> = {
   banners: "/admin/banners",
   campaigns: "/admin/campaigns",
   coupons: "/admin/coupons",
+  influencers: "/admin/influencers",
   themes: "/admin/themes",
   invoices: "/admin/invoices",
   inventoryLedger: "/admin/inventory-ledger",
@@ -106,6 +110,7 @@ export const ORDERED_MODULE_ROUTES: { module: AdminModule; href: string }[] = [
   { module: "banners", href: "/admin/banners" },
   { module: "campaigns", href: "/admin/campaigns" },
   { module: "coupons", href: "/admin/coupons" },
+  { module: "influencers", href: "/admin/influencers" },
   { module: "themes", href: "/admin/themes" },
   { module: "invoices", href: "/admin/invoices" },
   { module: "inventoryLedger", href: "/admin/inventory-ledger" },

@@ -54,6 +54,8 @@ interface RoleItem {
   canSuspendUsers: boolean;
   canManageSettings: boolean;
   canManageWebhooks: boolean;
+  canPlaceAssistedOrders?: boolean;
+  canBookCouriers?: boolean;
   userCount: number;
   createdAt: string;
 }
@@ -104,6 +106,7 @@ const BASE_MODULE_CATEGORIES: {
       { key: "banners", label: "Banners" },
       { key: "campaigns", label: "Campaigns" },
       { key: "coupons", label: "Coupons" },
+      { key: "influencers", label: "Influencers" },
       { key: "themes", label: "Themes" },
     ],
   },
@@ -155,6 +158,8 @@ export default function AdminTeamPage() {
   const [roleFormSuspend, setRoleFormSuspend] = useState(false);
   const [roleFormSettings, setRoleFormSettings] = useState(false);
   const [roleFormWebhooks, setRoleFormWebhooks] = useState(false);
+  const [roleFormAssistedOrders, setRoleFormAssistedOrders] = useState(false);
+  const [roleFormBookCouriers, setRoleFormBookCouriers] = useState(false);
   const [savingRole, setSavingRole] = useState(false);
 
   // Assign Role Modal State
@@ -252,7 +257,111 @@ export default function AdminTeamPage() {
     setRoleFormSuspend(false);
     setRoleFormSettings(false);
     setRoleFormWebhooks(false);
+    setRoleFormAssistedOrders(false);
+    setRoleFormBookCouriers(false);
     setRoleModalOpen(true);
+  };
+
+  const ROLE_PRESETS: Array<{
+    key: string;
+    label: string;
+    name: string;
+    description: string;
+    perms: Partial<Record<AdminModule, PermissionLevel>>;
+    sensitive?: Partial<{
+      canRefund: boolean;
+      canChangePrices: boolean;
+      canManageCoupons: boolean;
+      canSuspendUsers: boolean;
+      canManageSettings: boolean;
+      canManageWebhooks: boolean;
+      canPlaceAssistedOrders: boolean;
+      canBookCouriers: boolean;
+    }>;
+  }> = [
+    {
+      key: "warehouse",
+      label: "Warehouse Packer",
+      name: "Warehouse Packer",
+      description: "Pick, pack, QC, and print packing slips & shipping labels without refund or price access",
+      perms: {
+        dashboard: "view",
+        orders: "manage",
+        inventory: "view",
+        returns: "view",
+        invoices: "view",
+        inventoryLedger: "view",
+      },
+      sensitive: { canBookCouriers: true },
+    },
+    {
+      key: "support",
+      label: "Support & Returns",
+      name: "Support & Returns",
+      description: "Handle customer tickets, initiate returns, place assisted orders, and inspect returns",
+      perms: {
+        dashboard: "view",
+        orders: "manage",
+        customers: "view",
+        returns: "manage",
+        reviews: "manage",
+        support: "manage",
+        invoices: "view",
+      },
+      sensitive: { canPlaceAssistedOrders: true },
+    },
+    {
+      key: "catalog",
+      label: "Catalog Manager",
+      name: "Catalog Manager",
+      description: "Manage products, categories, inventory stock, and size guides",
+      perms: {
+        dashboard: "view",
+        products: "manage",
+        categories: "manage",
+        inventory: "manage",
+        inventoryLedger: "view",
+      },
+      sensitive: { canChangePrices: true },
+    },
+    {
+      key: "marketing",
+      label: "Marketing",
+      name: "Marketing & Influencers",
+      description: "Manage banners, campaigns, coupons, influencers, and storefront themes",
+      perms: {
+        dashboard: "view",
+        banners: "manage",
+        campaigns: "manage",
+        coupons: "manage",
+        influencers: "manage",
+        themes: "manage",
+      },
+      sensitive: { canManageCoupons: true },
+    },
+  ];
+
+  const applyRolePreset = (preset: (typeof ROLE_PRESETS)[number]) => {
+    if (!editingRoleId) {
+      setRoleFormName(preset.name);
+      setRoleFormDesc(preset.description);
+    }
+    const nextPerms = {} as Record<AdminModule, PermissionLevel>;
+    for (const mod of ADMIN_MODULES) {
+      nextPerms[mod] =
+        !RETIRED_UI_MODULES.has(mod) && visibleModuleKeys.has(mod)
+          ? preset.perms[mod] || "none"
+          : "none";
+    }
+    setRoleFormPerms(nextPerms);
+    setRoleFormRefund(Boolean(preset.sensitive?.canRefund));
+    setRoleFormPrices(Boolean(preset.sensitive?.canChangePrices));
+    setRoleFormCoupons(Boolean(preset.sensitive?.canManageCoupons));
+    setRoleFormSuspend(Boolean(preset.sensitive?.canSuspendUsers));
+    setRoleFormSettings(Boolean(preset.sensitive?.canManageSettings));
+    setRoleFormWebhooks(Boolean(preset.sensitive?.canManageWebhooks));
+    setRoleFormAssistedOrders(Boolean(preset.sensitive?.canPlaceAssistedOrders));
+    setRoleFormBookCouriers(Boolean(preset.sensitive?.canBookCouriers));
   };
 
   const openEditRoleModal = (role: RoleItem) => {
@@ -270,6 +379,8 @@ export default function AdminTeamPage() {
     setRoleFormSuspend(Boolean(role.canSuspendUsers));
     setRoleFormSettings(Boolean(role.canManageSettings));
     setRoleFormWebhooks(Boolean(role.canManageWebhooks));
+    setRoleFormAssistedOrders(Boolean(role.canPlaceAssistedOrders));
+    setRoleFormBookCouriers(Boolean(role.canBookCouriers));
     setRoleModalOpen(true);
   };
 
@@ -293,6 +404,8 @@ export default function AdminTeamPage() {
         canSuspendUsers: roleFormSuspend,
         canManageSettings: roleFormSettings,
         canManageWebhooks: roleFormWebhooks,
+        canPlaceAssistedOrders: roleFormAssistedOrders,
+        canBookCouriers: roleFormBookCouriers,
       };
 
       if (editingRoleId) {
@@ -444,6 +557,27 @@ export default function AdminTeamPage() {
       setRoleFormSuspend(false);
       setRoleFormSettings(false);
       setRoleFormWebhooks(false);
+      setRoleFormAssistedOrders(false);
+      setRoleFormBookCouriers(false);
+    }
+  };
+
+  const setCategoryPermsTo = (modules: { key: AdminModule }[], level: PermissionLevel) => {
+    setRoleFormPerms((prev) => {
+      const next = { ...prev };
+      for (const m of modules) {
+        next[m.key] = level;
+      }
+      return next;
+    });
+    if (level === "none") {
+      for (const m of modules) {
+        if (m.key === "products") setRoleFormPrices(false);
+        if (m.key === "coupons") setRoleFormCoupons(false);
+        if (m.key === "customers") setRoleFormSuspend(false);
+        if (m.key === "settings") setRoleFormSettings(false);
+        if (m.key === "webhooks") setRoleFormWebhooks(false);
+      }
     }
   };
 
@@ -1046,6 +1180,28 @@ export default function AdminTeamPage() {
 
             {/* Scrollable Form Body */}
             <form onSubmit={handleSaveRole} className="flex-1 overflow-y-auto custom-scrollbar py-4 space-y-6 pr-1">
+              {/* 1-Click Role Presets */}
+              <div className="p-3 bg-neutral-50 border border-neutral-200 rounded-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-700">
+                    1-Click Role Presets (Editable)
+                  </span>
+                  <span className="text-[10px] text-neutral-500">Click to pre-fill, then customize below</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROLE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      onClick={() => applyRolePreset(preset)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-neutral-200 hover:border-neutral-900 hover:bg-neutral-100 text-[11px] font-semibold text-neutral-800 transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Role Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div className="space-y-1">
@@ -1192,6 +1348,40 @@ export default function AdminTeamPage() {
                       <p className="text-[10px] text-neutral-500">Retry or resolve webhook events (Webhooks)</p>
                     </div>
                   </label>
+
+                  <label className="flex items-start gap-2.5 p-2.5 bg-white border border-neutral-200 rounded-lg cursor-pointer hover:border-neutral-400 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={roleFormAssistedOrders}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormAssistedOrders(checked);
+                        if (checked) ensureModuleManage("orders");
+                      }}
+                      className="mt-0.5 rounded text-neutral-900 focus:ring-0"
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-neutral-900">Place Assisted Orders</p>
+                      <p className="text-[10px] text-neutral-500">Create orders on behalf of customers (Orders)</p>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 p-2.5 bg-white border border-neutral-200 rounded-lg cursor-pointer hover:border-neutral-400 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={roleFormBookCouriers}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRoleFormBookCouriers(checked);
+                        if (checked) ensureModuleManage("orders");
+                      }}
+                      className="mt-0.5 rounded text-neutral-900 focus:ring-0"
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-neutral-900">Book Courier Pickups</p>
+                      <p className="text-[10px] text-neutral-500">Book NimbusPost forward &amp; reverse pickups (wallet debit)</p>
+                    </div>
+                  </label>
                 </div>
               </div>
 
@@ -1235,10 +1425,23 @@ export default function AdminTeamPage() {
                 <div className="space-y-4">
                   {visibleModuleCategories.map((cat) => (
                     <div key={cat.title} className="border border-outline-variant/60 rounded-lg overflow-hidden">
-                      <div className="bg-neutral-50 px-3 py-2 border-b border-outline-variant/40">
+                      <div className="bg-neutral-50 px-3 py-2 border-b border-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-mono text-[11px] font-bold text-neutral-700 uppercase tracking-wider">
                           {cat.title}
                         </span>
+                        <div className="flex items-center gap-1 font-mono text-[10px]">
+                          <span className="text-neutral-400 mr-0.5 hidden sm:inline">Set All:</span>
+                          {(["none", "view", "manage"] as PermissionLevel[]).map((lvl) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => setCategoryPermsTo(cat.modules, lvl)}
+                              className="px-2 py-0.5 rounded bg-white border border-neutral-200 hover:border-neutral-400 text-neutral-700 capitalize font-semibold cursor-pointer"
+                            >
+                              {lvl}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div className="divide-y divide-outline-variant/30 bg-white">
                         {cat.modules.map((m) => {

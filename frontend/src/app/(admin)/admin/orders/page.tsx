@@ -13,7 +13,7 @@ import { PDFDocument } from "pdf-lib";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { AdminCreateOrderModal } from "@/components/admin/AdminCreateOrderModal";
 import { isOrderArchivable } from "@/lib/orderArchive";
-import { fetchAdminPermissions, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
+import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 interface OrderItem {
   _id?: string;
@@ -924,7 +924,7 @@ function AdminOrdersContent() {
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap justify-start md:justify-end">
-          {canManageOrders && (
+          {canManageOrders && can(perms, "canPlaceAssistedOrders") && (
             <button
               type="button"
               onClick={() => setIsCreateOrderOpen(true)}
@@ -1246,7 +1246,7 @@ function AdminOrdersContent() {
                 </span>
               )}
             </div>
-            {canManageOrders && (
+            {canManageOrders && can(perms, "canPlaceAssistedOrders") && (
             <div className="flex items-center gap-2 flex-wrap">
               {archivedOnly ? (
                 <button
