@@ -15,6 +15,10 @@ export interface IRefund extends Document {
   failureReason?: string;
   razorpayPaymentId?: string;
   razorpayRefundId?: string;
+  refundMode?: 'RAZORPAY' | 'OFFLINE_MANUAL';
+  manualReferenceId?: string;
+  manualPaymentMode?: string;
+  recordedByName?: string;
   initiatedBy: Types.ObjectId;
   initiatedByRole: string;
   submissionState?: 'INTENT_CREATED' | 'SUBMISSION_PENDING' | 'SUBMITTED' | 'RESPONSE_RECEIVED' | 'CONFIRMED';
@@ -52,6 +56,10 @@ const refundSchema = new Schema<IRefund>({
   failureReason: { type: String },
   razorpayPaymentId: { type: String },
   razorpayRefundId: { type: String, unique: true, sparse: true, index: true },
+  refundMode: { type: String, enum: ['RAZORPAY', 'OFFLINE_MANUAL'], default: 'RAZORPAY' },
+  manualReferenceId: { type: String, trim: true },
+  manualPaymentMode: { type: String, trim: true },
+  recordedByName: { type: String, trim: true },
   initiatedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   initiatedByRole: { type: String, required: true },
   submissionState: {
@@ -102,6 +110,19 @@ refundSchema.index(
     unique: true,
     name: 'uniq_return_attempt',
     partialFilterExpression: { returnId: { $exists: true } }
+  }
+);
+
+// Atomic uniqueness for OFFLINE_MANUAL refund UTR / reference IDs
+refundSchema.index(
+  { manualReferenceId: 1 },
+  {
+    unique: true,
+    name: 'uniq_offline_manual_refund_ref',
+    partialFilterExpression: {
+      refundMode: 'OFFLINE_MANUAL',
+      manualReferenceId: { $exists: true, $type: 'string' }
+    }
   }
 );
 

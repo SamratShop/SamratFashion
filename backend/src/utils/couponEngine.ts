@@ -92,6 +92,9 @@ export const validateAndCalculateCouponDiscount = async (
     }
 
     if (isEligible) {
+      if (typeof item.lineTotal !== "number" || !Number.isFinite(item.lineTotal)) {
+        throw new AppError("Invalid item lineTotal for coupon calculation", 400, "COUPON_INVALID_LINE_TOTAL");
+      }
       eligibleSubtotal += item.lineTotal;
     }
   }
@@ -120,6 +123,9 @@ export const validateAndCalculateCouponDiscount = async (
   // Defence in depth: a discount can never exceed the eligible subtotal or
   // reduce the payable subtotal below ₹1 (prevents flat coupons like FLAT100
   // from making ₹100 items free in cart before checkout rejects ₹0 totals).
+  if (!Number.isFinite(eligibleSubtotal) || !Number.isFinite(discountAmount)) {
+    throw new AppError("Could not compute a valid coupon discount", 400, "COUPON_CALCULATION_ERROR");
+  }
   discountAmount = Math.min(Math.max(0, discountAmount), Math.max(0, eligibleSubtotal));
 
   if (eligibleSubtotal - discountAmount < 1) {

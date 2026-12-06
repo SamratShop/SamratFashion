@@ -100,7 +100,12 @@ export interface NimbusPostCreateShipmentRequest {
     name: string;
     sku?: string;
     qty?: number;
-    images: Array<{
+    brand?: string;
+    color?: string;
+    size?: string;
+    serial_no?: string;
+    imei?: string;
+    images?: Array<{
       url: string;
       category: string;
     }>;

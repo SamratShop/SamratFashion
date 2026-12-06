@@ -29,6 +29,7 @@ export interface CourierOption {
   totalRatePaise: number;
   totalRateRupees: number;
   autoPickup?: boolean;
+  isQcSupported?: boolean;
 }
 
 export interface ExcludedCourierOption {
@@ -96,6 +97,12 @@ export interface CreateReverseShipmentParams {
     unitPrice: number;
     sku?: string;
     productImage?: string;
+    productImages?: string[];
+    brand?: string;
+    color?: string;
+    size?: string;
+    serialNo?: string;
+    imei?: string;
   }>;
   packageDetails: {
     weightGrams: number;

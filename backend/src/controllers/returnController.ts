@@ -1074,6 +1074,31 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     heightCm: Math.round(h * 10) / 10
   };
 
+  if (enableQc && courierId) {
+    const rateResult = await nimbusPostLogisticsProvider.getReverseRates({
+      customerPostalCode: String(addr.postalCode),
+      weightGrams: pkg.weightGrams,
+      lengthCm: pkg.lengthCm,
+      widthCm: pkg.widthCm,
+      heightCm: pkg.heightCm,
+      orderValuePaise: Math.round((order.total || 0) * 100),
+    });
+    const selectedCourier = rateResult.available.find((c) => c.courierId === String(courierId));
+    if (!selectedCourier || !selectedCourier.isQcSupported) {
+      throw new AppError(
+        'Selected courier does not support Reverse QC. Choose a Reverse QC courier or uncheck QC.',
+        400,
+        'NON_QC_COURIER_FOR_QC'
+      );
+    }
+  }
+
+  const productIds = Array.from(new Set(returnRequest.items.map((i) => i.productId.toString())));
+  const productsForImages = await Product.find({ _id: { $in: productIds } })
+    .select('images variants._id variants.images')
+    .lean();
+  const productMap = new Map(productsForImages.map((p: any) => [p._id.toString(), p]));
+
   const forwardShipment = await Shipment.findOne({ orderId: order._id });
   const parentNimbusOrderId = forwardShipment?.provider === 'nimbuspost' ? forwardShipment.providerShipmentId : undefined;
 
@@ -1089,12 +1114,30 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     pickupAddress: addr,
     items: returnRequest.items.map(item => {
       const orderItem = order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
+      const prodDoc = productMap.get(item.productId.toString());
+      const variantDoc = prodDoc?.variants?.find((v: any) => v._id?.toString() === item.variantId.toString());
+      const combinedImages = Array.from(
+        new Set(
+          [
+            orderItem?.productImage,
+            ...(Array.isArray(variantDoc?.images) ? variantDoc.images : []),
+            ...(Array.isArray(prodDoc?.images) ? prodDoc.images : []),
+          ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+        )
+      ).slice(0, 4);
+
       return {
         productName: orderItem?.productName || 'Returned Apparel',
         quantity: item.quantity,
         unitPrice: orderItem?.unitPrice || 0,
         sku: (orderItem as any)?.sku || 'SKU-RETURN',
-        productImage: (orderItem as any)?.image || undefined
+        productImage: orderItem?.productImage || combinedImages[0],
+        productImages: combinedImages,
+        brand: 'Virasat Club',
+        color: orderItem?.selectedColor || undefined,
+        size: orderItem?.selectedSize || undefined,
+        serialNo: (orderItem as any)?.serialNo || (orderItem as any)?.serial_no || undefined,
+        imei: (orderItem as any)?.imei || undefined,
       };
     }),
     packageDetails: pkg

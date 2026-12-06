@@ -3,18 +3,12 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { appConfirm } from "@/lib/dialog";
+import {
+  selectReverseCouriers,
+  type ReverseCourierOption,
+} from "@/lib/reverseCourierSelection";
 
-export interface CourierOption {
-  courierId: string;
-  courierCode: string;
-  courierName: string;
-  courierDisplayName?: string;
-  courierType?: string;
-  tatDays?: number;
-  zone?: string;
-  totalRateRupees: number;
-  totalRatePaise: number;
-}
+export type CourierOption = ReverseCourierOption;
 
 export interface ReverseShipmentData {
   _id?: string;
@@ -128,19 +122,10 @@ export function ReverseShippingManager({
       );
 
       if (res.data?.success) {
-        const qcScore = (c: CourierOption) => {
-          const label = `${c.courierName} ${c.courierDisplayName || ""}`;
-          if (/reverse\s*qc|\bqc\b/i.test(label)) return 2;
-          if (/delhivery|shadowfax|xpressbees/i.test(label)) return 1;
-          return 0;
-        };
-        const available = [...(res.data.data.available || [])].sort((a, b) => qcScore(b) - qcScore(a));
+        const available = res.data.data.available || [];
         setCouriers(available);
-        if (available.length > 0) {
-          const chosen = available[0];
-          setSelectedCourierId(chosen.courierId);
-          setEnableQc(qcScore(chosen) > 0);
-        }
+        const { autoSelectedId } = selectReverseCouriers(available, enableQc);
+        setSelectedCourierId(autoSelectedId);
       }
     } catch (err: unknown) {
       const errObj = err && typeof err === "object" ? (err as Record<string, unknown>) : {};
@@ -237,7 +222,8 @@ export function ReverseShippingManager({
     }
   };
 
-  const selectedCourier = couriers.find((c) => c.courierId === selectedCourierId);
+  const { visibleCouriers, noQcCourierAvailable } = selectReverseCouriers(couriers, enableQc);
+  const selectedCourier = visibleCouriers.find((c) => c.courierId === selectedCourierId);
 
   // If a reverse shipment already exists: display tracking information
   if (existingReverseShipment) {
@@ -479,110 +465,115 @@ export function ReverseShippingManager({
           {/* Reverse Couriers List */}
           {couriers.length > 0 && (
             <div className="space-y-3">
-              <h4 className="font-mono text-xs font-bold text-on-surface uppercase tracking-wide">
-                Available Reverse Couriers ({couriers.length})
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {couriers.map((courier) => {
-                  const isSelected = selectedCourierId === courier.courierId;
-                  const label = `${courier.courierName} ${courier.courierDisplayName || ""}`;
-                  const isExplicitReverseQc = /reverse\s*qc|\bqc\b/i.test(label);
-                  const qcSupported = isExplicitReverseQc || /delhivery|shadowfax|xpressbees/i.test(label);
-                  return (
-                    <div
-                      key={courier.courierId}
-                      onClick={() => {
-                        setSelectedCourierId(courier.courierId);
-                        setEnableQc(qcSupported);
-                      }}
-                      className={`p-3 rounded-xl border transition-[border-color,background-color] duration-150 cursor-pointer flex justify-between items-center gap-2 ${
-                        isSelected
-                          ? "border-primary bg-primary/[0.04] ring-1 ring-primary"
-                          : "border-outline-variant/40 bg-surface-container-lowest hover:border-outline-variant"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="font-mono font-bold text-xs text-on-surface">
-                            {courier.courierDisplayName || courier.courierName}
-                          </p>
-                          {qcSupported && (
-                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] font-bold uppercase ${
-                              isExplicitReverseQc
-                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            }`}>
-                              {isExplicitReverseQc ? "Reverse QC" : "QC Supported"}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-neutral-500 font-mono mt-0.5">
-                          Est. Transit: {courier.tatDays ? `${courier.tatDays} Days` : "Standard"}
-                        </p>
-                      </div>
-                      <span className="font-mono font-bold text-xs text-on-surface tabular-nums shrink-0">
-                        ₹{courier.totalRateRupees.toFixed(2)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {selectedCourier && !/delhivery|shadowfax|xpressbees/i.test(`${selectedCourier.courierName} ${selectedCourier.courierDisplayName || ""}`) && (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-mono flex items-start gap-2">
-                  <span className="material-symbols-outlined text-[16px] text-amber-600 shrink-0 mt-0.5">warning</span>
-                  <span>
-                    Non-QC courier selected. Doorstep item/tag verification may not be performed—prefer <strong>Delhivery</strong>, <strong>Shadowfax</strong>, or <strong>XpressBees</strong> for Reverse QC.
-                  </span>
-                </div>
-              )}
-
               {/* QC Verification Toggle */}
               <label className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-container-low/60 border border-outline-variant/40 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={enableQc}
-                  onChange={(e) => setEnableQc(e.target.checked)}
+                  onChange={(e) => {
+                    const nextQc = e.target.checked;
+                    setEnableQc(nextQc);
+                    const { autoSelectedId } = selectReverseCouriers(couriers, nextQc);
+                    setSelectedCourierId(autoSelectedId);
+                  }}
                   className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary cursor-pointer"
                 />
                 <span className="text-[11px] font-mono text-on-surface leading-snug">
-                  Enable Doorstep QC Check (<code className="text-[10px]">qc_status: true</code> + Product Photo)
+                  QC Check (<code className="text-[10px]">qc_status: true</code> + Product Photos)
                   <span className="block text-[10px] text-on-surface-variant font-normal mt-0.5">
-                    Sends product public image URL in <code>qc_data</code> so the pickup rider can verify the garment. Requires Reverse QC enabled on your NimbusPost account.
+                    Filters to Reverse QC couriers and sends item attributes + product photos for doorstep verification.
                   </span>
                 </span>
               </label>
 
-              {/* Booking Confirmation Action */}
-              <div className="p-4 bg-surface-container-low rounded-xl border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-3">
-                <div>
-                  <p className="font-mono font-bold text-xs text-on-surface">
-                    Confirm Pickup with {selectedCourier?.courierDisplayName || selectedCourier?.courierName || "NimbusPost"}
-                  </p>
-                  <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
-                    Rate: ₹{(selectedCourier?.totalRateRupees || 0).toFixed(2)} | Destination: Raebareli Warehouse (229402)
-                  </p>
+              {enableQc && noQcCourierAvailable ? (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-mono flex items-start gap-2">
+                  <span className="material-symbols-outlined text-[18px] text-amber-600 shrink-0 mt-0.5">warning</span>
+                  <div>
+                    <p className="font-bold">No QC courier available for this lane — booking without QC</p>
+                    <p className="text-[11px] mt-0.5">
+                      Uncheck &ldquo;QC Check&rdquo; above if you explicitly want to book a standard non-QC reverse courier.
+                    </p>
+                  </div>
                 </div>
+              ) : (
+                <>
+                  <h4 className="font-mono text-xs font-bold text-on-surface uppercase tracking-wide">
+                    {enableQc ? `QC-Enabled Reverse Couriers (${visibleCouriers.length})` : `Available Reverse Couriers (${visibleCouriers.length})`}
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {visibleCouriers.map((courier) => {
+                      const isSelected = selectedCourierId === courier.courierId;
+                      const isExplicitReverseQc =
+                        Boolean(courier.isQcSupported) ||
+                        /reverse\s*qc|\bqc\b/i.test(`${courier.courierName} ${courier.courierDisplayName || ""}`);
+                      return (
+                        <div
+                          key={courier.courierId}
+                          onClick={() => setSelectedCourierId(courier.courierId)}
+                          className={`p-3 rounded-xl border transition-[border-color,background-color] duration-150 cursor-pointer flex justify-between items-center gap-2 ${
+                            isSelected
+                              ? "border-primary bg-primary/[0.04] ring-1 ring-primary"
+                              : "border-outline-variant/40 bg-surface-container-lowest hover:border-outline-variant"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-mono font-bold text-xs text-on-surface">
+                                {courier.courierDisplayName || courier.courierName}
+                              </p>
+                              {isExplicitReverseQc && (
+                                <span className="px-1.5 py-0.5 rounded border font-mono text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800 border-emerald-300">
+                                  Reverse QC
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-neutral-500 font-mono mt-0.5">
+                              Est. Transit: {courier.tatDays ? `${courier.tatDays} Days` : "Standard"}
+                            </p>
+                          </div>
+                          <span className="font-mono font-bold text-xs text-on-surface tabular-nums shrink-0">
+                            ₹{courier.totalRateRupees.toFixed(2)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
 
-                <button
-                  type="button"
-                  onClick={handleBookReversePickup}
-                  disabled={bookingLoading}
-                  className="px-5 py-2 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer shadow-xs shrink-0 flex items-center justify-center gap-1.5"
-                >
-                  {bookingLoading ? (
-                    <>
-                      <span className="material-symbols-outlined animate-spin text-[16px]">sync</span>
-                      <span>Booking Pickup...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-outlined text-[16px]">swap_horizontal_circle</span>
-                      <span>Confirm &amp; Book Reverse Pickup</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              {/* Booking Confirmation Action */}
+              {!noQcCourierAvailable && selectedCourier && (
+                <div className="p-4 bg-surface-container-low rounded-xl border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-3">
+                  <div>
+                    <p className="font-mono font-bold text-xs text-on-surface">
+                      Confirm Pickup with {selectedCourier.courierDisplayName || selectedCourier.courierName || "NimbusPost"}
+                    </p>
+                    <p className="text-[11px] text-neutral-500 font-mono mt-0.5">
+                      Rate: ₹{(selectedCourier.totalRateRupees || 0).toFixed(2)} | Destination: Raebareli Warehouse (229402)
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleBookReversePickup}
+                    disabled={bookingLoading || (enableQc && noQcCourierAvailable)}
+                    className="px-5 py-2 bg-primary text-on-primary rounded-lg font-mono text-xs uppercase font-bold hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer shadow-xs shrink-0 flex items-center justify-center gap-1.5"
+                  >
+                    {bookingLoading ? (
+                      <>
+                        <span className="material-symbols-outlined animate-spin text-[16px]">sync</span>
+                        <span>Booking Pickup...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="material-symbols-outlined text-[16px]">swap_horizontal_circle</span>
+                        <span>Confirm &amp; Book Reverse Pickup</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

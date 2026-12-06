@@ -28,13 +28,21 @@ export default function CartPage() {
   const [couponCodeInput, setCouponCodeInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponLoading, setCouponLoading] = useState(false);
-  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number>(5);
+  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
 
   // Parallel fetch on mount: initiate cart fetch immediately
   // alongside the auth check with skipAuthExpired flag to prevent unauthenticated
   // 401s from triggering an auth-expired redirect to /login.
   useEffect(() => {
     fetchCart({ skipAuthExpired: true });
+    api
+      .get("/store-settings")
+      .then((res) => {
+        if (res.data?.success && typeof res.data.data?.customerLoyaltyEarnPercent === "number") {
+          setLoyaltyEarnRatePercent((prev) => prev ?? res.data.data.customerLoyaltyEarnPercent);
+        }
+      })
+      .catch(() => {});
   }, [fetchCart]);
 
   useEffect(() => {
@@ -207,7 +215,10 @@ export default function CartPage() {
     0,
     Math.round(summary.subtotal) - Math.round(summary.discount || 0)
   );
-  const estimatedEarnPoints = Math.floor(earnableOrderSubtotal * (loyaltyEarnRatePercent / 100));
+  const estimatedEarnPoints =
+    loyaltyEarnRatePercent !== null
+      ? Math.floor(earnableOrderSubtotal * (loyaltyEarnRatePercent / 100))
+      : 0;
 
   return (
     <main

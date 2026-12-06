@@ -20,6 +20,7 @@ import { calculateShipping, getStoreSettings } from '../services/storeSettingsSe
 import { generateTrackingToken } from './orderController';
 import { Coupon } from '../models/Coupon';
 import { reserveCouponForOrder } from '../services/coupon/couponReservationService';
+import { PricingService } from '../services/pricingService';
 import crypto from 'crypto';
 import { AppError } from '../utils/AppError';
 import { isOrderArchivable } from '../utils/orderArchive';
@@ -2168,6 +2169,7 @@ export const adminCancelOrder = async (req: AuthRequest, res: Response) => {
       actorRole: req.user.role,
       reason: body.reason || 'Admin cancelled',
       source: 'ADMIN',
+      offlineRefundDetails: body.offlineRefundDetails,
     });
 
     const message = result.refund
@@ -2245,6 +2247,7 @@ export const adminCancelOrderItems = async (req: AuthRequest, res: Response) => 
       enforceCustomPrintLock: false,
       allowBelowThreshold,
       overrideReason,
+      offlineRefundDetails: body.offlineRefundDetails,
     });
 
     const message = result.refund
@@ -2410,6 +2413,45 @@ export const syncOrderPaymentFromRazorpay = async (req: AuthRequest, res: Respon
 };
 
 /**
+ * Validates offline payment reference format per mode and enforces uniqueness across orders.
+ */
+async function validateOfflinePaymentReference(
+  mode: string,
+  referenceId: string,
+  excludeOrderId?: mongoose.Types.ObjectId
+): Promise<string> {
+  const ref = referenceId.trim();
+  const normalizedMode = mode.replace(/^PAID_/, '').toUpperCase();
+
+  if (normalizedMode === 'UPI' && !/^[A-Za-z0-9._-]{8,64}$/.test(ref)) {
+    throw new AppError('UPI payment requires a valid 8–64 character UTR / transaction reference.', 400, 'INVALID_PAYMENT_REFERENCE');
+  } else if (normalizedMode === 'BANK_TRANSFER' && !/^[A-Za-z0-9._-]{6,64}$/.test(ref)) {
+    throw new AppError('Bank transfer requires a valid 6–64 character NEFT/IMPS/RTGS UTR reference.', 400, 'INVALID_PAYMENT_REFERENCE');
+  } else if (normalizedMode === 'CASH' && !/^[A-Za-z0-9._\-\/ ]{4,64}$/.test(ref)) {
+    throw new AppError('Cash payment requires a valid 4–64 character receipt reference.', 400, 'INVALID_PAYMENT_REFERENCE');
+  } else if (normalizedMode === 'RAZORPAY_MANUAL' && !/^[A-Za-z0-9_-]{8,64}$/.test(ref)) {
+    throw new AppError('Razorpay manual reference must be 8–64 alphanumeric/underscore characters.', 400, 'INVALID_PAYMENT_REFERENCE');
+  }
+
+  const duplicate = await Payment.findOne({
+    ...(excludeOrderId ? { orderId: { $ne: excludeOrderId } } : {}),
+    $or: [{ manualReferenceId: ref }, { razorpayPaymentId: ref }],
+  })
+    .select('orderId')
+    .lean();
+
+  if (duplicate) {
+    throw new AppError(
+      'This payment reference / UTR ID has already been recorded for another order.',
+      409,
+      'DUPLICATE_PAYMENT_REFERENCE'
+    );
+  }
+
+  return ref;
+}
+
+/**
  * Super-Admin-only manual payment override (e.g., offline UPI, Bank Transfer, or Cash).
  */
 export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => {
@@ -2425,14 +2467,11 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
 
     const ALLOWED_MODES = ['UPI', 'BANK_TRANSFER', 'CASH', 'RAZORPAY_MANUAL'] as const;
     const rawMode = typeof req.body?.paymentMode === 'string' ? req.body.paymentMode.trim().toUpperCase() : '';
-    const referenceId = typeof req.body?.referenceId === 'string' ? req.body.referenceId.trim() : '';
+    const rawReferenceId = typeof req.body?.referenceId === 'string' ? req.body.referenceId.trim() : '';
     const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 500) : '';
 
     if (!ALLOWED_MODES.includes(rawMode as (typeof ALLOWED_MODES)[number])) {
       throw new AppError('Invalid paymentMode. Allowed: UPI, BANK_TRANSFER, CASH, RAZORPAY_MANUAL', 400);
-    }
-    if (referenceId.length < 4 || referenceId.length > 120) {
-      throw new AppError('Valid payment reference / UTR / receipt ID (4–120 chars) is required.', 400);
     }
 
     const order = await Order.findById(id);
@@ -2442,15 +2481,22 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     if (order.paymentStatus === 'PAID') {
       throw new AppError('Order is already marked as PAID.', 400);
     }
-    if (order.status === 'CANCELLED') {
-      throw new AppError('Cannot mark a cancelled order as PAID.', 400);
+    if (order.status === 'EXPIRED' || order.status === 'CANCELLED') {
+      throw new AppError(`Cannot mark an ${order.status} order as PAID.`, 400, 'INVALID_ORDER_STATE');
     }
+
+    const referenceId = await validateOfflinePaymentReference(rawMode, rawReferenceId, order._id);
 
     const existingPayment = await Payment.findOne({ orderId: order._id });
     if (existingPayment) {
       existingPayment.status = 'CAPTURED';
       existingPayment.provider = rawMode;
-      existingPayment.razorpayPaymentId = referenceId;
+      existingPayment.isOffline = rawMode !== 'RAZORPAY_MANUAL';
+      existingPayment.manualPaymentMode = rawMode;
+      existingPayment.manualReferenceId = referenceId;
+      if (rawMode === 'RAZORPAY_MANUAL') {
+        existingPayment.razorpayPaymentId = referenceId;
+      }
       await existingPayment.save();
     } else {
       await Payment.create({
@@ -2460,7 +2506,10 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
         currency: order.currency || 'INR',
         status: 'CAPTURED',
         provider: rawMode,
-        razorpayPaymentId: referenceId,
+        isOffline: rawMode !== 'RAZORPAY_MANUAL',
+        manualPaymentMode: rawMode,
+        manualReferenceId: referenceId,
+        ...(rawMode === 'RAZORPAY_MANUAL' ? { razorpayPaymentId: referenceId } : {}),
       });
     }
 
@@ -2468,10 +2517,15 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     const previousStatus = order.status;
     order.paymentStatus = 'PAID';
     order.paymentMethod = rawMode;
-    if (order.status === 'PENDING' || order.status === 'EXPIRED') {
+    if (order.status === 'PENDING') {
       order.status = 'CONFIRMED';
     }
     await order.save();
+
+    if (order.couponId) {
+      const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
+      await confirmCouponReservation(order._id).catch(() => {});
+    }
 
     await AuditLog.create({
       actorId: req.user.id,
@@ -2500,6 +2554,80 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     handleControllerError(res, error);
   }
 };
+
+/**
+ * Shared helper for assisted order creation & coupon preview.
+ * Mirrors customer checkout (orderController.ts): PricingService, productImage, lineTotal, pricingSnapshot,
+ * and enriched productId ({ _id, categoryId, themeIds }) for coupon eligibility.
+ */
+export async function buildAssistedOrderItems(items: Array<{ productId: string; variantId: string; quantity: number }>) {
+  const orderItems: any[] = [];
+  const couponEligibleItems: any[] = [];
+  const allocations: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; totalQuantity: number }> = [];
+  let subtotal = 0;
+  let allItemsFreeDelivery = true;
+
+  for (const reqItem of items) {
+    const { productId, variantId, quantity } = reqItem || {};
+    const qty = Number(quantity);
+    if (!productId || !variantId || !Number.isInteger(qty) || qty <= 0) {
+      throw new AppError('Each item must have valid productId, variantId, and positive integer quantity.', 400);
+    }
+
+    const product = await Product.findById(productId);
+    if (!product || product.status !== ProductStatus.ACTIVE) {
+      throw new AppError('Selected product is not active or does not exist.', 400);
+    }
+
+    const variant = product.variants.find((v: any) => v._id?.toString() === String(variantId));
+    if (!variant || !variant._id || variant.isAvailable === false || (variant.stock ?? 0) < qty) {
+      throw new AppError(`Insufficient stock for ${product.name} (${variant?.size || 'variant'}).`, 400);
+    }
+
+    if (!product.freeDelivery) allItemsFreeDelivery = false;
+
+    const snapshot = await PricingService.calculateItemPricing({
+      productId: product._id.toString(),
+      variantId: variant._id.toString(),
+      quantity: qty,
+    });
+
+    subtotal += snapshot.total;
+    const variantImage = Array.isArray(variant.images) && variant.images.length > 0 ? variant.images[0] : undefined;
+    const resolvedImage = variantImage || (Array.isArray(product.images) ? product.images[0] : '') || '';
+
+    const orderItem = {
+      productId: product._id,
+      variantId: variant._id,
+      productName: product.name,
+      productImage: resolvedImage,
+      sku: variant.sku,
+      selectedSize: variant.size,
+      selectedColor: variant.color,
+      quantity: qty,
+      unitPrice: snapshot.subtotal / qty,
+      lineTotal: snapshot.total,
+      pricingSnapshot: snapshot,
+    };
+
+    orderItems.push(orderItem);
+    couponEligibleItems.push({
+      ...orderItem,
+      productId: {
+        _id: product._id,
+        categoryId: product.categoryId,
+        themeIds: product.themeIds,
+      },
+    });
+    allocations.push({
+      productId: product._id,
+      variantId: variant._id,
+      totalQuantity: qty,
+    });
+  }
+
+  return { orderItems, couponEligibleItems, allocations, subtotal, allItemsFreeDelivery };
+}
 
 /**
  * POST /api/admin/orders
@@ -2539,10 +2667,8 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
     }
 
     const isPrepaidOffline = mode !== 'PENDING';
-    const refId = typeof paymentReference === 'string' ? paymentReference.trim() : '';
-    if (isPrepaidOffline && refId.length < 4) {
-      throw new AppError('Payment reference / UTR ID (min 4 chars) is required for paid orders.', 400);
-    }
+    const rawRefId = typeof paymentReference === 'string' ? paymentReference.trim() : '';
+    const refId = isPrepaidOffline ? await validateOfflinePaymentReference(mode, rawRefId) : '';
 
     // 1. Find or create customer user
     let targetUser = await User.findOne({
@@ -2564,60 +2690,14 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       });
     }
 
-    // 2. Validate products & variants and build order items
-    const orderItems: any[] = [];
-    const couponEligibleItems: any[] = [];
-    const allocations: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; totalQuantity: number }> = [];
-    let subtotal = 0;
-    let allItemsFreeDelivery = true;
-
-    for (const reqItem of items) {
-      const { productId, variantId, quantity } = reqItem || {};
-      const qty = Number(quantity);
-      if (!productId || !variantId || !Number.isInteger(qty) || qty <= 0) {
-        throw new AppError('Each item must have valid productId, variantId, and positive integer quantity.', 400);
-      }
-
-      const product = await Product.findById(productId);
-      if (!product || product.status !== ProductStatus.ACTIVE) {
-        throw new AppError('Selected product is not active or does not exist.', 400);
-      }
-
-      const variant = product.variants.find((v: any) => v._id?.toString() === String(variantId));
-      if (!variant || !variant._id || variant.isAvailable === false || (variant.stock ?? 0) < qty) {
-        throw new AppError(`Insufficient stock for ${product.name} (${variant?.size || 'variant'}).`, 400);
-      }
-
-      if (!product.freeDelivery) allItemsFreeDelivery = false;
-      const unitPrice = Math.round(product.basePrice + (variant.additionalPrice || 0));
-      subtotal += unitPrice * qty;
-
-      const variantImage = Array.isArray(variant.images) && variant.images.length > 0 ? variant.images[0] : undefined;
-      orderItems.push({
-        productId: product._id,
-        variantId: variant._id,
-        productName: product.name,
-        selectedSize: variant.size,
-        selectedColor: variant.color,
-        sku: variant.sku,
-        image: variantImage || (Array.isArray(product.images) ? product.images[0] : undefined),
-        unitPrice,
-        quantity: qty,
-        totalPrice: unitPrice * qty,
-      });
-      couponEligibleItems.push({
-        productId: product._id.toString(),
-        categoryId: product.categoryId ? product.categoryId.toString() : undefined,
-        unitPrice,
-        quantity: qty,
-        totalPrice: unitPrice * qty,
-      });
-      allocations.push({
-        productId: product._id,
-        variantId: variant._id,
-        totalQuantity: qty,
-      });
-    }
+    // 2. Validate products & variants and build order items using customer-checkout shape & PricingService
+    const {
+      orderItems,
+      couponEligibleItems,
+      allocations,
+      subtotal,
+      allItemsFreeDelivery,
+    } = await buildAssistedOrderItems(items);
 
     // 3. Validate coupon or manual discount
     let discount = 0;
@@ -2736,6 +2816,10 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         orderId: createdOrder._id,
         discountAmount: discount,
       });
+      if (isPrepaidOffline) {
+        const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
+        await confirmCouponReservation(createdOrder._id).catch(() => {});
+      }
     }
 
     if (isPrepaidOffline) {
@@ -2746,7 +2830,9 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         currency: 'INR',
         status: 'CAPTURED',
         provider: offlineMethod,
-        razorpayPaymentId: refId,
+        isOffline: true,
+        manualPaymentMode: offlineMethod,
+        manualReferenceId: refId,
       });
     }
 
@@ -2793,28 +2879,13 @@ export const adminPreviewOrderCoupon = async (req: AuthRequest, res: Response) =
       ? await User.findOne({ $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }] }).select('_id').lean()
       : null;
 
-    const eligibleItems: any[] = [];
-    for (const reqItem of items) {
-      const product = await Product.findById(reqItem.productId).lean();
-      if (!product) continue;
-      const variant = (product.variants || []).find((v: any) => v._id?.toString() === String(reqItem.variantId));
-      if (!variant) continue;
-      const unitPrice = Math.round(product.basePrice + (variant.additionalPrice || 0));
-      const qty = Math.max(1, Number(reqItem.quantity) || 1);
-      eligibleItems.push({
-        productId: product._id.toString(),
-        categoryId: product.categoryId ? product.categoryId.toString() : undefined,
-        unitPrice,
-        quantity: qty,
-        totalPrice: unitPrice * qty,
-      });
-    }
+    const { couponEligibleItems } = await buildAssistedOrderItems(items);
 
     const { validateAndCalculateCouponDiscount } = await import('../utils/couponEngine');
     const result = await validateAndCalculateCouponDiscount(
       code,
       existingUser?._id?.toString() || req.user!.id,
-      eligibleItems
+      couponEligibleItems
     );
 
     res.status(200).json({
