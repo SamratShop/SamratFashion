@@ -851,6 +851,7 @@ test('H4-settle-atomicity: failure after Refund claim rolls back cleanly leaving
 
   let orderId!: mongoose.Types.ObjectId;
   const origPaymentFindOneAndUpdate = Payment.findOneAndUpdate.bind(Payment);
+  const origOrderUpdateOne = Order.updateOne.bind(Order);
 
   try {
     const order = await new Order({
@@ -949,8 +950,56 @@ test('H4-settle-atomicity: failure after Refund claim rolls back cleanly leaving
 
     const afterOrder = await Order.findById(order._id).lean();
     assert.equal(afterOrder?.paymentStatus, 'PAID', 'Order paymentStatus must remain PAID');
+
+    // Case 2: Restore Payment.findOneAndUpdate, force Order.updateOne to throw AFTER Payment already moved
+    (Payment as any).findOneAndUpdate = origPaymentFindOneAndUpdate;
+    (Order as any).updateOne = async () => {
+      throw new Error('Simulated Order update crash');
+    };
+
+    await assert.rejects(
+      () =>
+        settleOfflineRefund({
+          orderId: order._id.toString(),
+          refundId: pendingRefund._id.toString(),
+          paymentMode: 'BANK_TRANSFER',
+          referenceId: `REFAT2_${suffix}`,
+          actorId: adminUser._id.toString(),
+          actorRole: UserRole.SUPER_ADMIN,
+        }),
+      (err: any) => /Simulated Order update crash/.test(err?.message || '')
+    );
+
+    const afterRefund2 = await Refund.findById(pendingRefund._id).lean();
+    assert.equal(afterRefund2?.status, 'PENDING', 'Refund status must roll back to PENDING after Order failure');
+    assert.equal((afterRefund2 as any)?.manualReferenceId, undefined, 'manualReferenceId must be unset on rollback');
+
+    const afterPayment2 = await Payment.findById(payment._id).lean();
+    assert.equal(afterPayment2?.pendingRefundAmount, 1200, 'pendingRefundAmount must roll back to 1200');
+    assert.equal(afterPayment2?.refundedAmount, 0, 'refundedAmount must roll back to 0');
+    assert.equal(afterPayment2?.status, 'CAPTURED', 'Payment status must roll back to CAPTURED');
+
+    const afterOrder2 = await Order.findById(order._id).lean();
+    assert.equal(afterOrder2?.paymentStatus, 'PAID', 'Order paymentStatus must remain PAID');
+
+    // Case 3: Retry after rollback succeeds and moves Payment exactly once
+    (Order as any).updateOne = origOrderUpdateOne;
+    const settled = await settleOfflineRefund({
+      orderId: order._id.toString(),
+      refundId: pendingRefund._id.toString(),
+      paymentMode: 'BANK_TRANSFER',
+      referenceId: `REFAT3_${suffix}`,
+      actorId: adminUser._id.toString(),
+      actorRole: UserRole.SUPER_ADMIN,
+    });
+    assert.equal(settled.status, 'PROCESSED');
+    const finalPayment = await Payment.findById(payment._id).lean();
+    assert.equal(finalPayment?.pendingRefundAmount, 0);
+    assert.equal(finalPayment?.refundedAmount, 1200);
+    assert.equal(finalPayment?.status, 'REFUNDED');
   } finally {
     (Payment as any).findOneAndUpdate = origPaymentFindOneAndUpdate;
+    (Order as any).updateOne = origOrderUpdateOne;
     if (orderId) {
       await Refund.deleteMany({ orderId });
       await Payment.deleteMany({ orderId });
