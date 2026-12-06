@@ -4980,7 +4980,9 @@ export async function reconcileIncompleteRefundOperations(options: {
       );
     }
   }
-  return { recoveredCount };
+
+  const { repairedCount } = await reconcileOfflineManualRefunds();
+  return { recoveredCount: recoveredCount + repairedCount };
 }
 
 export async function settleOfflineRefund(params: {
@@ -5033,6 +5035,10 @@ export async function settleOfflineRefund(params: {
     actorId && mongoose.Types.ObjectId.isValid(actorId)
       ? await User.findById(actorId).select('name').lean()
       : null;
+
+  const existingReturn = existing.returnId
+    ? await ReturnRequest.findById(existing.returnId).select('refundStatus refundId').lean()
+    : null;
 
   let claimedRefundForCompensation: IRefund | null = null;
   let paymentAmountsMoved = false;
@@ -5188,9 +5194,21 @@ export async function settleOfflineRefund(params: {
     return await executeSettleCore(undefined);
   } catch (err) {
     if (returnStatusUpdated && existing.returnId) {
+      const returnSet: Record<string, any> = {
+        refundStatus: existingReturn?.refundStatus ?? 'PENDING',
+      };
+      const returnUnset: Record<string, 1> = {};
+      if (existingReturn?.refundId) {
+        returnSet.refundId = existingReturn.refundId;
+      } else {
+        returnUnset.refundId = 1;
+      }
       await ReturnRequest.updateOne(
         { _id: existing.returnId },
-        { $set: { refundStatus: 'PENDING' } }
+        {
+          $set: returnSet,
+          ...(Object.keys(returnUnset).length > 0 ? { $unset: returnUnset } : {}),
+        }
       ).catch((compErr: unknown) => {
         console.error('[SETTLE_OFFLINE_COMPENSATE_RETURN_FAILED]', compErr);
       });
@@ -5263,16 +5281,17 @@ export async function settleOfflineRefund(params: {
 
 /**
  * Idempotent recovery helper for standalone environments where a process crash
- * occurs after Refund is marked PROCESSED in OFFLINE_MANUAL mode but before
- * Payment/Order totals are updated.
+ * occurs mid-settlement in OFFLINE_MANUAL mode. Repairs both directions:
+ * - PROCESSED refund with stale Payment/Order/ReturnRequest
+ * - PENDING refund where Payment amounts drifted before rollback
  */
 export async function reconcileOfflineManualRefunds(): Promise<{ repairedCount: number }> {
-  const processedOfflineRefunds = await Refund.find({
+  const offlineRefunds = await Refund.find({
     refundMode: 'OFFLINE_MANUAL',
-    status: 'PROCESSED',
+    status: { $in: ['PENDING', 'PROCESSED'] },
   }).lean();
 
-  const paymentIds = Array.from(new Set(processedOfflineRefunds.map((r) => r.paymentId.toString())));
+  const paymentIds = Array.from(new Set(offlineRefunds.map((r) => r.paymentId.toString())));
   let repairedCount = 0;
 
   for (const pid of paymentIds) {
@@ -5287,23 +5306,44 @@ export async function reconcileOfflineManualRefunds(): Promise<{ repairedCount: 
       .filter((r) => r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN')
       .reduce((sum, r) => sum + (r.amount || 0), 0);
 
+    const expectedPaymentStatus =
+      expectedSettled >= payment.amount && payment.amount > 0 ? 'REFUNDED' : 'CAPTURED';
+
     if (
       Math.abs((payment.refundedAmount || 0) - expectedSettled) > 0.01 ||
-      Math.abs((payment.pendingRefundAmount || 0) - expectedPending) > 0.01
+      Math.abs((payment.pendingRefundAmount || 0) - expectedPending) > 0.01 ||
+      (payment.status !== expectedPaymentStatus &&
+        (payment.status === 'CAPTURED' || payment.status === 'REFUNDED'))
     ) {
       payment.refundedAmount = expectedSettled;
       payment.pendingRefundAmount = expectedPending;
-      if (expectedSettled >= payment.amount) {
-        payment.status = 'REFUNDED';
-      }
+      payment.status = expectedPaymentStatus;
       await payment.save();
-      if (expectedSettled >= payment.amount) {
+
+      if (expectedPaymentStatus === 'REFUNDED') {
         await Order.updateOne(
           { _id: payment.orderId, paymentStatus: 'PAID' },
           { $set: { paymentStatus: 'REFUNDED' } }
         );
+      } else {
+        await Order.updateOne(
+          { _id: payment.orderId, paymentStatus: 'REFUNDED' },
+          { $set: { paymentStatus: 'PAID' } }
+        );
       }
       repairedCount++;
+    }
+  }
+
+  for (const r of offlineRefunds) {
+    if (r.status === 'PROCESSED' && r.returnId) {
+      const res = await ReturnRequest.updateOne(
+        { _id: r.returnId, refundStatus: { $ne: 'PROCESSED' } },
+        { $set: { refundStatus: 'PROCESSED', refundId: r._id } }
+      );
+      if (res.modifiedCount > 0) {
+        repairedCount++;
+      }
     }
   }
 

@@ -12,8 +12,14 @@ import { User, UserRole } from '../models/User';
 import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
 import { Refund } from '../models/Refund';
+import { ReturnRequest } from '../models/ReturnRequest';
 import { adminCreateOrderOnBehalf, markOrderManuallyPaid, adminCancelOrderItems } from '../controllers/adminController';
-import { createInternalRefund, settleOfflineRefund } from '../services/payment/refundService';
+import {
+  createInternalRefund,
+  settleOfflineRefund,
+  reconcileOfflineManualRefunds,
+  reconcileIncompleteRefundOperations,
+} from '../services/payment/refundService';
 
 function mockRes() {
   const out: { statusCode: number; body: any } = { statusCode: 200, body: null };
@@ -1032,6 +1038,224 @@ test('H4-init-index: db.ts Refund.init() startup path exposes uniq_offline_manua
     refundMode: 'OFFLINE_MANUAL',
     manualReferenceId: { $exists: true, $type: 'string' },
   });
+});
+
+test('H4-reconcile-offline: recoverPendingRefunds & reconcileOfflineManualRefunds repair forward and reverse standalone crash drift', async () => {
+  await connectSafeTestDb();
+
+  const suffix = `REC_${Date.now().toString().slice(-6)}`;
+  const adminUser = await User.create({
+    name: 'H4 Rec Admin',
+    email: `h4-rec-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+  const customerUser = await User.create({
+    name: 'H4 Rec Cust',
+    email: `h4-rec-cust-${suffix}@test.local`,
+    phone: `9866${Date.now().toString().slice(-6)}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  const orderIds: mongoose.Types.ObjectId[] = [];
+  let returnId: mongoose.Types.ObjectId | undefined;
+
+  try {
+    // 1. Forward drift: Refund is PROCESSED, ReturnRequest/Payment/Order are still stale -> recoverPendingRefunds repairs all
+    const o1 = await new Order({
+      orderNumber: `SF-REC1-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Rec Item 1',
+          sku: `SKU-REC1-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          productImage: 'https://example.com/r1.jpg',
+          unitPrice: 900,
+          quantity: 1,
+          lineTotal: 900,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Rec Cust',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 900,
+      discount: 0,
+      shipping: 0,
+      total: 900,
+      status: 'DELIVERED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `rec1_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+    orderIds.push(o1._id);
+
+    const p1 = await Payment.create({
+      orderId: o1._id,
+      userId: customerUser._id,
+      amount: 900,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYREC1_${suffix}`,
+      pendingRefundAmount: 900,
+      refundedAmount: 0,
+    });
+
+    const ret1 = await new ReturnRequest({
+      orderId: o1._id,
+      userId: customerUser._id,
+      requestType: 'RETURN',
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Rec Item 1',
+          sku: `SKU-REC1-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          quantity: 1,
+          unitPrice: 900,
+          reason: 'WRONG_SIZE',
+        },
+      ],
+      status: 'APPROVED',
+      refundStatus: 'PENDING',
+      refundAmount: 900,
+    }).save();
+    returnId = ret1._id;
+
+    await new Refund({
+      orderId: o1._id,
+      paymentId: p1._id,
+      userId: customerUser._id,
+      returnId: ret1._id,
+      amount: 900,
+      currency: 'INR',
+      status: 'PROCESSED',
+      reason: 'Forward drift',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `REFREC1_${suffix}`,
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+      processedAt: new Date(),
+    }).save();
+
+    await reconcileIncompleteRefundOperations({
+      executionMode: 'ADMINISTRATIVE',
+      allowUnfencedAdmin: true,
+    });
+
+    const fixedP1 = await Payment.findById(p1._id).lean();
+    assert.equal(fixedP1?.refundedAmount, 900);
+    assert.equal(fixedP1?.pendingRefundAmount, 0);
+    assert.equal(fixedP1?.status, 'REFUNDED');
+
+    const fixedO1 = await Order.findById(o1._id).lean();
+    assert.equal(fixedO1?.paymentStatus, 'REFUNDED');
+
+    const fixedRet1 = await ReturnRequest.findById(ret1._id).lean();
+    assert.equal(fixedRet1?.refundStatus, 'PROCESSED');
+
+    // 2. Reverse drift: Refund is PENDING, Payment/Order drifted to REFUNDED -> reconcileOfflineManualRefunds repairs back
+    const o2 = await new Order({
+      orderNumber: `SF-REC2-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Rec Item 2',
+          sku: `SKU-REC2-${suffix}`,
+          selectedSize: 'L',
+          selectedColor: 'Sand Beige',
+          productImage: 'https://example.com/r2.jpg',
+          unitPrice: 900,
+          quantity: 1,
+          lineTotal: 900,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Rec Cust',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 900,
+      discount: 0,
+      shipping: 0,
+      total: 900,
+      status: 'CANCELLED',
+      paymentStatus: 'REFUNDED',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `rec2_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+    orderIds.push(o2._id);
+
+    const p2 = await Payment.create({
+      orderId: o2._id,
+      userId: customerUser._id,
+      amount: 900,
+      currency: 'INR',
+      status: 'REFUNDED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYREC2_${suffix}`,
+      pendingRefundAmount: 0,
+      refundedAmount: 900,
+    });
+
+    await new Refund({
+      orderId: o2._id,
+      paymentId: p2._id,
+      userId: customerUser._id,
+      amount: 900,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Reverse drift',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    await reconcileOfflineManualRefunds();
+
+    const fixedP2 = await Payment.findById(p2._id).lean();
+    assert.equal(fixedP2?.refundedAmount, 0);
+    assert.equal(fixedP2?.pendingRefundAmount, 900);
+    assert.equal(fixedP2?.status, 'CAPTURED');
+
+    const fixedO2 = await Order.findById(o2._id).lean();
+    assert.equal(fixedO2?.paymentStatus, 'PAID');
+  } finally {
+    if (returnId) {
+      await ReturnRequest.deleteOne({ _id: returnId });
+    }
+    if (orderIds.length > 0) {
+      await Refund.deleteMany({ orderId: { $in: orderIds } });
+      await Payment.deleteMany({ orderId: { $in: orderIds } });
+      await Order.deleteMany({ _id: { $in: orderIds } });
+    }
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+  }
 });
 
 test.after(async () => {
