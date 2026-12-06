@@ -305,12 +305,37 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
       const settledOrder = await Order.findById(pendingOrderId).lean();
       assert.equal(settledOrder?.paymentStatus, 'REFUNDED');
 
-      // 7. Duplicate refund UTR across offline refunds is rejected with 409
+      // 7. Duplicate refund UTR across offline refunds is rejected with 409 (using a fresh PAID order)
+      const dupTargetRes = mockRes();
+      await adminCreateOrderOnBehalf(
+        {
+          user: { id: adminUser._id.toString(), role: UserRole.SUPER_ADMIN },
+          body: {
+            customer: { name: 'H4 Customer', phone: `9811${suffix}` },
+            shippingAddress: {
+              fullName: 'H4 Customer',
+              phone: `9811${suffix}`,
+              addressLine1: '101 Civil Lines',
+              city: 'Raebareli',
+              state: 'Uttar Pradesh',
+              postalCode: '229001',
+            },
+            items: [{ productId: productId.toString(), variantId: variantId.toString(), quantity: 1 }],
+            paymentMode: 'PAID_UPI',
+            paymentReference: `UTR${suffix}DUP777`,
+          },
+        } as any,
+        dupTargetRes.res
+      );
+      assert.equal(dupTargetRes.out.statusCode, 201);
+      const dupTargetOrderId = new mongoose.Types.ObjectId(dupTargetRes.out.body.data._id);
+      createdOrderIds.push(dupTargetOrderId);
+
       await assert.rejects(
         () =>
           createInternalRefund({
-            orderId: paidOrderId.toString(),
-            amount: 100,
+            orderId: dupTargetOrderId.toString(),
+            amount: 1200,
             reason: 'Duplicate UTR attempt',
             actorId: adminUser._id.toString(),
             actorRole: UserRole.SUPER_ADMIN,
@@ -320,7 +345,7 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
               referenceId: `NEFT${suffix}7777`,
             },
           }),
-        (err: any) => err?.statusCode === 409 || err?.statusCode === 400
+        (err: any) => err?.statusCode === 409
       );
     }
 
@@ -445,6 +470,366 @@ test('H4: offline payment validation, EXPIRED guard in markOrderManuallyPaid, an
     await Order.deleteMany({ _id: { $in: createdOrderIds } });
     await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
     await mongoose.connection.collection('products').deleteOne({ _id: new mongoose.Types.ObjectId(productId) });
-    await mongoose.disconnect();
   }
+});
+
+test('H4-race-11000: uniq_offline_manual_refund_ref index rejects direct duplicate insert (11000) and concurrent settles with same UTR (409)', async () => {
+  await connectSafeTestDb();
+  await Refund.collection.createIndex(
+    { manualReferenceId: 1 },
+    {
+      unique: true,
+      name: 'uniq_offline_manual_refund_ref',
+      partialFilterExpression: {
+        refundMode: 'OFFLINE_MANUAL',
+        manualReferenceId: { $exists: true, $type: 'string' },
+      },
+    }
+  );
+
+  const suffix = `R1_${Date.now().toString().slice(-6)}`;
+  const adminUser = await User.create({
+    name: 'H4 Race Admin',
+    email: `h4-race-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+  const customerUser = await User.create({
+    name: 'H4 Race Customer',
+    email: `h4-race-cust-${suffix}@test.local`,
+    phone: `9833${Date.now().toString().slice(-6)}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  const order1Id = new mongoose.Types.ObjectId();
+  const order2Id = new mongoose.Types.ObjectId();
+  const payment1Id = new mongoose.Types.ObjectId();
+  const payment2Id = new mongoose.Types.ObjectId();
+  const sharedRaceRef = `RACEUTR_${suffix}`;
+
+  try {
+    // 1. Direct insert bypassing assertDistinctOfflineRefundReference proves MongoDB partial unique index fires 11000
+    await new Refund({
+      orderId: order1Id,
+      paymentId: payment1Id,
+      userId: customerUser._id,
+      amount: 500,
+      currency: 'INR',
+      status: 'PROCESSED',
+      reason: 'Race index test 1',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      manualReferenceId: sharedRaceRef,
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    await assert.rejects(
+      () =>
+        new Refund({
+          orderId: order2Id,
+          paymentId: payment2Id,
+          userId: customerUser._id,
+          amount: 500,
+          currency: 'INR',
+          status: 'PROCESSED',
+          reason: 'Race index test 2 (bypass findOne)',
+          refundMode: 'OFFLINE_MANUAL',
+          manualPaymentMode: 'UPI',
+          manualReferenceId: sharedRaceRef,
+          initiatedBy: adminUser._id,
+          initiatedByRole: UserRole.SUPER_ADMIN,
+        }).save(),
+      (err: any) => err?.code === 11000
+    );
+
+    // 2. Two concurrent settleOfflineRefund calls on different PENDING refunds with the SAME UTR -> 1 wins, 1 gets 409
+    const oA = await new Order({
+      orderNumber: `SF-RACE-A-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Race Item A',
+          sku: `SKU-RA-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          productImage: 'https://example.com/a.jpg',
+          unitPrice: 700,
+          quantity: 1,
+          lineTotal: 700,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Race Customer',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 700,
+      discount: 0,
+      shipping: 0,
+      total: 700,
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `ra_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+
+    const oB = await new Order({
+      orderNumber: `SF-RACE-B-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Race Item B',
+          sku: `SKU-RB-${suffix}`,
+          selectedSize: 'M',
+          selectedColor: 'Sage Green',
+          productImage: 'https://example.com/b.jpg',
+          unitPrice: 700,
+          quantity: 1,
+          lineTotal: 700,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Race Customer',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 700,
+      discount: 0,
+      shipping: 0,
+      total: 700,
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `rb_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+
+    const pA = await Payment.create({
+      orderId: oA._id,
+      userId: customerUser._id,
+      amount: 700,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYA_${suffix}`,
+      pendingRefundAmount: 700,
+    });
+
+    const pB = await Payment.create({
+      orderId: oB._id,
+      userId: customerUser._id,
+      amount: 700,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYB_${suffix}`,
+      pendingRefundAmount: 700,
+    });
+
+    const rA = await new Refund({
+      orderId: oA._id,
+      paymentId: pA._id,
+      userId: customerUser._id,
+      amount: 700,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Concurrent UTR race A',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    const rB = await new Refund({
+      orderId: oB._id,
+      paymentId: pB._id,
+      userId: customerUser._id,
+      amount: 700,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Concurrent UTR race B',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    const concurrentRef = `CONCUTR_${suffix}`;
+    const results = await Promise.allSettled([
+      settleOfflineRefund({
+        orderId: oA._id.toString(),
+        refundId: rA._id.toString(),
+        paymentMode: 'UPI',
+        referenceId: concurrentRef,
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+      }),
+      settleOfflineRefund({
+        orderId: oB._id.toString(),
+        refundId: rB._id.toString(),
+        paymentMode: 'UPI',
+        referenceId: concurrentRef,
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1, 'Exactly one concurrent settle with same UTR should succeed');
+    assert.equal(rejected.length, 1, 'Exactly one concurrent settle with same UTR should fail');
+    assert.equal(rejected[0].reason?.statusCode, 409);
+
+    await Refund.deleteMany({ orderId: { $in: [oA._id, oB._id] } });
+    await Payment.deleteMany({ orderId: { $in: [oA._id, oB._id] } });
+    await Order.deleteMany({ _id: { $in: [oA._id, oB._id] } });
+  } finally {
+    await Refund.deleteMany({ orderId: { $in: [order1Id, order2Id] } });
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+  }
+});
+
+test('H4-race-settle: concurrent settleOfflineRefund on the same PENDING refund allows only 1 winner and adjusts Payment once', async () => {
+  await connectSafeTestDb();
+
+  const suffix = `R2_${Date.now().toString().slice(-6)}`;
+  const adminUser = await User.create({
+    name: 'H4 Settle Race Admin',
+    email: `h4-settle-admin-${suffix}@test.local`,
+    role: UserRole.SUPER_ADMIN,
+  });
+  const customerUser = await User.create({
+    name: 'H4 Settle Race Cust',
+    email: `h4-settle-cust-${suffix}@test.local`,
+    phone: `9844${Date.now().toString().slice(-6)}`,
+    role: UserRole.CUSTOMER,
+  });
+
+  let orderId!: mongoose.Types.ObjectId;
+  try {
+    const order = await new Order({
+      orderNumber: `SF-SRACE-${suffix}`,
+      userId: customerUser._id,
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          productName: 'Settle Race Item',
+          sku: `SKU-SR-${suffix}`,
+          selectedSize: 'L',
+          selectedColor: 'Sand Beige',
+          productImage: 'https://example.com/sr.jpg',
+          unitPrice: 1200,
+          quantity: 1,
+          lineTotal: 1200,
+        },
+      ],
+      shippingAddress: {
+        fullName: 'Settle Race Cust',
+        phone: '9811111111',
+        addressLine1: '101 Civil Lines',
+        city: 'Raebareli',
+        state: 'Uttar Pradesh',
+        postalCode: '229001',
+        country: 'India',
+      },
+      subtotal: 1200,
+      discount: 0,
+      shipping: 0,
+      total: 1200,
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'UPI',
+      trackingTokenHash: `sr_${suffix}`,
+      trackingTokenExpiresAt: new Date(Date.now() + 86400000),
+    }).save();
+    orderId = order._id;
+
+    const payment = await Payment.create({
+      orderId: order._id,
+      userId: customerUser._id,
+      amount: 1200,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'UPI',
+      isOffline: true,
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `PAYSR_${suffix}`,
+      pendingRefundAmount: 1200,
+    });
+
+    const pendingRefund = await new Refund({
+      orderId: order._id,
+      paymentId: payment._id,
+      userId: customerUser._id,
+      amount: 1200,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Double settle race check',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    const results = await Promise.allSettled([
+      settleOfflineRefund({
+        orderId: order._id.toString(),
+        refundId: pendingRefund._id.toString(),
+        paymentMode: 'UPI',
+        referenceId: `REFSR_A_${suffix}`,
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+      }),
+      settleOfflineRefund({
+        orderId: order._id.toString(),
+        refundId: pendingRefund._id.toString(),
+        paymentMode: 'BANK_TRANSFER',
+        referenceId: `REFSR_B_${suffix}`,
+        actorId: adminUser._id.toString(),
+        actorRole: UserRole.SUPER_ADMIN,
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1, 'Only one concurrent settle of the same refund should succeed');
+    assert.equal(rejected.length, 1, 'Second concurrent settle must fail');
+    assert.equal(rejected[0].reason?.statusCode, 409);
+
+    const updatedPayment = await Payment.findById(payment._id).lean();
+    assert.equal(updatedPayment?.refundedAmount, 1200, 'refundedAmount must be incremented only once');
+    assert.equal(updatedPayment?.pendingRefundAmount, 0, 'pendingRefundAmount must be decremented only once');
+
+    const updatedOrder = await Order.findById(order._id).lean();
+    assert.equal(updatedOrder?.paymentStatus, 'REFUNDED');
+  } finally {
+    if (orderId) {
+      await Refund.deleteMany({ orderId });
+      await Payment.deleteMany({ orderId });
+      await Order.deleteOne({ _id: orderId });
+    }
+    await User.deleteMany({ _id: { $in: [adminUser._id, customerUser._id] } });
+  }
+});
+
+test.after(async () => {
+  await mongoose.disconnect();
 });
