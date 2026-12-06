@@ -22,6 +22,127 @@ import { Shipment } from '../../models/Shipment';
 import { AppError } from '../../utils/AppError';
 
 /**
+ * Resolves a product image string into an absolute public HTTP(S) URL.
+ * Relative paths are resolved against the configured public site origin if present.
+ */
+export function resolvePublicAssetUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl || typeof rawUrl !== 'string') return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) {
+    const publicOrigin = (
+      process.env.SITE_URL ||
+      process.env.FRONTEND_URL ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (publicOrigin && /^https?:\/\//i.test(publicOrigin)) {
+      return `${publicOrigin}${trimmed}`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pure builder for NimbusPost reverse shipment payloads (with optional Reverse QC).
+ * Ensures forbidden legacy fields (qc_enable, qc_product_image, items[].image) are never emitted.
+ */
+export function buildReverseShipmentPayload(
+  params: CreateReverseShipmentParams,
+  opts: { warehouseId?: string } = {}
+): NimbusPostCreateShipmentRequest {
+  const customerPin = Number(String(params.pickupAddress.postalCode).replace(/\D/g, ''));
+  const customerPhone = Number(String(params.pickupAddress.phone).replace(/\D/g, ''));
+  const weightGrams = Math.round(Number(params.packageDetails.weightGrams) || 0);
+  const lengthCm = Math.round((Number(params.packageDetails.lengthCm) || 0) * 10) / 10;
+  const widthCm = Math.round((Number(params.packageDetails.widthCm) || 0) * 10) / 10;
+  const heightCm = Math.round((Number(params.packageDetails.heightCm) || 0) * 10) / 10;
+  const weightKg = Math.max(0.05, Math.round((weightGrams / 1000) * 1000) / 1000);
+  const reverseOrderNumber = `REV-${params.orderNumber}-${params.returnRequestId.slice(-4)}`;
+
+  const resolveItemImages = (item: CreateReverseShipmentParams['items'][number]): string[] => {
+    const rawList = [
+      ...(Array.isArray(item.productImages) ? item.productImages : []),
+      ...(item.productImage ? [item.productImage] : []),
+    ];
+    const resolved = Array.from(
+      new Set(rawList.map((u) => resolvePublicAssetUrl(u)).filter((u): u is string => Boolean(u)))
+    );
+    return resolved.slice(0, 4);
+  };
+
+  const payload: NimbusPostCreateShipmentRequest = {
+    order_number: reverseOrderNumber,
+    order_type: 'reverse',
+    payment_mode: 'prepaid',
+    parent_order_id: params.parentNimbusOrderId || undefined,
+    return_reason: (params.returnReason || 'other').toLowerCase(),
+    return_reason_note: params.returnReasonNote || 'Customer return',
+    courier_id: params.courierId || undefined,
+    warehouse_id: opts.warehouseId || undefined,
+    shipping_address: {
+      name: params.pickupAddress.fullName,
+      phone: customerPhone,
+      address: params.pickupAddress.addressLine1,
+      address_opt: params.pickupAddress.addressLine2 || '',
+      city: params.pickupAddress.city,
+      state: params.pickupAddress.state,
+      pincode: customerPin,
+      country: params.pickupAddress.country || 'India'
+    },
+    items: params.items.map(item => {
+      const publicImgs = resolveItemImages(item);
+      return {
+        name: item.productName,
+        qty: item.quantity,
+        price: item.unitPrice,
+        tax_rate: 0,
+        sku: item.sku || 'SKU-RETURN',
+        ...(publicImgs.length > 0 ? { images: publicImgs } : {})
+      };
+    }),
+    package: {
+      weight: weightKg,
+      length: lengthCm,
+      width: widthCm,
+      height: heightCm
+    }
+  };
+
+  if (params.enableQc) {
+    payload.qc_status = true;
+    payload.qc_data = params.items.map((item) => {
+      const publicImgs = resolveItemImages(item);
+      if (publicImgs.length === 0) {
+        console.warn(`[NimbusPost Reverse QC] No public image URL for item "${item.productName}" (SKU: ${item.sku || 'N/A'}). Sending qc_data attributes without images.`);
+      }
+      const line: NonNullable<NimbusPostCreateShipmentRequest['qc_data']>[number] = {
+        name: item.productName,
+        sku: item.sku || 'SKU-RETURN',
+        qty: item.quantity,
+        ...(item.brand ? { brand: item.brand } : {}),
+        ...(item.color ? { color: item.color } : {}),
+        ...(item.size ? { size: item.size } : {}),
+        ...(item.serialNo ? { serial_no: item.serialNo } : {}),
+        ...(item.imei ? { imei: item.imei } : {}),
+      };
+      if (publicImgs.length > 0) {
+        line.images = publicImgs.map((url, idx) => ({
+          url,
+          category: idx === 0 ? 'front' : 'product',
+        }));
+      }
+      return line;
+    });
+  }
+
+  return payload;
+}
+
+/**
  * Shortens a product name to fit the label without cutting words mid-word,
  * ensuring the core product type (last words, e.g. 'Nehru Jacket', 'Modi Jacket') is preserved.
  * Generic leading words/marketing prefixes are dropped first.
@@ -252,10 +373,15 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
         ? resultObj.totalPaise
         : Math.round(((resultObj.shippingChargesPaise || 0) + (resultObj.codChargesPaise || 0) + (resultObj.surchargesPaise || 0)));
 
+      const courierNameStr = String(item.courierName || 'Reverse Courier');
+      const courierDisplayStr = String(item.courierDisplayName || item.courierName || '');
+      const providerQcFlag = Boolean((item as any).qc_supported ?? (item as any).isQcSupported ?? (item as any).reverse_qc);
+      const isQcSupported = providerQcFlag || /reverse\s*qc|\bqc\b/i.test(`${courierNameStr} ${courierDisplayStr}`);
+
       return {
         courierId: String(item.courierId || ''),
         courierCode: String(item.courierCode || ''),
-        courierName: String(item.courierName || 'Reverse Courier'),
+        courierName: courierNameStr,
         courierDisplayName: item.courierDisplayName || item.courierName,
         courierType: item.courierType || 'surface',
         tatDays: typeof item.tatDays === 'number' ? item.tatDays : undefined,
@@ -267,7 +393,8 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
         surchargesPaise: resultObj.surchargesPaise || 0,
         totalRatePaise: totalPaise,
         totalRateRupees: totalPaise / 100,
-        autoPickup: Boolean(item.autoPickup)
+        autoPickup: Boolean(item.autoPickup),
+        isQcSupported
       };
     });
 
@@ -317,74 +444,11 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
       throw new AppError('Return parcel dimensions (length, width, height) must be greater than 0 cm.', 400, 'INVALID_PACKAGE_DETAILS');
     }
 
-    const weightKg = Math.max(0.05, Math.round((weightGrams / 1000) * 1000) / 1000);
     const warehouseId = params.warehouseAddress?.warehouseId || await nimbusPostClient.getPrimaryWarehouseId();
 
     const reverseOrderNumber = `REV-${params.orderNumber}-${params.returnRequestId.slice(-4)}`;
 
-    const validPublicUrl = (u?: string): string | undefined => {
-      if (!u || typeof u !== 'string') return undefined;
-      const trimmed = u.trim();
-      return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
-    };
-
-    const qcItems = params.enableQc
-      ? params.items
-          .map((item) => ({
-            item,
-            publicUrl: validPublicUrl(item.productImage),
-          }))
-          .filter((entry): entry is { item: typeof entry.item; publicUrl: string } => Boolean(entry.publicUrl))
-      : [];
-
-    const payload: NimbusPostCreateShipmentRequest = {
-      order_number: reverseOrderNumber,
-      order_type: 'reverse',
-      payment_mode: 'prepaid',
-      parent_order_id: params.parentNimbusOrderId || undefined,
-      return_reason: (params.returnReason || 'other').toLowerCase(),
-      return_reason_note: params.returnReasonNote || 'Customer return',
-      courier_id: params.courierId || undefined,
-      warehouse_id: warehouseId || undefined,
-      shipping_address: {
-        name: params.pickupAddress.fullName,
-        phone: customerPhone,
-        address: params.pickupAddress.addressLine1,
-        address_opt: params.pickupAddress.addressLine2 || '',
-        city: params.pickupAddress.city,
-        state: params.pickupAddress.state,
-        pincode: customerPin,
-        country: params.pickupAddress.country || 'India'
-      },
-      items: params.items.map(item => {
-        const publicUrl = validPublicUrl(item.productImage);
-        return {
-          name: item.productName,
-          qty: item.quantity,
-          price: item.unitPrice,
-          tax_rate: 0,
-          sku: item.sku || 'SKU-RETURN',
-          ...(publicUrl ? { images: [publicUrl] } : {})
-        };
-      }),
-      ...(qcItems.length > 0
-        ? {
-            qc_status: true,
-            qc_data: qcItems.map(({ item, publicUrl }) => ({
-              name: item.productName,
-              sku: item.sku || 'SKU-RETURN',
-              qty: item.quantity,
-              images: [{ url: publicUrl, category: 'front' }],
-            })),
-          }
-        : {}),
-      package: {
-        weight: weightKg,
-        length: lengthCm,
-        width: widthCm,
-        height: heightCm
-      }
-    };
+    const payload = buildReverseShipmentPayload(params, { warehouseId });
 
     const res = await nimbusPostClient.createShipment(payload);
     const booking = res.data?.booking;
