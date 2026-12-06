@@ -164,7 +164,7 @@ export function CheckoutClient() {
     return null;
   });
   const [loyaltyBalance, setLoyaltyBalance] = useState<number>(0);
-  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number>(5);
+  const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState<boolean>(false);
   const [serviceability, setServiceability] = useState<{ serviceable: boolean; codAvailable: boolean; estimatedDays?: number; postalCode?: string } | null>(null);
   const [serviceabilityFailed, setServiceabilityFailed] = useState(false);
@@ -291,6 +291,17 @@ export function CheckoutClient() {
   }, [fetchAddresses, fetchCart]);
 
   useEffect(() => {
+    api
+      .get("/store-settings")
+      .then((res) => {
+        if (res.data?.success && typeof res.data.data?.customerLoyaltyEarnPercent === "number") {
+          setLoyaltyEarnRatePercent((prev) => prev ?? res.data.data.customerLoyaltyEarnPercent);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!authLoading && isAuthenticated) {
       if (addresses.length === 0) fetchAddresses();
       if (items.length === 0) fetchCart();
@@ -362,7 +373,10 @@ export function CheckoutClient() {
     0,
     Math.round(summary.subtotal) - Math.round(summary.discount || 0) - loyaltyPointsApplied
   );
-  const estimatedEarnPoints = Math.floor(earnableOrderSubtotal * (loyaltyEarnRatePercent / 100));
+  const estimatedEarnPoints =
+    loyaltyEarnRatePercent !== null
+      ? Math.floor(earnableOrderSubtotal * (loyaltyEarnRatePercent / 100))
+      : 0;
 
   const buildItemSignature = (list: any[] | undefined): string =>
     (list || [])

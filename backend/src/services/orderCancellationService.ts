@@ -16,6 +16,7 @@ import { StockReservation, StockReservationStatus } from '../models/StockReserva
 import { Product } from '../models/Product';
 import { getStoreSettings } from './storeSettingsService';
 import { releaseConfirmedCouponUsage, releaseCouponReservation, isTransactionSupported } from './coupon/couponReservationService';
+import { CouponUsage, CouponUsageStatus } from '../models/CouponUsage';
 import { restoreLoyaltyPointsForOrder } from './loyalty/loyaltyService';
 
 export type CancellationSource = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
@@ -254,6 +255,26 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
         console.error(`[CANCEL] Failed to write refund failure audit log for order ${cancelledOrder._id}:`, auditErr);
       }
     }
+
+    // H5: Release CONFIRMED (or any leftover RESERVED) coupon usage when a PAID order is fully cancelled
+    await releaseConfirmedCouponUsage(cancelledOrder._id, `${source}_PAID_CANCELLED`).catch((releaseErr: unknown) => {
+      console.error(JSON.stringify({
+        level: 'ERROR',
+        event: 'COUPON_CONFIRMED_RELEASE_FAILURE',
+        orderId: cancelledOrder._id.toString(),
+        reason: `${source}_PAID_CANCELLED`,
+        message: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+      }));
+    });
+    await releaseCouponReservation(cancelledOrder._id, `${source}_PAID_CANCELLED`).catch((releaseErr: unknown) => {
+      console.error(JSON.stringify({
+        level: 'ERROR',
+        event: 'COUPON_RELEASE_FAILURE',
+        orderId: cancelledOrder._id.toString(),
+        reason: `${source}_PAID_CANCELLED`,
+        message: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+      }));
+    });
   }
 
   // Preserve historical invoice integrity: never mutate subtotal, discount, or total.
@@ -1395,11 +1416,38 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
       console.error(`[CANCEL-ITEMS] Inventory restore failed for order ${updatedOrder._id}:`, err);
     }
 
-    // 1b. Release coupon reservation on unpaid full cancel & restore loyalty points (H5, M-O4)
-    if (updatedOrder.paymentStatus !== 'PAID' && fullyCancelled) {
+    // 1b. Release coupon usage on full cancel (paid or unpaid) or sync reduced proportional discount on partial cancel (H5)
+    if (fullyCancelled) {
+      if (updatedOrder.paymentStatus === 'PAID') {
+        await releaseConfirmedCouponUsage(updatedOrder._id, `${source}_PAID_ITEMS_CANCELLED`).catch((releaseErr: unknown) => {
+          console.error(`[CANCEL-ITEMS] Failed to release confirmed coupon usage for order ${updatedOrder._id}:`, releaseErr);
+        });
+      }
       await releaseCouponReservation(updatedOrder._id, `${source}_ITEMS_CANCELLED`).catch((releaseErr: unknown) => {
         console.error(`[CANCEL-ITEMS] Failed to release coupon reservation for order ${updatedOrder._id}:`, releaseErr);
       });
+    } else if (updatedOrder.couponId) {
+      if (newDiscount <= 0) {
+        if (updatedOrder.paymentStatus === 'PAID') {
+          await releaseConfirmedCouponUsage(updatedOrder._id, `${source}_PARTIAL_DISCOUNT_ZERO`).catch((releaseErr: unknown) => {
+            console.error(`[CANCEL-ITEMS] Failed to release confirmed coupon usage for order ${updatedOrder._id}:`, releaseErr);
+          });
+        } else {
+          await releaseCouponReservation(updatedOrder._id, `${source}_PARTIAL_DISCOUNT_ZERO`).catch((releaseErr: unknown) => {
+            console.error(`[CANCEL-ITEMS] Failed to release coupon reservation for order ${updatedOrder._id}:`, releaseErr);
+          });
+        }
+      } else {
+        const targetStatus = updatedOrder.paymentStatus === 'PAID'
+          ? CouponUsageStatus.CONFIRMED
+          : CouponUsageStatus.RESERVED;
+        await CouponUsage.updateOne(
+          { orderId: updatedOrder._id, status: targetStatus },
+          { $set: { discountAmount: newDiscount } }
+        ).catch((syncErr: unknown) => {
+          console.error(`[CANCEL-ITEMS] Failed to update coupon usage discountAmount for order ${updatedOrder._id}:`, syncErr);
+        });
+      }
     }
 
     if ((updatedOrder.loyaltyPointsUsed || 0) > 0) {

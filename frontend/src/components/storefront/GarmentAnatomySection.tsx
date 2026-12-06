@@ -44,9 +44,9 @@ const GARMENT_FEATURES: GarmentFeature[] = [
     spec: "Balanced Shoulder & Chest Taper",
     badge: "PATTERN CUT",
     description:
-      "Graded across Indian menswear proportions from S to 2XL so layers sit smoothly over shirts or kurtas without pulling at the shoulders or hem.",
+      "Graded across Indian menswear proportions from S to XL so layers sit smoothly over shirts or kurtas without pulling at the shoulders or hem.",
     icon: Scissors,
-    metric: "S–2XL",
+    metric: "S–XL",
     metricLabel: "Size Range",
   },
   {
