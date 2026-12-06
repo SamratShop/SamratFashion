@@ -1157,6 +1157,15 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
             <span className={`px-2.5 py-0.5 border rounded-full font-label-caps text-[10px] font-bold flex items-center gap-1 ${getStatusBadgeClass(order.status)}`}>
               {formatStatusLabel(order.status)}
             </span>
+            {order.placedByStaff?.name && (
+              <span
+                className="px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1"
+                title={order.placedByStaff.email ? `Placed by ${order.placedByStaff.name} (${order.placedByStaff.email})` : undefined}
+              >
+                <span className="material-symbols-outlined text-[12px]">support_agent</span>
+                <span>Assisted by {order.placedByStaff.name}</span>
+              </span>
+            )}
           </div>
           <p className="font-body-sm text-sm font-medium text-on-surface-variant flex items-center gap-1.5 mt-1.5">
             <span className="material-symbols-outlined text-[16px]">calendar_today</span>

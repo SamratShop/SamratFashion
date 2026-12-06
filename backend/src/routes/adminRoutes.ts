@@ -20,6 +20,7 @@ import {
   syncOrderPaymentFromRazorpay,
   markOrderManuallyPaid,
   adminCreateOrderOnBehalf,
+  adminPreviewOrderCoupon,
 } from '../controllers/adminController';
 
 import { 
@@ -97,6 +98,7 @@ router.get('/orders/poll', requirePermission('orders', 'view'), getLiveOrderPoll
 router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrdersPDF);
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
 router.post('/orders', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminCreateOrderOnBehalf);
+router.post('/orders/validate-coupon', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminPreviewOrderCoupon);
 router.post('/orders/:id/returns', returnLimiter, requirePermission('returns', 'manage'), adminCreateReturn);
 router.patch('/orders/bulk-status', requirePermission('orders', 'manage'), bulkUpdateOrderStatus);
 router.patch('/orders/bulk-archive', requirePermission('orders', 'manage'), bulkArchiveOrders);

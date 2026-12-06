@@ -516,6 +516,34 @@ export class NimbusPostClient {
       throw this.normalizeError('cancelShipment', err);
     }
   }
+
+  /**
+   * Best-effort read of NimbusPost seller wallet balance for System Health diagnostics.
+   */
+  async getWalletBalance(): Promise<number | null> {
+    const baseUrl = this.getBaseUrl();
+    const headers = this.getHeaders();
+    const candidates = [`${baseUrl}/v2/wallet`, `${baseUrl}/v2/users/wallet`, `${baseUrl}/v2/account`];
+
+    for (const url of candidates) {
+      try {
+        const res = await this.axiosInstance.get(url, { headers, timeout: 4000 });
+        const d = res.data?.data ?? res.data;
+        const raw =
+          d?.balance ??
+          d?.wallet_balance ??
+          d?.available_balance ??
+          d?.wallet?.balance;
+        const num = Number(raw);
+        if (Number.isFinite(num)) {
+          return Math.round(num * 100) / 100;
+        }
+      } catch {
+        // Try next candidate silently
+      }
+    }
+    return null;
+  }
 }
 
 export const nimbusPostClient = new NimbusPostClient();

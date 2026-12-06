@@ -1,8 +1,13 @@
 import { Request, Response } from "express";
 import mongoose from "mongoose";
+import axios from "axios";
+import { v2 as cloudinary } from "cloudinary";
 import { ObservableRequest } from "../middleware/observability";
 import { isBulkOrderEnabled, isCustomDesignEnabled } from "../config/features";
 import { isStrictProductionOrStaging } from "../config/env";
+import { Payment } from "../models/Payment";
+import { razorpayProvider } from "../services/payment/RazorpayProvider";
+import { nimbusPostClient } from "../services/logistics/NimbusPostClient";
 
 // 1. Liveness Controller (Does not check database/external APIs)
 export const getLiveness = (req: Request, res: Response) => {
@@ -33,7 +38,7 @@ export const getReadiness = (req: Request, res: Response) => {
 };
 
 // 3. Admin Diagnostics Controller (Requires Admin Role)
-export const getAdminDiagnostics = (req: Request, res: Response) => {
+export const getAdminDiagnostics = async (req: Request, res: Response) => {
   const obsReq = req as ObservableRequest;
   const isDbConnected = mongoose.connection.readyState === 1;
 
@@ -78,25 +83,115 @@ export const getAdminDiagnostics = (req: Request, res: Response) => {
           ? true
           : false;
 
+  const hasCloudinaryConfig = Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
+    process.env.CLOUDINARY_API_KEY?.trim() &&
+    process.env.CLOUDINARY_API_SECRET?.trim()
+  );
+
+  // Fetch live non-blocking metrics in parallel
+  const [dbStatsRes, rzpSettlementsRes, paymentAggRes, nimbusWalletRes, brevoAccountRes, cloudinaryUsageRes] =
+    await Promise.allSettled([
+      isDbConnected && mongoose.connection.db
+        ? mongoose.connection.db.stats()
+        : Promise.resolve(null),
+      hasRazorpayConfig
+        ? razorpayProvider.fetchRecentSettlements()
+        : Promise.resolve({ latestAmountRupees: null, latestSettledAt: null, settledCount: 0 }),
+      isDbConnected
+        ? Payment.aggregate([
+            { $match: { status: 'CAPTURED' } },
+            { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+      hasLogisticsConfig && logisticsProviderType === 'nimbuspost'
+        ? nimbusPostClient.getWalletBalance()
+        : Promise.resolve(null),
+      emailProviderType === 'brevo' && brevoKey && !isBrevoSmtpKey
+        ? axios.get('https://api.brevo.com/v3/account', {
+            headers: { 'api-key': brevoKey, Accept: 'application/json' },
+            timeout: 4000,
+          })
+        : Promise.resolve(null),
+      hasCloudinaryConfig
+        ? (() => {
+            cloudinary.config({
+              cloud_name: process.env.CLOUDINARY_CLOUD_NAME!.trim(),
+              api_key: process.env.CLOUDINARY_API_KEY!.trim(),
+              api_secret: process.env.CLOUDINARY_API_SECRET!.trim(),
+            });
+            return cloudinary.api.usage();
+          })()
+        : Promise.resolve(null),
+    ]);
+
+  // 1. MongoDB storage stats
+  const dbRaw = dbStatsRes.status === 'fulfilled' ? (dbStatsRes.value as any) : null;
+  const dbLimitMb = Math.max(1, Number(process.env.MONGODB_STORAGE_LIMIT_MB || 512));
+  const dbDataSizeMb = dbRaw ? Math.round(((Number(dbRaw.dataSize) || 0) / (1024 * 1024)) * 100) / 100 : null;
+  const dbStorageSizeMb = dbRaw ? Math.round(((Number(dbRaw.storageSize) || 0) / (1024 * 1024)) * 100) / 100 : null;
+
+  // 2. Razorpay settlement + captured summary
+  const rzpSettled = rzpSettlementsRes.status === 'fulfilled' ? rzpSettlementsRes.value : { latestAmountRupees: null, latestSettledAt: null, settledCount: 0 };
+  const payAgg = paymentAggRes.status === 'fulfilled' && Array.isArray(paymentAggRes.value) ? paymentAggRes.value[0] : null;
+
+  // 3. NimbusPost wallet balance
+  const nimbusWalletBalance = nimbusWalletRes.status === 'fulfilled' ? nimbusWalletRes.value : null;
+
+  // 4. Brevo plan & remaining credits
+  const brevoData = brevoAccountRes.status === 'fulfilled' && brevoAccountRes.value ? (brevoAccountRes.value as any).data : null;
+  const brevoPlan = Array.isArray(brevoData?.plan)
+    ? brevoData.plan.find((p: any) => p.type === 'free' || p.creditsType === 'sendLimit') || brevoData.plan[0]
+    : null;
+
+  // 5. Cloudinary usage
+  const cldData = cloudinaryUsageRes.status === 'fulfilled' ? (cloudinaryUsageRes.value as any) : null;
+
   const overallSystemStatus = isDbConnected && hasRazorpayConfig ? 'HEALTHY' : isDbConnected ? 'DEGRADED' : 'UNAVAILABLE';
 
   res.status(200).json({
     status: overallSystemStatus,
     database: isDbConnected ? 'CONNECTED' : 'DISCONNECTED',
+    databaseDetails: {
+      dataSizeMb: dbDataSizeMb,
+      storageSizeMb: dbStorageSizeMb,
+      limitMb: dbLimitMb,
+      objects: dbRaw ? Number(dbRaw.objects) || 0 : null,
+      collections: dbRaw ? Number(dbRaw.collections) || 0 : null,
+    },
     paymentProvider: {
       provider: 'RAZORPAY',
       status: hasRazorpayConfig ? 'CONFIGURED' : 'NOT_CONFIGURED',
-      verificationType: 'CONFIGURATION_ONLY'
+      verificationType: 'LIVE_READ',
+      capturedTotalRupees: payAgg ? Math.round(Number(payAgg.total) || 0) : 0,
+      capturedCount: payAgg ? Number(payAgg.count) || 0 : 0,
+      latestSettlementRupees: rzpSettled.latestAmountRupees,
+      latestSettledAt: rzpSettled.latestSettledAt,
     },
     logisticsProvider: {
       provider: logisticsProviderType.toUpperCase(),
       status: hasLogisticsConfig ? 'CONFIGURED' : 'NOT_CONFIGURED',
-      verificationType: 'CONFIGURATION_ONLY'
+      verificationType: nimbusWalletBalance !== null ? 'LIVE_READ' : 'CONFIGURATION_ONLY',
+      walletBalanceRupees: nimbusWalletBalance,
     },
     emailProvider: {
       provider: emailProviderDisplay,
       status: hasEmailConfig ? 'CONFIGURED' : 'NOT_CONFIGURED',
-      verificationType: 'CONFIGURATION_ONLY'
+      verificationType: brevoPlan ? 'LIVE_READ' : 'CONFIGURATION_ONLY',
+      remainingCredits: typeof brevoPlan?.credits === 'number' ? brevoPlan.credits : null,
+      planType: brevoPlan?.type ? String(brevoPlan.type).toUpperCase() : null,
+      isSmtpOnly: isBrevoSmtpKey,
+    },
+    mediaProvider: {
+      provider: 'CLOUDINARY',
+      status: hasCloudinaryConfig ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      verificationType: cldData ? 'LIVE_READ' : 'CONFIGURATION_ONLY',
+      plan: cldData?.plan || null,
+      storageUsedMb: cldData?.storage?.usage != null ? Math.round((Number(cldData.storage.usage) / (1024 * 1024)) * 100) / 100 : null,
+      storageLimitMb: cldData?.storage?.limit != null ? Math.round((Number(cldData.storage.limit) / (1024 * 1024)) * 100) / 100 : null,
+      creditsUsed: cldData?.credits?.usage != null ? Number(cldData.credits.usage) : null,
+      creditsLimit: cldData?.credits?.limit != null ? Number(cldData.credits.limit) : null,
+      resources: cldData?.resources != null ? Number(cldData.resources) : null,
     },
     features: {
       customDesign: isCustomDesignEnabled(),

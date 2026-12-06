@@ -251,6 +251,45 @@ class RazorpayProvider {
     return client.payments.fetch(razorpayPaymentId);
   }
 
+  /**
+   * Best-effort read of recent Razorpay settlements for System Health diagnostics.
+   */
+  async fetchRecentSettlements(): Promise<{
+    latestAmountRupees: number | null;
+    latestSettledAt: string | null;
+    settledCount: number;
+  }> {
+    try {
+      const client = this.getClient() as unknown as {
+        settlements?: {
+          all?: (params?: { count?: number }) => Promise<{
+            items?: Array<{ amount?: number; status?: string; created_at?: number }>;
+          }>;
+        };
+      };
+      if (!client.settlements?.all) {
+        return { latestAmountRupees: null, latestSettledAt: null, settledCount: 0 };
+      }
+      const res = await client.settlements.all({ count: 10 });
+      const items = Array.isArray(res?.items) ? res.items : [];
+      const processed = items.filter((s) => s.status === 'processed' || !s.status);
+      const latest = processed[0] || items[0];
+      return {
+        latestAmountRupees:
+          latest && typeof latest.amount === 'number'
+            ? Math.round((latest.amount / 100) * 100) / 100
+            : null,
+        latestSettledAt:
+          latest && typeof latest.created_at === 'number'
+            ? new Date(latest.created_at * 1000).toISOString()
+            : null,
+        settledCount: processed.length,
+      };
+    } catch {
+      return { latestAmountRupees: null, latestSettledAt: null, settledCount: 0 };
+    }
+  }
+
   async createRefund(
     razorpayPaymentId: string,
     amountInPaise: number,

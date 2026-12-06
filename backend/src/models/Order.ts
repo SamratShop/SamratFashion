@@ -181,6 +181,11 @@ export interface IOrder extends Document {
   status: 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'EXPIRED';
   paymentStatus: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
   paymentMethod?: string;
+  placedByStaff?: {
+    id: mongoose.Types.ObjectId;
+    name: string;
+    email?: string;
+  };
   idempotencyKey?: string;
   paymentAttemptLockExpiresAt?: Date;
   returnRequestLockToken?: string;
@@ -373,6 +378,11 @@ const OrderSchema = new Schema<IOrder>(
       required: true
     },
     paymentMethod: { type: String, trim: true },
+    placedByStaff: {
+      id: { type: Schema.Types.ObjectId, ref: 'User' },
+      name: { type: String, trim: true },
+      email: { type: String, trim: true },
+    },
     paymentAttemptLockExpiresAt: { type: Date, select: false },
     returnRequestLockToken: { type: String, select: false },
     returnRequestLockExpiresAt: { type: Date, select: false },

@@ -59,9 +59,47 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
 
   const [paymentMode, setPaymentMode] = useState<"PENDING" | "PAID_UPI" | "PAID_BANK_TRANSFER" | "PAID_CASH">("PENDING");
   const [paymentReference, setPaymentReference] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [manualDiscount, setManualDiscount] = useState("");
   const [freeShipping, setFreeShipping] = useState(false);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [customerFoundNote, setCustomerFoundNote] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const digits = customerPhone.replace(/\D/g, "");
+    if (digits.length !== 10) {
+      setCustomerFoundNote("");
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get("/admin/customers", { params: { search: digits, limit: 1 } });
+        const list = res.data?.data?.customers || res.data?.data?.items || res.data?.data || [];
+        const match = Array.isArray(list) ? list[0] : null;
+        if (!cancelled && match) {
+          if (!customerName.trim() && match.name) setCustomerName(match.name);
+          if (!fullName.trim() && match.name) setFullName(match.name);
+          if (!customerEmail.trim() && match.email && !String(match.email).endsWith(".local")) {
+            setCustomerEmail(match.email);
+          }
+          setCustomerFoundNote(`Existing customer: ${match.name}`);
+        } else if (!cancelled) {
+          setCustomerFoundNote("");
+        }
+      } catch {
+        // Ignore lookup failure
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, customerPhone]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -119,6 +157,40 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
   };
 
   const subtotal = selectedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const effectiveDiscount = appliedCoupon
+    ? appliedCoupon.discount
+    : Math.max(0, Math.min(subtotal > 0 ? subtotal - 1 : 0, Math.round(Number(manualDiscount) || 0)));
+  const estimatedTotal = Math.max(selectedItems.length > 0 ? 1 : 0, subtotal - effectiveDiscount);
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    if (selectedItems.length === 0) {
+      toast.error("Add at least one item before applying a coupon.");
+      return;
+    }
+    setApplyingCoupon(true);
+    try {
+      const res = await api.post("/admin/orders/validate-coupon", {
+        couponCode: code,
+        customerPhone: customerPhone.trim() || undefined,
+        items: selectedItems.map((i) => ({
+          productId: i.productId,
+          variantId: i.variantId,
+          quantity: i.quantity,
+        })),
+      });
+      const disc = Number(res.data?.data?.discountAmount) || 0;
+      setAppliedCoupon({ code, discount: disc });
+      setManualDiscount("");
+      toast.success(`Coupon ${code} applied (-₹${disc.toLocaleString("en-IN")})`);
+    } catch (err: any) {
+      setAppliedCoupon(null);
+      toast.error(err.response?.data?.message || "Invalid or inapplicable coupon.");
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,6 +228,8 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
         })),
         paymentMode,
         paymentReference: paymentMode !== "PENDING" ? paymentReference.trim() : undefined,
+        couponCode: appliedCoupon?.code || undefined,
+        manualDiscount: !appliedCoupon && effectiveDiscount > 0 ? effectiveDiscount : undefined,
         freeShipping,
         notes: notes.trim() || undefined,
       });
@@ -197,8 +271,15 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
 
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-5 flex-1">
           {/* Customer Details */}
-          <div className="space-y-2.5">
-            <h3 className="font-mono text-xs font-bold uppercase text-on-surface">1. Customer Details</h3>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-mono text-xs font-bold uppercase text-on-surface">1. Customer Details</h3>
+              {customerFoundNote && (
+                <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                  {customerFoundNote}
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <input
                 type="text"
@@ -299,12 +380,12 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
 
           {/* Product Picker */}
           <div className="space-y-2.5">
-            <h3 className="font-mono text-xs font-bold uppercase text-on-surface">3. Add Products</h3>
+            <h3 className="font-mono text-xs font-bold uppercase text-on-surface">3. Add Products (Name or SKU / Code)</h3>
             <input
               type="text"
               value={productQuery}
               onChange={(e) => setProductQuery(e.target.value)}
-              placeholder="Search active products by name..."
+              placeholder="Search active products by name, slug, or SKU / product code..."
               className="w-full px-3 py-2 text-xs bg-surface border border-outline-variant rounded-lg text-on-surface"
             />
             {searching ? (
@@ -325,15 +406,22 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
                       <div className="flex flex-wrap gap-1.5">
                         {(prod.variants || []).map((v) => {
                           const out = (v.stock ?? 0) <= 0 || v.isAvailable === false;
+                          const queryTrimmed = productQuery.trim().toLowerCase();
+                          const skuMatched = Boolean(queryTrimmed && v.sku?.toLowerCase().includes(queryTrimmed));
                           return (
                             <button
                               key={v._id}
                               type="button"
                               disabled={out}
                               onClick={() => handleAddVariant(prod, v)}
-                              className="px-2 py-1 rounded border border-outline-variant/60 bg-surface-container-low hover:border-primary text-[10px] font-mono text-on-surface disabled:opacity-40 cursor-pointer"
+                              title={v.sku ? `SKU: ${v.sku}` : undefined}
+                              className={`px-2 py-1 rounded border text-[10px] font-mono text-on-surface disabled:opacity-40 cursor-pointer ${
+                                skuMatched
+                                  ? "border-primary bg-primary/10 font-bold"
+                                  : "border-outline-variant/60 bg-surface-container-low hover:border-primary"
+                              }`}
                             >
-                              + {v.color} / {v.size} ({v.stock})
+                              + {v.color} / {v.size}{v.sku ? ` · ${v.sku}` : ""} ({v.stock})
                             </button>
                           );
                         })}
@@ -390,9 +478,68 @@ export function AdminCreateOrderModal({ isOpen, onClose, onCreated }: AdminCreat
                     </div>
                   </div>
                 ))}
-                <div className="flex justify-between items-center pt-1 font-mono text-xs font-bold text-on-surface">
-                  <span>Items Subtotal</span>
-                  <span className="tabular-nums">₹{subtotal.toLocaleString("en-IN")}</span>
+                {/* Coupon & Discount */}
+                <div className="pt-2 border-t border-outline-variant/30 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        disabled={Boolean(appliedCoupon)}
+                        placeholder="Coupon Code (e.g. SAVE10)"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-surface border border-outline-variant rounded-lg font-mono uppercase text-on-surface disabled:opacity-60"
+                      />
+                      {appliedCoupon ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAppliedCoupon(null);
+                            setCouponInput("");
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-outline-variant text-xs font-bold text-error hover:bg-error/10 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleApplyCoupon}
+                          disabled={applyingCoupon || !couponInput.trim()}
+                          className="px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-bold hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                        >
+                          {applyingCoupon ? "..." : "Apply"}
+                        </button>
+                      )}
+                    </div>
+                    {!appliedCoupon && (
+                      <input
+                        type="number"
+                        min={0}
+                        max={Math.max(0, subtotal - 1)}
+                        value={manualDiscount}
+                        onChange={(e) => setManualDiscount(e.target.value)}
+                        placeholder="Or Manual Flat Discount (₹)"
+                        className="px-2.5 py-1.5 text-xs bg-surface border border-outline-variant rounded-lg font-mono text-on-surface tabular-nums"
+                      />
+                    )}
+                  </div>
+                  <div className="space-y-1 font-mono text-xs pt-1">
+                    <div className="flex justify-between text-on-surface-variant">
+                      <span>Subtotal</span>
+                      <span className="tabular-nums">₹{subtotal.toLocaleString("en-IN")}</span>
+                    </div>
+                    {effectiveDiscount > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-semibold">
+                        <span>Discount {appliedCoupon ? `(${appliedCoupon.code})` : "(Manual)"}</span>
+                        <span className="tabular-nums">-₹{effectiveDiscount.toLocaleString("en-IN")}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-bold text-on-surface border-t border-outline-variant/20 pt-1">
+                      <span>Payable Total (excl. shipping)</span>
+                      <span className="tabular-nums">₹{estimatedTotal.toLocaleString("en-IN")}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

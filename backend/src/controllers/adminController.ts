@@ -18,6 +18,8 @@ import { processPaymentSuccess } from '../services/payment/paymentProcessor';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
 import { calculateShipping, getStoreSettings } from '../services/storeSettingsService';
 import { generateTrackingToken } from './orderController';
+import { Coupon } from '../models/Coupon';
+import { reserveCouponForOrder } from '../services/coupon/couponReservationService';
 import crypto from 'crypto';
 import { AppError } from '../utils/AppError';
 import { isOrderArchivable } from '../utils/orderArchive';
@@ -2505,7 +2507,7 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
  */
 export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) => {
   try {
-    const { customer, shippingAddress, items, paymentMode, paymentReference, freeShipping, notes } = req.body || {};
+    const { customer, shippingAddress, items, paymentMode, paymentReference, couponCode, manualDiscount, freeShipping, notes } = req.body || {};
 
     const rawPhone = typeof customer?.phone === 'string' ? customer.phone.replace(/\D/g, '') : '';
     const cleanPhone = rawPhone.length === 12 && rawPhone.startsWith('91') ? rawPhone.slice(2) : rawPhone;
@@ -2564,6 +2566,7 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
 
     // 2. Validate products & variants and build order items
     const orderItems: any[] = [];
+    const couponEligibleItems: any[] = [];
     const allocations: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; totalQuantity: number }> = [];
     let subtotal = 0;
     let allItemsFreeDelivery = true;
@@ -2602,6 +2605,13 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         quantity: qty,
         totalPrice: unitPrice * qty,
       });
+      couponEligibleItems.push({
+        productId: product._id.toString(),
+        categoryId: product.categoryId ? product.categoryId.toString() : undefined,
+        unitPrice,
+        quantity: qty,
+        totalPrice: unitPrice * qty,
+      });
       allocations.push({
         productId: product._id,
         variantId: variant._id,
@@ -2609,9 +2619,49 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       });
     }
 
+    // 3. Validate coupon or manual discount
+    let discount = 0;
+    let couponDetails: { id: string; code: string } | null = null;
+    let orderCouponFields: Record<string, unknown> = {};
+
+    const cleanCouponCode = typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : '';
+    if (cleanCouponCode) {
+      const { validateAndCalculateCouponDiscount } = await import('../utils/couponEngine');
+      try {
+        const couponResult = await validateAndCalculateCouponDiscount(
+          cleanCouponCode,
+          targetUser._id.toString(),
+          couponEligibleItems
+        );
+        discount = couponResult.discountAmount;
+        couponDetails = couponResult.coupon;
+      } catch (err: any) {
+        throw new AppError(`Coupon error: ${err.message}`, 400);
+      }
+
+      if (couponDetails && discount > 0) {
+        const couponDoc = await Coupon.findById(couponDetails.id)
+          .select('influencerUserId influencerRewardType influencerRewardValue')
+          .lean();
+        orderCouponFields = {
+          couponCode: cleanCouponCode,
+          couponId: couponDetails.id,
+          influencerUserId: couponDoc?.influencerUserId ?? null,
+          influencerRewardType: couponDoc?.influencerRewardType ?? null,
+          influencerRewardValue: couponDoc?.influencerRewardValue ?? null,
+        };
+      }
+    } else if (manualDiscount !== undefined && manualDiscount !== null && manualDiscount !== '') {
+      const parsedDisc = Math.round(Number(manualDiscount));
+      if (!Number.isFinite(parsedDisc) || parsedDisc < 0 || parsedDisc >= subtotal) {
+        throw new AppError('Manual discount must be >= 0 and less than subtotal.', 400);
+      }
+      discount = parsedDisc;
+    }
+
     const storeSettings = await getStoreSettings();
-    const shipping = freeShipping || allItemsFreeDelivery ? 0 : calculateShipping(subtotal, 0, storeSettings);
-    const total = Math.max(0, subtotal + shipping);
+    const shipping = freeShipping || allItemsFreeDelivery ? 0 : calculateShipping(subtotal, discount, storeSettings, { allItemsFreeDelivery });
+    const total = Math.max(1, subtotal - discount + shipping);
 
     const orderId = new mongoose.Types.ObjectId();
     const { tokenHash, expiresAt: trackingExpiresAt } = generateTrackingToken();
@@ -2621,6 +2671,18 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
     const offlineMethod = mode.replace(/^PAID_/, '');
 
     await InventoryAllocationService.reserveInventoryForOrder(orderId, allocations);
+
+    const actorDoc = await User.findById(req.user!.id).select('name email').lean();
+    const actorName = actorDoc?.name || 'Admin Staff';
+    const actorEmail = actorDoc?.email || undefined;
+
+    const autoStaffNote = {
+      text: notes
+        ? `Assisted order placed by ${actorName}: ${String(notes).trim().slice(0, 450)}`
+        : `Assisted order placed on behalf of customer by ${actorName}`,
+      createdBy: { id: req.user!.id, name: actorName },
+      createdAt: new Date(),
+    };
 
     const createdOrder = await new Order({
       _id: orderId,
@@ -2641,12 +2703,12 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         country: 'India',
       },
       subtotal,
-      discount: 0,
+      discount,
       shipping,
       tax: 0,
       total,
       initialSubtotal: subtotal,
-      initialDiscount: 0,
+      initialDiscount: discount,
       initialShipping: shipping,
       initialTotal: total,
       freeShippingThresholdSnapshot: storeSettings.freeShippingThreshold,
@@ -2657,9 +2719,24 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       status: isPrepaidOffline ? 'CONFIRMED' : 'PENDING',
       paymentStatus: isPrepaidOffline ? 'PAID' : 'PENDING',
       paymentMethod: isPrepaidOffline ? offlineMethod : 'RAZORPAY',
+      placedByStaff: {
+        id: new mongoose.Types.ObjectId(req.user!.id),
+        name: actorName,
+        ...(actorEmail ? { email: actorEmail } : {}),
+      },
       idempotencyKey: `admin_${crypto.randomUUID()}`,
-      ...(notes ? { staffNotes: [{ text: String(notes).trim().slice(0, 500), createdBy: { id: req.user!.id, name: 'Admin' }, createdAt: new Date() }] } : {}),
+      ...orderCouponFields,
+      staffNotes: [autoStaffNote],
     }).save();
+
+    if (couponDetails && discount > 0) {
+      await reserveCouponForOrder({
+        couponId: couponDetails.id,
+        userId: targetUser._id,
+        orderId: createdOrder._id,
+        discountAmount: discount,
+      });
+    }
 
     if (isPrepaidOffline) {
       await Payment.create({
@@ -2692,6 +2769,60 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       success: true,
       data: createdOrder,
       message: `Order ${createdOrder.orderNumber} created successfully on behalf of ${customerName}.`,
+    });
+  } catch (error: any) {
+    handleControllerError(res, error);
+  }
+};
+
+/**
+ * POST /api/admin/orders/validate-coupon
+ * Preview coupon discount for assisted order creation.
+ */
+export const adminPreviewOrderCoupon = async (req: AuthRequest, res: Response) => {
+  try {
+    const { couponCode, items, customerPhone } = req.body || {};
+    const code = typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : '';
+    if (!code) throw new AppError('Coupon code is required.', 400);
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new AppError('Add at least one item before applying a coupon.', 400);
+    }
+
+    const cleanPhone = typeof customerPhone === 'string' ? customerPhone.replace(/\D/g, '').slice(-10) : '';
+    const existingUser = cleanPhone
+      ? await User.findOne({ $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }] }).select('_id').lean()
+      : null;
+
+    const eligibleItems: any[] = [];
+    for (const reqItem of items) {
+      const product = await Product.findById(reqItem.productId).lean();
+      if (!product) continue;
+      const variant = (product.variants || []).find((v: any) => v._id?.toString() === String(reqItem.variantId));
+      if (!variant) continue;
+      const unitPrice = Math.round(product.basePrice + (variant.additionalPrice || 0));
+      const qty = Math.max(1, Number(reqItem.quantity) || 1);
+      eligibleItems.push({
+        productId: product._id.toString(),
+        categoryId: product.categoryId ? product.categoryId.toString() : undefined,
+        unitPrice,
+        quantity: qty,
+        totalPrice: unitPrice * qty,
+      });
+    }
+
+    const { validateAndCalculateCouponDiscount } = await import('../utils/couponEngine');
+    const result = await validateAndCalculateCouponDiscount(
+      code,
+      existingUser?._id?.toString() || req.user!.id,
+      eligibleItems
+    );
+
+    res.status(200).json({
+      success: true,
+      data: {
+        couponCode: code,
+        discountAmount: result.discountAmount,
+      },
     });
   } catch (error: any) {
     handleControllerError(res, error);

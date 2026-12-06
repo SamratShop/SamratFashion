@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { getPaymentHealthWidgetState } from "@/lib/adminDashboardUtils";
-import { Activity, Database, CreditCard, Truck, Mail, RefreshCw, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
+import { Activity, Database, CreditCard, Truck, Mail, Image as ImageIcon, RefreshCw, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 
 interface ServiceConfigStatus {
   provider: string;
@@ -15,9 +15,35 @@ interface ServiceConfigStatus {
 interface DiagnosticsData {
   status: "HEALTHY" | "DEGRADED" | "UNAVAILABLE";
   database: "CONNECTED" | "DISCONNECTED";
-  paymentProvider: ServiceConfigStatus;
-  logisticsProvider: ServiceConfigStatus;
-  emailProvider: ServiceConfigStatus;
+  databaseDetails?: {
+    dataSizeMb: number | null;
+    storageSizeMb: number | null;
+    limitMb: number;
+    objects: number | null;
+    collections: number | null;
+  };
+  paymentProvider: ServiceConfigStatus & {
+    capturedTotalRupees?: number;
+    capturedCount?: number;
+    latestSettlementRupees?: number | null;
+    latestSettledAt?: string | null;
+  };
+  logisticsProvider: ServiceConfigStatus & {
+    walletBalanceRupees?: number | null;
+  };
+  emailProvider: ServiceConfigStatus & {
+    remainingCredits?: number | null;
+    planType?: string | null;
+    isSmtpOnly?: boolean;
+  };
+  mediaProvider?: ServiceConfigStatus & {
+    plan?: string | null;
+    storageUsedMb?: number | null;
+    storageLimitMb?: number | null;
+    creditsUsed?: number | null;
+    creditsLimit?: number | null;
+    resources?: number | null;
+  };
   requestId: string;
 }
 
@@ -124,7 +150,7 @@ export default function AdminSystemHealthPage() {
             System Health &amp; Diagnostics
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
-            Live operational status across MongoDB, Razorpay gateway, logistics, and transactional email providers.
+            Live operational status &amp; usage across MongoDB, Razorpay, NimbusPost, Brevo, and Cloudinary.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
@@ -151,59 +177,95 @@ export default function AdminSystemHealthPage() {
         </div>
       )}
 
-      {/* Grid of Service Nodes */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-6">
+      {/* Grid of Service Nodes (5 Providers) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
         {/* Database */}
-        <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 shadow-xs flex flex-col justify-between h-44">
-          <div className="flex justify-between items-start">
-            <div className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40">
-              <Database className="w-5 h-5 text-on-surface" />
+        {(() => {
+          const usedMb = data?.databaseDetails?.storageSizeMb ?? data?.databaseDetails?.dataSizeMb;
+          const limitMb = data?.databaseDetails?.limitMb ?? 512;
+          const pct = usedMb != null ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : null;
+          return (
+            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
+              <div className="flex justify-between items-start gap-2">
+                <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
+                  <Database className="w-4 h-4 text-on-surface" />
+                </div>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${
+                  loading && !data
+                    ? "bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:border-neutral-700"
+                    : data?.database === "CONNECTED"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400"
+                    : "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400"
+                }`}>
+                  {loading && !data ? (
+                    <RefreshCw className="w-3 h-3 animate-spin" />
+                  ) : data?.database === "CONNECTED" ? (
+                    <CheckCircle2 className="w-3 h-3" />
+                  ) : (
+                    <XCircle className="w-3 h-3" />
+                  )}
+                  <span>{loading && !data ? "CHECKING..." : data?.database || "UNAVAILABLE"}</span>
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">Database (MongoDB)</h2>
+                {usedMb != null ? (
+                  <>
+                    <div className="flex items-baseline justify-between font-mono text-xs tabular-nums">
+                      <span className="font-bold text-on-surface">{usedMb.toFixed(1)} MB</span>
+                      <span className="text-[10px] text-neutral-500">/ {limitMb} MB ({pct}%)</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-neutral-200 dark:bg-neutral-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${pct && pct > 80 ? "bg-amber-500" : "bg-emerald-600"}`}
+                        style={{ width: `${Math.max(2, pct || 0)}%` }}
+                      />
+                    </div>
+                    <p className="text-[10px] font-mono text-neutral-500 tabular-nums">
+                      {data?.databaseDetails?.objects?.toLocaleString("en-IN") ?? 0} docs · {data?.databaseDetails?.collections ?? 0} cols
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-neutral-400 font-body-sm">
+                    Active cluster connection &amp; document storage.
+                  </p>
+                )}
+              </div>
             </div>
-            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${
-              loading && !data
-                ? "bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:border-neutral-700"
-                : data?.database === "CONNECTED"
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400"
-                : "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400"
-            }`}>
-              {loading && !data ? (
-                <RefreshCw className="w-3 h-3 animate-spin" />
-              ) : data?.database === "CONNECTED" ? (
-                <CheckCircle2 className="w-3 h-3" />
-              ) : (
-                <XCircle className="w-3 h-3" />
-              )}
-              <span>{loading && !data ? "CHECKING..." : data?.database || "UNAVAILABLE"}</span>
-            </span>
-          </div>
-          <div>
-            <h2 className="font-headline-sm text-sm font-bold text-on-surface uppercase">Database (MongoDB)</h2>
-            <p className="text-[11px] text-neutral-400 font-body-sm mt-0.5">
-              Active cluster connection &amp; document storage.
-            </p>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Payment Gateway */}
         {(() => {
           const badge = getServiceBadge(data?.paymentProvider?.status);
           const Icon = badge.icon;
+          const settled = data?.paymentProvider?.latestSettlementRupees;
+          const captured = data?.paymentProvider?.capturedTotalRupees;
           return (
-            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 shadow-xs flex flex-col justify-between h-44">
-              <div className="flex justify-between items-start">
-                <div className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40">
-                  <CreditCard className="w-5 h-5 text-on-surface" />
+            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
+              <div className="flex justify-between items-start gap-2">
+                <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
+                  <CreditCard className="w-4 h-4 text-on-surface" />
                 </div>
-                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
                   <Icon className={`w-3 h-3 ${badge.spin ? "animate-spin" : ""}`} />
                   <span>{badge.label}</span>
                 </span>
               </div>
-              <div>
-                <h2 className="font-headline-sm text-sm font-bold text-on-surface uppercase">Razorpay Gateway</h2>
-                <p className="text-[11px] text-neutral-400 font-body-sm mt-0.5">
-                  Key &amp; Secret credentials verified.
-                </p>
+              <div className="space-y-1">
+                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">Razorpay Gateway</h2>
+                <div className="font-mono text-xs tabular-nums">
+                  {settled != null ? (
+                    <p className="font-bold text-on-surface">
+                      Last Settled: ₹{settled.toLocaleString("en-IN")}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-neutral-500">Settlement: Check Razorpay</p>
+                  )}
+                  <p className="text-[10px] text-neutral-500 mt-0.5">
+                    Captured: ₹{(captured ?? 0).toLocaleString("en-IN")} ({data?.paymentProvider?.capturedCount ?? 0} txns)
+                  </p>
+                </div>
               </div>
             </div>
           );
@@ -213,24 +275,31 @@ export default function AdminSystemHealthPage() {
         {(() => {
           const badge = getServiceBadge(data?.logisticsProvider?.status);
           const Icon = badge.icon;
+          const wallet = data?.logisticsProvider?.walletBalanceRupees;
           return (
-            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 shadow-xs flex flex-col justify-between h-44">
-              <div className="flex justify-between items-start">
-                <div className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40">
-                  <Truck className="w-5 h-5 text-on-surface" />
+            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
+              <div className="flex justify-between items-start gap-2">
+                <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
+                  <Truck className="w-4 h-4 text-on-surface" />
                 </div>
-                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
                   <Icon className={`w-3 h-3 ${badge.spin ? "animate-spin" : ""}`} />
                   <span>{badge.label}</span>
                 </span>
               </div>
-              <div>
-                <h2 className="font-headline-sm text-sm font-bold text-on-surface uppercase">
+              <div className="space-y-1">
+                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">
                   {data?.logisticsProvider?.provider || "LOGISTICS"} Logistics
                 </h2>
-                <p className="text-[11px] text-neutral-400 font-body-sm mt-0.5">
-                  API credentials &amp; multi-courier dispatch binding verified.
-                </p>
+                {wallet != null ? (
+                  <p className="font-mono text-sm font-bold text-on-surface tabular-nums">
+                    Wallet: ₹{wallet.toLocaleString("en-IN")}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-neutral-500 font-mono">
+                    Wallet balance via NimbusPost dashboard
+                  </p>
+                )}
               </div>
             </div>
           );
@@ -240,24 +309,80 @@ export default function AdminSystemHealthPage() {
         {(() => {
           const badge = getServiceBadge(data?.emailProvider?.status);
           const Icon = badge.icon;
+          const credits = data?.emailProvider?.remainingCredits;
           return (
-            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 shadow-xs flex flex-col justify-between h-44">
-              <div className="flex justify-between items-start">
-                <div className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40">
-                  <Mail className="w-5 h-5 text-on-surface" />
+            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
+              <div className="flex justify-between items-start gap-2">
+                <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
+                  <Mail className="w-4 h-4 text-on-surface" />
                 </div>
-                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
                   <Icon className={`w-3 h-3 ${badge.spin ? "animate-spin" : ""}`} />
                   <span>{badge.label}</span>
                 </span>
               </div>
-              <div>
-                <h2 className="font-headline-sm text-sm font-bold text-on-surface uppercase">
+              <div className="space-y-1">
+                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">
                   {data?.emailProvider?.provider || "EMAIL"} Provider
                 </h2>
-                <p className="text-[11px] text-neutral-400 font-body-sm mt-0.5">
-                  Transactional delivery credentials verified.
-                </p>
+                {credits != null ? (
+                  <div className="font-mono text-xs tabular-nums">
+                    <p className="font-bold text-on-surface">
+                      {credits.toLocaleString("en-IN")} credits left
+                    </p>
+                    {data?.emailProvider?.planType && (
+                      <p className="text-[10px] text-neutral-500 mt-0.5">
+                        Plan: {data.emailProvider.planType}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-neutral-500 font-mono">
+                    {data?.emailProvider?.isSmtpOnly ? "SMTP mode (limit on Brevo)" : "Transactional delivery active"}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Cloudinary Media Provider */}
+        {(() => {
+          const badge = getServiceBadge(data?.mediaProvider?.status);
+          const Icon = badge.icon;
+          const storageUsed = data?.mediaProvider?.storageUsedMb;
+          const creditsUsed = data?.mediaProvider?.creditsUsed;
+          const creditsLimit = data?.mediaProvider?.creditsLimit;
+          return (
+            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
+              <div className="flex justify-between items-start gap-2">
+                <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
+                  <ImageIcon className="w-4 h-4 text-on-surface" />
+                </div>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${badge.badgeClass}`}>
+                  <Icon className={`w-3 h-3 ${badge.spin ? "animate-spin" : ""}`} />
+                  <span>{badge.label}</span>
+                </span>
+              </div>
+              <div className="space-y-1">
+                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">Cloudinary Media</h2>
+                {storageUsed != null ? (
+                  <div className="font-mono text-xs tabular-nums">
+                    <p className="font-bold text-on-surface">
+                      {storageUsed.toFixed(1)} MB stored
+                    </p>
+                    <p className="text-[10px] text-neutral-500 mt-0.5">
+                      {creditsUsed != null && creditsLimit != null
+                        ? `Credits: ${creditsUsed.toFixed(1)} / ${creditsLimit}`
+                        : `${data?.mediaProvider?.resources ?? 0} assets`}
+                      {data?.mediaProvider?.plan ? ` · ${data.mediaProvider.plan}` : ""}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-neutral-400 font-body-sm">
+                    CDN image hosting &amp; optimization.
+                  </p>
+                )}
               </div>
             </div>
           );
