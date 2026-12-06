@@ -4981,8 +4981,13 @@ export async function reconcileIncompleteRefundOperations(options: {
     }
   }
 
-  const { repairedCount } = await reconcileOfflineManualRefunds();
-  return { recoveredCount: recoveredCount + repairedCount };
+  try {
+    const { repairedCount } = await reconcileOfflineManualRefunds();
+    recoveredCount += repairedCount;
+  } catch (offlineReconcileErr) {
+    console.error('[RECOVERY] Failed to reconcile offline manual refunds:', offlineReconcileErr);
+  }
+  return { recoveredCount };
 }
 
 export async function settleOfflineRefund(params: {
@@ -5340,6 +5345,18 @@ export async function reconcileOfflineManualRefunds(): Promise<{ repairedCount: 
       const res = await ReturnRequest.updateOne(
         { _id: r.returnId, refundStatus: { $ne: 'PROCESSED' } },
         { $set: { refundStatus: 'PROCESSED', refundId: r._id } }
+      );
+      if (res.modifiedCount > 0) {
+        repairedCount++;
+      }
+    } else if (
+      (r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN') &&
+      r.returnId
+    ) {
+      // Only revert ReturnRequest when refundId strictly matches this pending refund (never touch another refund's ReturnRequest)
+      const res = await ReturnRequest.updateOne(
+        { _id: r.returnId, refundStatus: 'PROCESSED', refundId: r._id },
+        { $set: { refundStatus: 'PENDING' }, $unset: { refundId: 1 } }
       );
       if (res.modifiedCount > 0) {
         repairedCount++;

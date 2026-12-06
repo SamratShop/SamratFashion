@@ -1057,7 +1057,7 @@ test('H4-reconcile-offline: recoverPendingRefunds & reconcileOfflineManualRefund
   });
 
   const orderIds: mongoose.Types.ObjectId[] = [];
-  let returnId: mongoose.Types.ObjectId | undefined;
+  const returnIds: mongoose.Types.ObjectId[] = [];
 
   try {
     // 1. Forward drift: Refund is PROCESSED, ReturnRequest/Payment/Order are still stale -> recoverPendingRefunds repairs all
@@ -1134,7 +1134,7 @@ test('H4-reconcile-offline: recoverPendingRefunds & reconcileOfflineManualRefund
       refundStatus: 'PENDING',
       refundAmount: 900,
     }).save();
-    returnId = ret1._id;
+    returnIds.push(ret1._id);
 
     await new Refund({
       orderId: o1._id,
@@ -1222,14 +1222,86 @@ test('H4-reconcile-offline: recoverPendingRefunds & reconcileOfflineManualRefund
       refundedAmount: 900,
     });
 
-    await new Refund({
+    const ret2 = await new ReturnRequest({
+      orderId: o2._id,
+      userId: customerUser._id,
+      requestType: 'RETURN',
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          quantity: 1,
+          reason: 'WRONG_SIZE',
+        },
+      ],
+      status: 'APPROVED',
+      refundStatus: 'PROCESSED',
+      refundAmount: 900,
+    }).save();
+    returnIds.push(ret2._id);
+
+    const r2 = await new Refund({
       orderId: o2._id,
       paymentId: p2._id,
       userId: customerUser._id,
+      returnId: ret2._id,
       amount: 900,
       currency: 'INR',
       status: 'PENDING',
       reason: 'Reverse drift',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+    }).save();
+
+    await ReturnRequest.updateOne({ _id: ret2._id }, { $set: { refundId: r2._id } });
+
+    // Guard case: ReturnRequest is PROCESSED for a different (still PROCESSED) refund — must NOT be reverted
+    const otherProcessedRefund = await new Refund({
+      orderId: o1._id,
+      paymentId: p1._id,
+      userId: customerUser._id,
+      amount: 100,
+      currency: 'INR',
+      status: 'PROCESSED',
+      reason: 'Other processed refund',
+      refundMode: 'OFFLINE_MANUAL',
+      manualPaymentMode: 'UPI',
+      manualReferenceId: `OTHER_${suffix}`,
+      initiatedBy: adminUser._id,
+      initiatedByRole: UserRole.SUPER_ADMIN,
+      processedAt: new Date(),
+    }).save();
+
+    const ret3 = await new ReturnRequest({
+      orderId: o2._id,
+      userId: customerUser._id,
+      requestType: 'RETURN',
+      items: [
+        {
+          productId: new mongoose.Types.ObjectId(),
+          variantId: new mongoose.Types.ObjectId(),
+          quantity: 1,
+          reason: 'WRONG_SIZE',
+        },
+      ],
+      status: 'APPROVED',
+      refundStatus: 'PROCESSED',
+      refundId: otherProcessedRefund._id,
+      refundAmount: 100,
+    }).save();
+    returnIds.push(ret3._id);
+
+    await new Refund({
+      orderId: o2._id,
+      paymentId: p2._id,
+      userId: customerUser._id,
+      returnId: ret3._id,
+      amount: 0,
+      currency: 'INR',
+      status: 'PENDING',
+      reason: 'Mismatched pending refund pointing at ret3',
       refundMode: 'OFFLINE_MANUAL',
       manualPaymentMode: 'UPI',
       initiatedBy: adminUser._id,
@@ -1245,9 +1317,21 @@ test('H4-reconcile-offline: recoverPendingRefunds & reconcileOfflineManualRefund
 
     const fixedO2 = await Order.findById(o2._id).lean();
     assert.equal(fixedO2?.paymentStatus, 'PAID');
+
+    const fixedRet2 = await ReturnRequest.findById(ret2._id).lean();
+    assert.equal(fixedRet2?.refundStatus, 'PENDING', 'Reverse drift must revert linked ReturnRequest to PENDING');
+    assert.equal(fixedRet2?.refundId, undefined, 'Reverse drift must clear refundId on reverted ReturnRequest');
+
+    const untouchedRet3 = await ReturnRequest.findById(ret3._id).lean();
+    assert.equal(untouchedRet3?.refundStatus, 'PROCESSED', 'ReturnRequest owned by another PROCESSED refund must stay PROCESSED');
+    assert.equal(
+      untouchedRet3?.refundId?.toString(),
+      otherProcessedRefund._id.toString(),
+      'ReturnRequest owned by another PROCESSED refund must keep its refundId'
+    );
   } finally {
-    if (returnId) {
-      await ReturnRequest.deleteOne({ _id: returnId });
+    if (returnIds.length > 0) {
+      await ReturnRequest.deleteMany({ _id: { $in: returnIds } });
     }
     if (orderIds.length > 0) {
       await Refund.deleteMany({ orderId: { $in: orderIds } });
