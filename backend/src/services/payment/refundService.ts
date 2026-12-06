@@ -10,6 +10,7 @@ import { User } from '../../models/User';
 import { AppError } from '../../utils/AppError';
 import { isMockPaymentPermitted, razorpayProvider } from './RazorpayProvider';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
+import { isTransactionSupported } from '../coupon/couponReservationService';
 export interface OfflineRefundDetails {
   alreadyPaid: boolean;
   mode?: 'UPI' | 'BANK_TRANSFER' | 'CASH';
@@ -4979,7 +4980,9 @@ export async function reconcileIncompleteRefundOperations(options: {
       );
     }
   }
-  return { recoveredCount };
+
+  const { repairedCount } = await reconcileOfflineManualRefunds();
+  return { recoveredCount: recoveredCount + repairedCount };
 }
 
 export async function settleOfflineRefund(params: {
@@ -5033,99 +5036,316 @@ export async function settleOfflineRefund(params: {
       ? await User.findById(actorId).select('name').lean()
       : null;
 
-  let refund: IRefund | null;
-  try {
-    refund = await Refund.findOneAndUpdate(
-      {
-        _id: existing._id,
-        orderId,
-        refundMode: 'OFFLINE_MANUAL',
-        status: 'PENDING',
-      },
-      {
-        $set: {
-          status: 'PROCESSED',
-          manualPaymentMode: normalizedMode,
-          manualReferenceId: cleanRef,
-          recordedByName: actorUser?.name || actorRole || 'Admin',
-          submissionState: 'CONFIRMED',
-          accountingSettlementStatus: 'COMPLETED',
-          processedAt: new Date(),
-          ...(notes && notes.trim()
-            ? { reason: `${existing.reason} (Settled: ${notes.trim().slice(0, 200)})` }
-            : {}),
+  const existingReturn = existing.returnId
+    ? await ReturnRequest.findById(existing.returnId).select('refundStatus refundId').lean()
+    : null;
+
+  let claimedRefundForCompensation: IRefund | null = null;
+  let paymentAmountsMoved = false;
+  let paymentStatusUpdated = false;
+  let orderStatusUpdated = false;
+  let returnStatusUpdated = false;
+
+  const executeSettleCore = async (txSession?: mongoose.ClientSession): Promise<IRefund> => {
+    let refund: IRefund | null;
+    try {
+      refund = await Refund.findOneAndUpdate(
+        {
+          _id: existing._id,
+          orderId,
+          refundMode: 'OFFLINE_MANUAL',
+          status: 'PENDING',
         },
-      },
-      { returnDocument: 'after' }
-    );
-  } catch (saveErr: any) {
-    if (saveErr?.code === 11000) {
+        {
+          $set: {
+            status: 'PROCESSED',
+            manualPaymentMode: normalizedMode,
+            manualReferenceId: cleanRef,
+            recordedByName: actorUser?.name || actorRole || 'Admin',
+            submissionState: 'CONFIRMED',
+            accountingSettlementStatus: 'COMPLETED',
+            processedAt: new Date(),
+            ...(notes && notes.trim()
+              ? { reason: `${existing.reason} (Settled: ${notes.trim().slice(0, 200)})` }
+              : {}),
+          },
+        },
+        { returnDocument: 'after', session: txSession || undefined }
+      );
+    } catch (saveErr: any) {
+      if (saveErr?.code === 11000) {
+        throw new AppError(
+          `Refund reference "${cleanRef}" has already been recorded on another refund.`,
+          409
+        );
+      }
+      throw saveErr;
+    }
+
+    if (!refund) {
       throw new AppError(
-        `Refund reference "${cleanRef}" has already been recorded on another refund.`,
+        'This offline refund has already been settled or is no longer PENDING.',
         409
       );
     }
-    throw saveErr;
-  }
 
-  if (!refund) {
-    throw new AppError(
-      'This offline refund has already been settled or is no longer PENDING.',
-      409
-    );
-  }
+    if (!txSession) {
+      claimedRefundForCompensation = refund;
+    }
 
-  const updatedPayment = await Payment.findOneAndUpdate(
-    { _id: payment._id },
-    [
-      {
-        $set: {
-          pendingRefundAmount: {
-            $max: [0, { $subtract: [{ $ifNull: ['$pendingRefundAmount', 0] }, refund.amount] }],
-          },
-          refundedAmount: {
-            $add: [{ $ifNull: ['$refundedAmount', 0] }, refund.amount],
+    const updatedPayment = await Payment.findOneAndUpdate(
+      { _id: payment._id },
+      [
+        {
+          $set: {
+            pendingRefundAmount: {
+              $max: [0, { $subtract: [{ $ifNull: ['$pendingRefundAmount', 0] }, refund.amount] }],
+            },
+            refundedAmount: {
+              $add: [{ $ifNull: ['$refundedAmount', 0] }, refund.amount],
+            },
           },
         },
-      },
-    ],
-    { returnDocument: 'after', updatePipeline: true }
-  );
-
-  if (updatedPayment && updatedPayment.refundedAmount >= updatedPayment.amount) {
-    if (updatedPayment.status !== 'REFUNDED') {
-      await Payment.updateOne({ _id: updatedPayment._id }, { $set: { status: 'REFUNDED' } });
-    }
-    if (order.paymentStatus === 'PAID') {
-      order.paymentStatus = 'REFUNDED';
-      await order.save();
-    }
-  }
-
-  if (refund.returnId) {
-    await ReturnRequest.updateOne(
-      { _id: refund.returnId },
-      { $set: { refundStatus: 'PROCESSED', refundId: refund._id } }
+      ],
+      { returnDocument: 'after', updatePipeline: true, session: txSession || undefined }
     );
+
+    if (!updatedPayment) {
+      throw new AppError('Payment record not found during settlement', 404);
+    }
+    if (!txSession) {
+      paymentAmountsMoved = true;
+    }
+
+    if (updatedPayment.refundedAmount >= updatedPayment.amount) {
+      if (updatedPayment.status !== 'REFUNDED') {
+        await Payment.updateOne(
+          { _id: updatedPayment._id },
+          { $set: { status: 'REFUNDED' } },
+          { session: txSession || undefined }
+        );
+        if (!txSession) {
+          paymentStatusUpdated = true;
+        }
+      }
+      if (order.paymentStatus === 'PAID') {
+        await Order.updateOne(
+          { _id: order._id, paymentStatus: 'PAID' },
+          { $set: { paymentStatus: 'REFUNDED' } },
+          { session: txSession || undefined }
+        );
+        if (!txSession) {
+          orderStatusUpdated = true;
+        }
+      }
+    }
+
+    if (refund.returnId) {
+      await ReturnRequest.updateOne(
+        { _id: refund.returnId },
+        { $set: { refundStatus: 'PROCESSED', refundId: refund._id } },
+        { session: txSession || undefined }
+      );
+      if (!txSession) {
+        returnStatusUpdated = true;
+      }
+    }
+
+    await AuditLog.create(
+      [
+        {
+          actorId:
+            actorId && mongoose.Types.ObjectId.isValid(actorId)
+              ? new mongoose.Types.ObjectId(actorId)
+              : order.userId,
+          actorRole: actorRole || 'ADMIN',
+          action: 'OFFLINE_REFUND_SETTLED',
+          entityType: 'ORDER',
+          entityId: order._id,
+          metadata: {
+            refundId: refund._id,
+            amount: refund.amount,
+            mode: normalizedMode,
+            referenceId: cleanRef,
+            notes: notes?.trim() || undefined,
+          },
+        },
+      ],
+      { session: txSession || undefined }
+    );
+
+    return refund;
+  };
+
+  if (isTransactionSupported()) {
+    const session = await mongoose.startSession();
+    try {
+      let settled!: IRefund;
+      await session.withTransaction(async () => {
+        settled = await executeSettleCore(session);
+      });
+      return settled;
+    } finally {
+      await session.endSession().catch(() => {});
+    }
   }
 
-  await AuditLog.create({
-    actorId:
-      actorId && mongoose.Types.ObjectId.isValid(actorId)
-        ? new mongoose.Types.ObjectId(actorId)
-        : order.userId,
-    actorRole: actorRole || 'ADMIN',
-    action: 'OFFLINE_REFUND_SETTLED',
-    entityType: 'ORDER',
-    entityId: order._id,
-    metadata: {
-      refundId: refund._id,
-      amount: refund.amount,
-      mode: normalizedMode,
-      referenceId: cleanRef,
-      notes: notes?.trim() || undefined,
-    },
-  });
+  try {
+    return await executeSettleCore(undefined);
+  } catch (err) {
+    if (returnStatusUpdated && existing.returnId) {
+      const returnSet: Record<string, any> = {
+        refundStatus: existingReturn?.refundStatus ?? 'PENDING',
+      };
+      const returnUnset: Record<string, 1> = {};
+      if (existingReturn?.refundId) {
+        returnSet.refundId = existingReturn.refundId;
+      } else {
+        returnUnset.refundId = 1;
+      }
+      await ReturnRequest.updateOne(
+        { _id: existing.returnId },
+        {
+          $set: returnSet,
+          ...(Object.keys(returnUnset).length > 0 ? { $unset: returnUnset } : {}),
+        }
+      ).catch((compErr: unknown) => {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_RETURN_FAILED]', compErr);
+      });
+    }
+    if (orderStatusUpdated) {
+      await Order.updateOne(
+        { _id: order._id, paymentStatus: 'REFUNDED' },
+        { $set: { paymentStatus: order.paymentStatus } }
+      ).catch((compErr: unknown) => {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_ORDER_FAILED]', compErr);
+      });
+    }
+    if (paymentStatusUpdated) {
+      await Payment.updateOne(
+        { _id: payment._id },
+        { $set: { status: payment.status } }
+      ).catch((compErr: unknown) => {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_PAYMENT_STATUS_FAILED]', compErr);
+      });
+    }
+    if (paymentAmountsMoved) {
+      await Payment.findOneAndUpdate(
+        { _id: payment._id },
+        [
+          {
+            $set: {
+              pendingRefundAmount: {
+                $add: [{ $ifNull: ['$pendingRefundAmount', 0] }, existing.amount],
+              },
+              refundedAmount: {
+                $max: [0, { $subtract: [{ $ifNull: ['$refundedAmount', 0] }, existing.amount] }],
+              },
+            },
+          },
+        ],
+        { updatePipeline: true }
+      ).catch((compErr: unknown) => {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_PAYMENT_AMOUNTS_FAILED]', compErr);
+      });
+    }
+    if (claimedRefundForCompensation) {
+      const revertSet: Record<string, any> = {
+        status: 'PENDING',
+        manualPaymentMode: existing.manualPaymentMode,
+        submissionState: existing.submissionState || 'INTENT_CREATED',
+        accountingSettlementStatus: existing.accountingSettlementStatus || 'PENDING',
+        reason: existing.reason,
+      };
+      const revertUnset: Record<string, 1> = { processedAt: 1 };
+      if (existing.manualReferenceId) {
+        revertSet.manualReferenceId = existing.manualReferenceId;
+      } else {
+        revertUnset.manualReferenceId = 1;
+      }
+      if (existing.recordedByName) {
+        revertSet.recordedByName = existing.recordedByName;
+      } else {
+        revertUnset.recordedByName = 1;
+      }
+      await Refund.updateOne(
+        { _id: existing._id, status: 'PROCESSED' },
+        { $set: revertSet, $unset: revertUnset }
+      ).catch((compErr: unknown) => {
+        console.error('[SETTLE_OFFLINE_COMPENSATE_FAILED]', compErr);
+      });
+    }
+    throw err;
+  }
+}
 
-  return refund;
+/**
+ * Idempotent recovery helper for standalone environments where a process crash
+ * occurs mid-settlement in OFFLINE_MANUAL mode. Repairs both directions:
+ * - PROCESSED refund with stale Payment/Order/ReturnRequest
+ * - PENDING refund where Payment amounts drifted before rollback
+ */
+export async function reconcileOfflineManualRefunds(): Promise<{ repairedCount: number }> {
+  const offlineRefunds = await Refund.find({
+    refundMode: 'OFFLINE_MANUAL',
+    status: { $in: ['PENDING', 'PROCESSED'] },
+  }).lean();
+
+  const paymentIds = Array.from(new Set(offlineRefunds.map((r) => r.paymentId.toString())));
+  let repairedCount = 0;
+
+  for (const pid of paymentIds) {
+    const payment = await Payment.findById(pid);
+    if (!payment) continue;
+
+    const allForPayment = await Refund.find({ paymentId: payment._id }).lean();
+    const expectedSettled = allForPayment
+      .filter((r) => r.status === 'PROCESSED')
+      .reduce((sum, r) => sum + (r.amount || 0), 0);
+    const expectedPending = allForPayment
+      .filter((r) => r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN')
+      .reduce((sum, r) => sum + (r.amount || 0), 0);
+
+    const expectedPaymentStatus =
+      expectedSettled >= payment.amount && payment.amount > 0 ? 'REFUNDED' : 'CAPTURED';
+
+    if (
+      Math.abs((payment.refundedAmount || 0) - expectedSettled) > 0.01 ||
+      Math.abs((payment.pendingRefundAmount || 0) - expectedPending) > 0.01 ||
+      (payment.status !== expectedPaymentStatus &&
+        (payment.status === 'CAPTURED' || payment.status === 'REFUNDED'))
+    ) {
+      payment.refundedAmount = expectedSettled;
+      payment.pendingRefundAmount = expectedPending;
+      payment.status = expectedPaymentStatus;
+      await payment.save();
+
+      if (expectedPaymentStatus === 'REFUNDED') {
+        await Order.updateOne(
+          { _id: payment.orderId, paymentStatus: 'PAID' },
+          { $set: { paymentStatus: 'REFUNDED' } }
+        );
+      } else {
+        await Order.updateOne(
+          { _id: payment.orderId, paymentStatus: 'REFUNDED' },
+          { $set: { paymentStatus: 'PAID' } }
+        );
+      }
+      repairedCount++;
+    }
+  }
+
+  for (const r of offlineRefunds) {
+    if (r.status === 'PROCESSED' && r.returnId) {
+      const res = await ReturnRequest.updateOne(
+        { _id: r.returnId, refundStatus: { $ne: 'PROCESSED' } },
+        { $set: { refundStatus: 'PROCESSED', refundId: r._id } }
+      );
+      if (res.modifiedCount > 0) {
+        repairedCount++;
+      }
+    }
+  }
+
+  return { repairedCount };
 }
