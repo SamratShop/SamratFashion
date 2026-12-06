@@ -20,6 +20,7 @@ import { calculateShipping, getStoreSettings } from '../services/storeSettingsSe
 import { generateTrackingToken } from './orderController';
 import { Coupon } from '../models/Coupon';
 import { reserveCouponForOrder } from '../services/coupon/couponReservationService';
+import { PricingService } from '../services/pricingService';
 import crypto from 'crypto';
 import { AppError } from '../utils/AppError';
 import { isOrderArchivable } from '../utils/orderArchive';
@@ -2502,6 +2503,80 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
 };
 
 /**
+ * Shared helper for assisted order creation & coupon preview.
+ * Mirrors customer checkout (orderController.ts): PricingService, productImage, lineTotal, pricingSnapshot,
+ * and enriched productId ({ _id, categoryId, themeIds }) for coupon eligibility.
+ */
+export async function buildAssistedOrderItems(items: Array<{ productId: string; variantId: string; quantity: number }>) {
+  const orderItems: any[] = [];
+  const couponEligibleItems: any[] = [];
+  const allocations: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; totalQuantity: number }> = [];
+  let subtotal = 0;
+  let allItemsFreeDelivery = true;
+
+  for (const reqItem of items) {
+    const { productId, variantId, quantity } = reqItem || {};
+    const qty = Number(quantity);
+    if (!productId || !variantId || !Number.isInteger(qty) || qty <= 0) {
+      throw new AppError('Each item must have valid productId, variantId, and positive integer quantity.', 400);
+    }
+
+    const product = await Product.findById(productId);
+    if (!product || product.status !== ProductStatus.ACTIVE) {
+      throw new AppError('Selected product is not active or does not exist.', 400);
+    }
+
+    const variant = product.variants.find((v: any) => v._id?.toString() === String(variantId));
+    if (!variant || !variant._id || variant.isAvailable === false || (variant.stock ?? 0) < qty) {
+      throw new AppError(`Insufficient stock for ${product.name} (${variant?.size || 'variant'}).`, 400);
+    }
+
+    if (!product.freeDelivery) allItemsFreeDelivery = false;
+
+    const snapshot = await PricingService.calculateItemPricing({
+      productId: product._id.toString(),
+      variantId: variant._id.toString(),
+      quantity: qty,
+    });
+
+    subtotal += snapshot.total;
+    const variantImage = Array.isArray(variant.images) && variant.images.length > 0 ? variant.images[0] : undefined;
+    const resolvedImage = variantImage || (Array.isArray(product.images) ? product.images[0] : '') || '';
+
+    const orderItem = {
+      productId: product._id,
+      variantId: variant._id,
+      productName: product.name,
+      productImage: resolvedImage,
+      sku: variant.sku,
+      selectedSize: variant.size,
+      selectedColor: variant.color,
+      quantity: qty,
+      unitPrice: snapshot.subtotal / qty,
+      lineTotal: snapshot.total,
+      pricingSnapshot: snapshot,
+    };
+
+    orderItems.push(orderItem);
+    couponEligibleItems.push({
+      ...orderItem,
+      productId: {
+        _id: product._id,
+        categoryId: product.categoryId,
+        themeIds: product.themeIds,
+      },
+    });
+    allocations.push({
+      productId: product._id,
+      variantId: variant._id,
+      totalQuantity: qty,
+    });
+  }
+
+  return { orderItems, couponEligibleItems, allocations, subtotal, allItemsFreeDelivery };
+}
+
+/**
  * POST /api/admin/orders
  * Create an order on behalf of a customer (phone / WhatsApp / walk-in assisted order).
  */
@@ -2564,60 +2639,14 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       });
     }
 
-    // 2. Validate products & variants and build order items
-    const orderItems: any[] = [];
-    const couponEligibleItems: any[] = [];
-    const allocations: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; totalQuantity: number }> = [];
-    let subtotal = 0;
-    let allItemsFreeDelivery = true;
-
-    for (const reqItem of items) {
-      const { productId, variantId, quantity } = reqItem || {};
-      const qty = Number(quantity);
-      if (!productId || !variantId || !Number.isInteger(qty) || qty <= 0) {
-        throw new AppError('Each item must have valid productId, variantId, and positive integer quantity.', 400);
-      }
-
-      const product = await Product.findById(productId);
-      if (!product || product.status !== ProductStatus.ACTIVE) {
-        throw new AppError('Selected product is not active or does not exist.', 400);
-      }
-
-      const variant = product.variants.find((v: any) => v._id?.toString() === String(variantId));
-      if (!variant || !variant._id || variant.isAvailable === false || (variant.stock ?? 0) < qty) {
-        throw new AppError(`Insufficient stock for ${product.name} (${variant?.size || 'variant'}).`, 400);
-      }
-
-      if (!product.freeDelivery) allItemsFreeDelivery = false;
-      const unitPrice = Math.round(product.basePrice + (variant.additionalPrice || 0));
-      subtotal += unitPrice * qty;
-
-      const variantImage = Array.isArray(variant.images) && variant.images.length > 0 ? variant.images[0] : undefined;
-      orderItems.push({
-        productId: product._id,
-        variantId: variant._id,
-        productName: product.name,
-        selectedSize: variant.size,
-        selectedColor: variant.color,
-        sku: variant.sku,
-        image: variantImage || (Array.isArray(product.images) ? product.images[0] : undefined),
-        unitPrice,
-        quantity: qty,
-        totalPrice: unitPrice * qty,
-      });
-      couponEligibleItems.push({
-        productId: product._id.toString(),
-        categoryId: product.categoryId ? product.categoryId.toString() : undefined,
-        unitPrice,
-        quantity: qty,
-        totalPrice: unitPrice * qty,
-      });
-      allocations.push({
-        productId: product._id,
-        variantId: variant._id,
-        totalQuantity: qty,
-      });
-    }
+    // 2. Validate products & variants and build order items using customer-checkout shape & PricingService
+    const {
+      orderItems,
+      couponEligibleItems,
+      allocations,
+      subtotal,
+      allItemsFreeDelivery,
+    } = await buildAssistedOrderItems(items);
 
     // 3. Validate coupon or manual discount
     let discount = 0;
@@ -2793,28 +2822,13 @@ export const adminPreviewOrderCoupon = async (req: AuthRequest, res: Response) =
       ? await User.findOne({ $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }] }).select('_id').lean()
       : null;
 
-    const eligibleItems: any[] = [];
-    for (const reqItem of items) {
-      const product = await Product.findById(reqItem.productId).lean();
-      if (!product) continue;
-      const variant = (product.variants || []).find((v: any) => v._id?.toString() === String(reqItem.variantId));
-      if (!variant) continue;
-      const unitPrice = Math.round(product.basePrice + (variant.additionalPrice || 0));
-      const qty = Math.max(1, Number(reqItem.quantity) || 1);
-      eligibleItems.push({
-        productId: product._id.toString(),
-        categoryId: product.categoryId ? product.categoryId.toString() : undefined,
-        unitPrice,
-        quantity: qty,
-        totalPrice: unitPrice * qty,
-      });
-    }
+    const { couponEligibleItems } = await buildAssistedOrderItems(items);
 
     const { validateAndCalculateCouponDiscount } = await import('../utils/couponEngine');
     const result = await validateAndCalculateCouponDiscount(
       code,
       existingUser?._id?.toString() || req.user!.id,
-      eligibleItems
+      couponEligibleItems
     );
 
     res.status(200).json({
