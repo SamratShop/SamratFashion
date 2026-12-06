@@ -109,3 +109,23 @@ test('H1: reverse payload with QC ON and no public image URL still sets qc_statu
   assert.strictEqual(payload.qc_data[0].size, 'L');
   assert.strictEqual('images' in payload.qc_data[0], false);
 });
+
+test('H1: reverse payload maps internal ReturnReason enums to valid NimbusPost v2 return_reason values', () => {
+  const cases: Array<[string, string]> = [
+    ['WRONG_SIZE', 'wrong_item'],
+    ['WRONG_PRODUCT', 'wrong_item'],
+    ['DAMAGED', 'damaged_item'],
+    ['DEFECTIVE', 'quality_issue'],
+    ['NOT_AS_DESCRIBED', 'quality_issue'],
+    ['OTHER', 'other'],
+    ['buyer_changed_mind', 'buyer_changed_mind'],
+    ['UNKNOWN_REASON', 'other'],
+  ];
+  for (const [input, expected] of cases) {
+    const payload = buildReverseShipmentPayload(
+      { ...baseParams, returnReason: input },
+      { warehouseId: 'WH-1' }
+    ) as any;
+    assert.strictEqual(payload.return_reason, expected, `Expected ${input} -> ${expected}`);
+  }
+});

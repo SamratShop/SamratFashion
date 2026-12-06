@@ -74,12 +74,35 @@ export function buildReverseShipmentPayload(
     return resolved.slice(0, 4);
   };
 
+  const NIMBUSPOST_RETURN_REASONS = new Set([
+    'wrong_item',
+    'damaged_item',
+    'quality_issue',
+    'buyer_changed_mind',
+    'excess_quantity',
+    'counterfeit_item',
+    'late_delivery',
+    'other',
+  ]);
+  const RETURN_REASON_MAP: Record<string, string> = {
+    WRONG_SIZE: 'wrong_item',
+    WRONG_PRODUCT: 'wrong_item',
+    DAMAGED: 'damaged_item',
+    DEFECTIVE: 'quality_issue',
+    NOT_AS_DESCRIBED: 'quality_issue',
+    OTHER: 'other',
+  };
+  const rawReason = String(params.returnReason || 'other').trim();
+  const normalizedReason =
+    RETURN_REASON_MAP[rawReason.toUpperCase()] ||
+    (NIMBUSPOST_RETURN_REASONS.has(rawReason.toLowerCase()) ? rawReason.toLowerCase() : 'other');
+
   const payload: NimbusPostCreateShipmentRequest = {
     order_number: reverseOrderNumber,
     order_type: 'reverse',
     payment_mode: 'prepaid',
     parent_order_id: params.parentNimbusOrderId || undefined,
-    return_reason: (params.returnReason || 'other').toLowerCase(),
+    return_reason: normalizedReason,
     return_reason_note: params.returnReasonNote || 'Customer return',
     courier_id: params.courierId || undefined,
     warehouse_id: opts.warehouseId || undefined,
