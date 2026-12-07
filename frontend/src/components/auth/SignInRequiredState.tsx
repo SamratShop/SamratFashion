@@ -127,7 +127,7 @@ export function SignInRequiredState({
         </div>
 
         <div className="space-y-2">
-          <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">
+          <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">
             {config.eyebrow}
           </p>
           <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">

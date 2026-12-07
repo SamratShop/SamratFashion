@@ -119,7 +119,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 px-6 text-center">
         <Loader2 className="w-7 h-7 animate-spin text-on-surface-variant" />
-        <p className="font-sans text-xs uppercase tracking-widest text-on-surface-variant font-bold">
+        <p className="font-sans text-xs uppercase tracking-[0.08em] text-on-surface-variant font-bold">
           Loading order details…
         </p>
       </div>

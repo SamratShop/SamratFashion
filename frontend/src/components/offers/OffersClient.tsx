@@ -210,7 +210,7 @@ export default function OffersClient({
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-outline-variant/30 pb-4">
               <div>
-                <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">FEATURED DROPS</p>
+                <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">FEATURED DROPS</p>
                 <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                   PROMOTIONAL SHOWCASE
                 </h2>
@@ -233,7 +233,7 @@ export default function OffersClient({
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-sans text-xs uppercase tracking-[0.2em] text-brand-border font-bold">
+                    <span className="font-sans text-xs uppercase tracking-[0.08em] text-brand-border font-bold">
                       {b.position || "CURATED DROP"}
                     </span>
                     <h3 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
@@ -292,7 +292,7 @@ export default function OffersClient({
           <section className="space-y-6">
             <div className="flex justify-between items-end border-b border-outline-variant/30 pb-4">
               <div>
-                <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">ELIGIBLE DROPS</p>
+                <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">ELIGIBLE DROPS</p>
                 <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                   SHOP BY CAPSULE
                 </h2>

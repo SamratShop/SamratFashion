@@ -45,7 +45,7 @@ export function MarqueeTicker({
             key={index}
             className="flex items-center gap-4 sm:gap-6 px-4 sm:px-6 whitespace-nowrap"
           >
-            <span className="font-sans text-xs uppercase tracking-[0.18em] font-semibold text-surface-dim">
+            <span className="font-sans text-xs uppercase tracking-[0.08em] font-semibold text-surface-dim">
               {item}
             </span>
             <span

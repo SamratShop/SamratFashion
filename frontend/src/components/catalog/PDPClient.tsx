@@ -1028,12 +1028,12 @@ export function PDPClient({
           {displayMrp && displayMrp > currentPrice && (
             <div className="flex items-center gap-2.5 font-sans">
               <span className="text-on-surface-variant line-through text-base tabular-nums">₹{displayMrp.toLocaleString('en-IN')}</span>
-              <span className="text-on-surface-variant text-xs font-semibold">
+              <span className="text-on-surface text-xs font-semibold">
                 {product.discount ? `Save ${product.discount}%` : `Save ${Math.round(((displayMrp - currentPrice) / displayMrp) * 100)}%`}
               </span>
             </div>
           )}
-          <span className="font-sans text-on-surface-variant text-xs ml-auto">(Incl. taxes)</span>
+          <span className="font-sans text-on-surface text-xs ml-auto">(Incl. taxes)</span>
         </div>
 
         {/* Color Selection - Dedicated Visual Tiles */}
@@ -1380,7 +1380,7 @@ export function PDPClient({
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2 h-2 rounded-full bg-on-surface" />
-              <span className="font-sans text-xs uppercase tracking-[0.2em] text-on-surface-variant font-bold">
+              <span className="font-sans text-xs uppercase tracking-[0.08em] text-on-surface-variant font-bold">
                 PRODUCT HELP &amp; ADVICE
               </span>
             </div>

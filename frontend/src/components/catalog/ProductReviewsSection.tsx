@@ -97,7 +97,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <span className="w-2 h-2 rounded-full bg-on-surface" />
-            <span className="font-sans text-xs uppercase tracking-[0.2em] text-on-surface-variant font-bold">
+            <span className="font-sans text-xs uppercase tracking-[0.08em] text-on-surface-variant font-bold">
               VERIFIED BUYER FEEDBACK
             </span>
           </div>
@@ -219,7 +219,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
               <PenLine className="w-3.5 h-3.5" />
               <span>Write a Review</span>
             </Link>
-            <p className="text-xs font-sans text-on-surface-variant uppercase tracking-wider">
+            <p className="text-xs font-sans text-on-surface-variant tracking-normal">
               Delivered purchase required for verified badge
             </p>
           </div>

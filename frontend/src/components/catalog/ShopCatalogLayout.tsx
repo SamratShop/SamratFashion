@@ -949,7 +949,7 @@ export function ShopCatalogLayout({
               </div>
             ) : (
               <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/30 p-12 text-center space-y-4 my-4">
-                <p className="font-sans text-xs uppercase tracking-widest text-primary font-bold">
+                <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">
                   {optimisticCategory ? "COLLECTION COMING SOON" : "NO MATCHING PRODUCTS FOUND"}
                 </p>
                 <h3 className="font-headline-sm text-xl font-bold text-on-surface">

@@ -246,7 +246,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
       )}
 
       {/* Breadcrumb Header */}
-      <div className="flex items-center gap-2 text-xs font-sans text-on-surface-variant mb-6 uppercase tracking-widest">
+      <div className="flex items-center gap-2 text-xs font-sans text-on-surface-variant mb-6 uppercase tracking-[0.08em]">
         <Link href="/support" className="hover:text-primary transition-colors">
           Support Center
         </Link>

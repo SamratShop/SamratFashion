@@ -163,7 +163,7 @@ function VerifyEmailForm() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-8 space-y-6">
           <div className="text-center space-y-2">
-            <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
+            <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               VERIFY EMAIL
             </h1>

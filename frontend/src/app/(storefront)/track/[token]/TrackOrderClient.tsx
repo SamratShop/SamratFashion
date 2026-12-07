@@ -228,7 +228,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
       <section className="bg-surface border border-outline-variant/30 rounded-2xl p-6 sm:p-8 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
           <div>
-            <span className="font-sans text-xs uppercase tracking-widest text-on-surface-variant font-bold block mb-1">
+            <span className="font-sans text-xs uppercase tracking-[0.08em] text-on-surface-variant font-bold block mb-1">
               Live Order Tracking
             </span>
             <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold uppercase tracking-tight text-on-surface">

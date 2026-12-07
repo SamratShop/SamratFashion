@@ -1056,7 +1056,7 @@ export function OrdersClient() {
               ) : hasMoreOrders ? (
                 /* Sentinel in waiting state */
                 <div className="text-center py-4">
-                  <span className="font-sans text-xs text-on-surface-variant uppercase tracking-widest">
+                  <span className="font-sans text-xs text-on-surface-variant uppercase tracking-[0.08em]">
                     Scroll down for more orders...
                   </span>
                 </div>

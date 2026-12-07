@@ -48,7 +48,7 @@ export function InteractiveCampaignCards({
     return (
       <div className="bg-gradient-to-br from-on-surface via-secondary to-on-surface rounded-2xl p-6 sm:p-8 md:p-12 border border-on-secondary-fixed-variant/60 text-white relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6 md:gap-8">
         <div className="space-y-3 max-w-xl z-10">
-          <div className="inline-flex items-center gap-2 font-sans text-xs uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
+          <div className="inline-flex items-center gap-2 font-sans text-xs uppercase tracking-[0.08em] text-secondary-fixed-dim font-semibold">
             <Tag className="w-3.5 h-3.5 text-secondary-fixed-dim" />
             <span>LIMITED CAPSULES &amp; VOUCHERS</span>
           </div>

@@ -218,7 +218,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   return (
     <>
       {/* Announcement Bar */}
-      <div className="bg-on-surface text-surface-dim py-2 px-4 text-center font-sans text-xs tracking-[0.2em] uppercase border-b border-on-secondary-fixed-variant/60">
+      <div className="bg-on-surface text-surface-dim py-2 px-4 text-center font-sans text-xs tracking-[0.08em] uppercase border-b border-on-secondary-fixed-variant/60">
         <div className="max-w-container-max mx-auto flex justify-between items-center px-margin-mobile md:px-margin-desktop">
           <span className="hidden md:inline text-secondary-fixed-dim">RAEBARELI, LUCKNOW // IN</span>
           {announcementBanner ? (
@@ -583,7 +583,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   <span className="font-headline-lg text-xl font-bold tracking-[-0.03em] text-white uppercase">
                     VIRASAT CLUB
                   </span>
-                  <span className="font-sans text-xs tracking-[0.2em] text-secondary-fixed-dim uppercase">
+                  <span className="font-sans text-xs tracking-[0.08em] text-secondary-fixed-dim uppercase">
                     MENSWEAR &amp; APPAREL
                   </span>
                 </Link>
@@ -702,7 +702,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
 
                 {/* Secondary Customer Services */}
                 <div className="pt-2 space-y-1">
-                  <p className="font-sans text-xs text-secondary-fixed-dim/80 uppercase tracking-widest mb-2 font-bold">
+                  <p className="font-sans text-xs text-secondary-fixed-dim/80 uppercase tracking-[0.08em] mb-2 font-bold">
                     CUSTOMER CARE
                   </p>
                   <Link

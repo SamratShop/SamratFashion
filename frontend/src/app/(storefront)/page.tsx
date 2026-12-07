@@ -313,14 +313,14 @@ export default async function Homepage() {
                             {cat.name.slice(0, 2).toUpperCase()}
                           </span>
                         </div>
-                        <span className="font-sans text-xs tracking-[0.2em] uppercase text-secondary-fixed-dim">
+                        <span className="font-sans text-xs tracking-[0.08em] uppercase text-secondary-fixed-dim">
                           VIRASAT CLUB
                         </span>
                       </div>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/30 to-transparent"></div>
                     <div className="relative z-10 space-y-1">
-                      <span className="font-sans text-xs tracking-widest uppercase text-brand-border font-bold">
+                      <span className="font-sans text-xs tracking-[0.08em] uppercase text-brand-border font-bold">
                         {typeof cat.productCount === "number" && cat.productCount > 0 ? `${cat.productCount} DROPS` : "CAPSULE"}
                       </span>
                       <h3 className="font-headline-sm text-lg md:text-xl font-bold text-white uppercase tracking-tight">
@@ -337,7 +337,7 @@ export default async function Homepage() {
             </div>
           ) : (
             <div className="py-12 px-6 text-center border border-dashed border-outline-variant/40 rounded-xl bg-surface-container-low max-w-xl mx-auto">
-              <p className="font-sans text-xs uppercase tracking-widest text-primary font-bold mb-1">CAPSULES IN PREPARATION</p>
+              <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold mb-1">CAPSULES IN PREPARATION</p>
               <p className="font-body-md text-xs sm:text-sm text-on-surface-variant">
                 New menswear collections are currently being curated. Explore our full catalog below.
               </p>
@@ -382,7 +382,7 @@ export default async function Homepage() {
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-sans text-xs uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">CAPSULE RELEASE</span>
+                    <span className="font-sans text-xs uppercase tracking-[0.08em] text-secondary-fixed-dim font-semibold">CAPSULE RELEASE</span>
                     <h3 className="font-headline-sm text-2xl font-bold uppercase text-white tracking-tight">{theme.name}</h3>
                     <span className="inline-flex items-center gap-1 font-sans text-xs text-surface-dim group-hover:text-white transition-colors uppercase pt-1 font-bold">
                       <span>Shop Collection</span>
@@ -424,7 +424,7 @@ export default async function Homepage() {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-sans text-xs uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
+                    <span className="font-sans text-xs uppercase tracking-[0.08em] text-secondary-fixed-dim font-semibold">
                       FEATURED PROMO
                     </span>
                     <h4 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
