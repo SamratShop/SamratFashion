@@ -550,6 +550,39 @@ function sanitizeCustomerShipment(shipmentDoc: any): Record<string, unknown> | n
   return obj;
 }
 
+async function loadProductSlugMap(orderPayloads: Array<{ items?: unknown }>): Promise<Map<string, string>> {
+  const productIds = Array.from(
+    new Set(
+      orderPayloads.flatMap((o) =>
+        (Array.isArray(o.items) ? o.items : [])
+          .map((item: any) => String(item?.productId || ""))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      )
+    )
+  );
+  const slugByProductId = new Map<string, string>();
+  if (productIds.length > 0) {
+    const products = await Product.find({ _id: { $in: productIds } } as any)
+      .select("_id slug")
+      .lean<Array<{ _id: mongoose.Types.ObjectId; slug?: string }>>();
+    for (const p of products) {
+      if (p.slug) slugByProductId.set(String(p._id), p.slug);
+    }
+  }
+  return slugByProductId;
+}
+
+function withItemSlugs<T extends { items?: unknown }>(orderPayload: T, slugMap: Map<string, string>): T {
+  const items = Array.isArray(orderPayload.items) ? orderPayload.items : [];
+  return {
+    ...orderPayload,
+    items: items.map((item: any) => ({
+      ...item,
+      productSlug: slugMap.get(String(item?.productId)) || item?.productSlug,
+    })),
+  };
+}
+
 export const getOrders = catchAsync(async (req: AuthRequest, res: Response) => {
   if (!req.user) {
     throw new AppError('Unauthorized', 401);
@@ -606,11 +639,16 @@ export const getOrders = catchAsync(async (req: AuthRequest, res: Response) => {
     refundsByOrder.set(key, list);
   }
 
-  const payload = orders.map((order) => {
-    const orderPayload = sanitizeCustomerOrder(order);
+  const orderPayloads = orders.map((order) => ({
+    order,
+    payload: sanitizeCustomerOrder(order),
+  }));
+  const slugByProductId = await loadProductSlugMap(orderPayloads.map((entry) => entry.payload));
+
+  const payload = orderPayloads.map(({ order, payload: orderPayload }) => {
     const key = String(order._id);
     return {
-      ...orderPayload,
+      ...withItemSlugs(orderPayload, slugByProductId),
       returns: returnsByOrder.get(key) ?? [],
       refunds: refundsByOrder.get(key) ?? []
     };
@@ -659,11 +697,12 @@ export const getOrder = catchAsync(async (req: AuthRequest, res: Response) => {
   const shipment = sanitizeCustomerShipment(rawShipment);
 
   const orderPayload = sanitizeCustomerOrder(order);
+  const singleSlugMap = await loadProductSlugMap([orderPayload]);
 
   res.status(200).json({
     status: 'success',
     data: {
-      ...orderPayload,
+      ...withItemSlugs(orderPayload, singleSlugMap),
       refunds,
       returns,
       shipment,

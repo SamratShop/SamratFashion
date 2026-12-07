@@ -78,10 +78,12 @@ interface CartState {
   items: CartItem[];
   coupon: AppliedCoupon | null;
   summary: CartSummary;
+  useLoyaltyPoints: boolean;
   isLoading: boolean;
   error: string | null;
   
   fetchCart: (opts?: { skipAuthExpired?: boolean }) => Promise<void>;
+  setUseLoyaltyPoints: (use: boolean) => void;
   addItem: (productId: string, variantId: string, quantity: number, customDesignId?: string, isCustomized?: boolean, customConfigurations?: any[], designFiles?: any[], customizationNotes?: string) => Promise<void>;
   updateQuantity: (productId: string, variantId: string, quantity: number) => Promise<void>;
   removeItem: (productId: string, variantId: string, cartItemId?: string) => Promise<void>;
@@ -94,8 +96,11 @@ export const useCartStore = create<CartState>((set) => ({
   items: [],
   coupon: null,
   summary: { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 },
+  useLoyaltyPoints: false,
   isLoading: false,
   error: null,
+
+  setUseLoyaltyPoints: (use: boolean) => set({ useLoyaltyPoints: use }),
 
   fetchCart: async (opts?: { skipAuthExpired?: boolean }) => {
     set({ isLoading: true, error: null });
@@ -182,7 +187,7 @@ export const useCartStore = create<CartState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       await api.delete("/cart");
-      set({ items: [], coupon: null, summary: { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 } });
+      set({ items: [], coupon: null, useLoyaltyPoints: false, summary: { subtotal: 0, discount: 0, shipping: 0, tax: 0, total: 0 } });
       publish({ type: "cart-changed" });
     } catch (error: unknown) {
       const e = error as any;

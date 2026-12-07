@@ -454,7 +454,11 @@ export function OrdersClient() {
               className="flex items-start sm:items-center gap-4 py-3.5 first:pt-0 last:pb-0"
             >
               {/* Product Thumbnail */}
-              <div className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container-high rounded-xl overflow-hidden relative shrink-0 border border-outline-variant/30">
+              <Link
+                href={`/shop/${item.productSlug || item.productId}`}
+                className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container-high rounded-xl overflow-hidden relative shrink-0 border border-outline-variant/30 block hover:border-on-surface/40 transition-colors"
+                aria-label={`View ${item.productName}`}
+              >
                 <Image
                   src={item.productImage || "/placeholder.png"}
                   alt={item.productName}
@@ -462,14 +466,17 @@ export function OrdersClient() {
                   sizes="(max-width: 640px) 64px, 80px"
                   className="object-cover"
                 />
-              </div>
+              </Link>
 
               {/* Product Metadata — Wrap title naturally, never truncate */}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-4">
-                  <h3 className="font-headline-sm font-bold text-sm sm:text-base text-on-surface leading-snug break-words">
+                  <Link
+                    href={`/shop/${item.productSlug || item.productId}`}
+                    className="font-headline-sm font-bold text-sm sm:text-base text-on-surface leading-snug break-words hover:text-brand hover:underline transition-colors"
+                  >
                     {item.productName}
-                  </h3>
+                  </Link>
                   <div className="flex items-baseline gap-1.5 shrink-0 sm:pt-0.5">
                     <span className="font-sans text-xs sm:text-sm font-bold text-on-surface tabular-nums">
                       ₹{item.lineTotal.toLocaleString("en-IN")}
@@ -644,14 +651,25 @@ export function OrdersClient() {
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           ) : (
-            <Link
-              href={`/account/orders/${order._id}`}
-              aria-label={`View details for order #${order.orderNumber}`}
-              className="inline-flex items-center gap-1.5 text-on-surface-variant hover:text-brand font-bold uppercase transition-colors hover:underline shrink-0 text-xs self-start sm:self-auto"
-            >
-              <span>View order details</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-4 self-start sm:self-auto shrink-0">
+              {presentation.canWriteReview && (
+                <Link
+                  href="/account/reviews"
+                  className="inline-flex items-center gap-1.5 text-brand hover:underline font-bold uppercase transition-colors text-xs"
+                >
+                  <Star className="w-3.5 h-3.5" />
+                  <span>Write a review</span>
+                </Link>
+              )}
+              <Link
+                href={`/account/orders/${order._id}`}
+                aria-label={`View details for order #${order.orderNumber}`}
+                className="inline-flex items-center gap-1.5 text-on-surface-variant hover:text-brand font-bold uppercase transition-colors hover:underline text-xs"
+              >
+                <span>View order details</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           )}
         </div>
       </div>

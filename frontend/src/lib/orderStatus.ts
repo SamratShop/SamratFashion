@@ -232,6 +232,7 @@ export interface CustomerOrderPresentation {
   canDownloadInvoice: boolean;
   canRetryPayment: boolean;
   canTrackOrder: boolean;
+  canWriteReview: boolean;
   topAmountLabel: "Paid:" | "Total:";
   summaryTotalLabel: "Total Paid:" | "Order Total:";
   detailsCtaLabel: "Details & Invoice" | "Retry Payment" | "View Details";
@@ -249,17 +250,29 @@ export function getCustomerOrderPresentation(
 
   const isPaid = paymentStatus === "PAID" || paymentStatus === "REFUNDED";
   const isTerminalUnpaid = status === "EXPIRED" || status === "CANCELLED";
+  const badges = getOrderStatusBadges(order);
+  const isDelivered = status === "DELIVERED" || badges.some((b) => b.key === "DELIVERED");
+  const isReturnedOrRefunded =
+    status === "RETURNED" ||
+    paymentStatus === "REFUNDED" ||
+    badges.some((b) => b.key === "RETURNED" || b.key === "REFUNDED");
   const canRetryPayment =
     !isTerminalUnpaid &&
     (paymentStatus === "FAILED" || paymentStatus === "PENDING");
   const canTrackOrder =
-    !isTerminalUnpaid && paymentStatus !== "FAILED" && status !== "PENDING";
+    !isTerminalUnpaid &&
+    !isDelivered &&
+    !isReturnedOrRefunded &&
+    paymentStatus !== "FAILED" &&
+    status !== "PENDING";
+  const canWriteReview = isDelivered && !isTerminalUnpaid;
 
   return {
     isPaid,
     canDownloadInvoice: isPaid,
     canRetryPayment,
     canTrackOrder,
+    canWriteReview,
     topAmountLabel: isPaid ? "Paid:" : "Total:",
     summaryTotalLabel: isPaid ? "Total Paid:" : "Order Total:",
     detailsCtaLabel: isPaid

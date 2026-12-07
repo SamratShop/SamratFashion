@@ -22,13 +22,14 @@ const SignInRequiredState = dynamic(
 export default function CartPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading: authLoading } = useAuthStore();
-  const { items, summary, coupon, isLoading, fetchCart, updateQuantity, removeItem, applyCoupon, removeCoupon } = useCartStore();
+  const { items, summary, coupon, useLoyaltyPoints, setUseLoyaltyPoints, isLoading, fetchCart, updateQuantity, removeItem, applyCoupon, removeCoupon } = useCartStore();
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   
   const [movingToWishlist, setMovingToWishlist] = useState<string | null>(null);
   const [couponCodeInput, setCouponCodeInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponLoading, setCouponLoading] = useState(false);
+  const [loyaltyBalance, setLoyaltyBalance] = useState<number>(0);
   const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
 
   // Parallel fetch on mount: initiate cart fetch immediately
@@ -52,8 +53,13 @@ export default function CartPage() {
       api
         .get("/loyalty/me")
         .then((res) => {
-          if (res.data?.success && typeof res.data.data?.earnRatePercent === "number") {
-            setLoyaltyEarnRatePercent(res.data.data.earnRatePercent);
+          if (res.data?.success && res.data.data) {
+            if (typeof res.data.data.balance === "number") {
+              setLoyaltyBalance(Math.max(0, Math.floor(res.data.data.balance)));
+            }
+            if (typeof res.data.data.earnRatePercent === "number") {
+              setLoyaltyEarnRatePercent(res.data.data.earnRatePercent);
+            }
           }
         })
         .catch(() => {});
@@ -212,9 +218,17 @@ export default function CartPage() {
     }
   };
 
+  const payableBeforePoints = Math.max(0, Math.round(summary.total));
+  const maxRedeemablePoints = Math.max(0, Math.floor(payableBeforePoints) - 1);
+  const loyaltyPointsApplied =
+    useLoyaltyPoints && loyaltyBalance > 0
+      ? Math.min(loyaltyBalance, maxRedeemablePoints)
+      : 0;
+  const finalPayableTotal = Math.max(0, payableBeforePoints - loyaltyPointsApplied);
+
   const earnableOrderSubtotal = Math.max(
     0,
-    Math.round(summary.subtotal) - Math.round(summary.discount || 0)
+    Math.round(summary.subtotal) - Math.round(summary.discount || 0) - loyaltyPointsApplied
   );
   const estimatedEarnPoints =
     loyaltyEarnRatePercent !== null
@@ -418,10 +432,39 @@ export default function CartPage() {
                   {summary.shipping === 0 ? "Free" : `₹${Math.round(summary.shipping).toLocaleString("en-IN")}`}
                 </span>
               </div>
+
+              {loyaltyBalance > 0 && (
+                <div className="rounded-lg border border-outline-variant/40 bg-surface-container/40 p-3">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={useLoyaltyPoints}
+                      onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span className="block text-sm font-semibold text-on-surface">
+                        Use your reward points
+                      </span>
+                      <span className="block text-xs text-on-surface-variant tabular-nums">
+                        Available balance: {loyaltyBalance.toLocaleString("en-IN")} pts (₹{loyaltyBalance.toLocaleString("en-IN")})
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              )}
+
+              {loyaltyPointsApplied > 0 && (
+                <div className="flex justify-between text-emerald-700 font-medium tabular-nums">
+                  <span>Reward points applied</span>
+                  <span>-₹{loyaltyPointsApplied.toLocaleString("en-IN")}</span>
+                </div>
+              )}
+
               <div className="flex justify-between text-on-surface-variant border-t border-outline-variant/20 pt-4 mt-4">
                 <span className="font-bold text-base text-on-surface">Total</span>
                 <span className="font-price-lg text-lg text-on-surface">
-                  ₹{Math.round(summary.total).toLocaleString("en-IN")}
+                  ₹{finalPayableTotal.toLocaleString("en-IN")}
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant text-right">(Inclusive of all taxes)</p>
@@ -464,7 +507,7 @@ export default function CartPage() {
           <div>
             <p className="font-sans text-xs text-on-surface-variant uppercase">Subtotal</p>
             <p className="font-price-lg text-lg font-bold text-on-surface">
-              ₹{Math.round(summary.total).toLocaleString("en-IN")}
+              ₹{finalPayableTotal.toLocaleString("en-IN")}
             </p>
           </div>
           <button

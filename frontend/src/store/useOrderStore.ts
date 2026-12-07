@@ -5,6 +5,7 @@ import { Address } from "./useAddressStore";
 export interface OrderItemSnapshot {
   _id?: string;
   productId: string;
+  productSlug?: string;
   variantId: string;
   productName: string;
   productImage: string;

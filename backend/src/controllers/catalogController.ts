@@ -348,7 +348,12 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
 
 export const getProductBySlug = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const product = await Product.findOne({ slug: req.params.slug, status: ProductStatus.ACTIVE })
+    const rawParam = typeof req.params.slug === "string" ? req.params.slug.trim() : "";
+    const filter = mongoose.Types.ObjectId.isValid(rawParam)
+      ? { $or: [{ slug: rawParam }, { _id: rawParam }], status: ProductStatus.ACTIVE }
+      : { slug: rawParam, status: ProductStatus.ACTIVE };
+
+    const product = await Product.findOne(filter)
       .populate({
         path: "categoryId",
         select: "name slug status parentCategory",

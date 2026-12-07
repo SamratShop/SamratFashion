@@ -138,7 +138,7 @@ export function CheckoutClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
   const { addresses, fetchAddresses, createAddress, isLoading: isLoadingAddresses } = useAddressStore();
-  const { items, summary, fetchCart, isLoading: isLoadingCart } = useCartStore();
+  const { items, summary, fetchCart, useLoyaltyPoints, setUseLoyaltyPoints, isLoading: isLoadingCart } = useCartStore();
   const { createOrder, isLoading: isLoadingOrder } = useOrderStore();
   
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
@@ -166,7 +166,6 @@ export function CheckoutClient() {
   });
   const [loyaltyBalance, setLoyaltyBalance] = useState<number>(0);
   const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
-  const [useLoyaltyPoints, setUseLoyaltyPoints] = useState<boolean>(false);
   const [serviceability, setServiceability] = useState<{ serviceable: boolean; codAvailable: boolean; estimatedDays?: number; postalCode?: string } | null>(null);
   const [serviceabilityFailed, setServiceabilityFailed] = useState(false);
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false);

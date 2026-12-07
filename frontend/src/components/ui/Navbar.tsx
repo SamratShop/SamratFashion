@@ -14,6 +14,7 @@ import {
   X,
   Sparkles,
   ArrowRight,
+  Loader2,
 } from "lucide-react";
 import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
@@ -53,6 +54,17 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   const lastScrollYRef = useRef(0);
   const [bagPulse, setBagPulse] = useState<{ active: boolean; reducedMotion: boolean }>({ active: false, reducedMotion: false });
   const [wishlistPulse, setWishlistPulse] = useState<{ active: boolean; reducedMotion: boolean }>({ active: false, reducedMotion: false });
+  const [pendingBottomNav, setPendingBottomNav] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingBottomNav(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!pendingBottomNav) return;
+    const timer = setTimeout(() => setPendingBottomNav(null), 8000);
+    return () => clearTimeout(timer);
+  }, [pendingBottomNav]);
 
   useEffect(() => {
     let bagTimer: number | undefined;
@@ -780,45 +792,74 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
         )}
       </AnimatePresence>
       {!hideBottomNav && (
-        <nav className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-40 flex justify-around items-center px-2 py-1.5 rounded-full lg:hidden bg-surface/95 border border-outline-variant/40 backdrop-blur-lg shadow-[0_10px_28px_rgba(28,25,23,0.12)] gap-0.5 sm:gap-1 [transform:translate3d(0,0,0)] will-change-transform">
+        <nav className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-40 flex justify-around items-center px-2 py-1.5 rounded-full lg:hidden bg-surface/95 border border-outline-variant/40 backdrop-blur-lg shadow-[0_10px_28px_rgba(28,25,23,0.12)] gap-0.5 sm:gap-1 [transform:translate3d(0,0,0)] will-change-transform overflow-hidden">
+          {pendingBottomNav && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 left-0 right-0 h-0.5 bg-brand/20 overflow-hidden"
+            >
+              <span className="block h-full w-1/3 bg-brand animate-pulse rounded-full mx-auto" />
+            </span>
+          )}
           <Link
             href="/"
+            onClick={() => {
+              if (pathname !== "/") setPendingBottomNav("/");
+            }}
+            aria-busy={pendingBottomNav === "/"}
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
-              pathname === "/" ? "text-brand font-bold" : "text-on-surface-variant hover:text-on-surface"
+              pendingBottomNav === "/" || (!pendingBottomNav && pathname === "/")
+                ? "text-brand font-bold"
+                : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            <Home className="w-5 h-5" />
+            {pendingBottomNav === "/" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Home className="w-5 h-5" />}
             <span className="font-sans text-xs uppercase mt-0.5">Home</span>
           </Link>
 
           <Link
             href="/shop"
+            onClick={() => {
+              if (pathname !== "/shop") setPendingBottomNav("/shop");
+            }}
+            aria-busy={pendingBottomNav === "/shop"}
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
-              pathname === "/shop" && (!mounted || !window.location.search.includes("t-shirt"))
+              pendingBottomNav === "/shop" ||
+              (!pendingBottomNav && pathname === "/shop" && (!mounted || !window.location.search.includes("t-shirt")))
                 ? "text-brand font-bold"
                 : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            <ShoppingBag className="w-5 h-5" />
+            {pendingBottomNav === "/shop" ? <Loader2 className="w-5 h-5 animate-spin" /> : <ShoppingBag className="w-5 h-5" />}
             <span className="font-sans text-xs uppercase mt-0.5">Shop</span>
           </Link>
 
           <Link
             href="/offers"
+            onClick={() => {
+              if (!pathname.startsWith("/offers")) setPendingBottomNav("/offers");
+            }}
+            aria-busy={pendingBottomNav === "/offers"}
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
-              pathname.startsWith("/offers")
+              pendingBottomNav === "/offers" || (!pendingBottomNav && pathname.startsWith("/offers"))
                 ? "text-brand font-bold"
                 : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            <Sparkles className="w-5 h-5" />
+            {pendingBottomNav === "/offers" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
             <span className="font-sans text-xs uppercase mt-0.5">Offers</span>
           </Link>
           <Link
             href="/account/wishlist"
             data-fly-target="wishlist-heart"
+            onClick={() => {
+              if (pathname !== "/account/wishlist") setPendingBottomNav("/account/wishlist");
+            }}
+            aria-busy={pendingBottomNav === "/account/wishlist"}
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all relative ${
-              pathname === "/account/wishlist" ? "text-brand font-bold" : "text-on-surface-variant hover:text-on-surface"
+              pendingBottomNav === "/account/wishlist" || (!pendingBottomNav && pathname === "/account/wishlist")
+                ? "text-brand font-bold"
+                : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
             <motion.span
@@ -830,7 +871,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
               }
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
-              <Heart className="w-5 h-5" />
+              {pendingBottomNav === "/account/wishlist" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Heart className="w-5 h-5" />}
             </motion.span>
             {wishlistCount > 0 && (
               <motion.span
@@ -852,13 +893,19 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
 
           <Link
             href={isGuest ? "/login" : "/account"}
+            onClick={() => {
+              const target = isGuest ? "/login" : "/account";
+              if (pathname !== target) setPendingBottomNav("/account");
+            }}
+            aria-busy={pendingBottomNav === "/account"}
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
-              pathname.startsWith("/account") && pathname !== "/account/wishlist"
+              pendingBottomNav === "/account" ||
+              (!pendingBottomNav && pathname.startsWith("/account") && pathname !== "/account/wishlist")
                 ? "text-brand font-bold"
                 : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            <User className="w-5 h-5" />
+            {pendingBottomNav === "/account" ? <Loader2 className="w-5 h-5 animate-spin" /> : <User className="w-5 h-5" />}
             <span className="font-sans text-xs uppercase mt-0.5">Account</span>
           </Link>
         </nav>

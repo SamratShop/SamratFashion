@@ -849,12 +849,21 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
               {order.items.map((item, idx) => (
                 <div key={idx} className="flex flex-col gap-3 sm:gap-4 pb-5 sm:pb-6 border-b border-outline-variant/20 last:border-0 last:pb-0">
                   <div className="flex gap-3 sm:gap-6 items-start">
-                    <div className="w-20 h-28 sm:w-24 sm:h-32 bg-surface-container shrink-0 rounded-lg overflow-hidden border border-outline-variant/10 relative">
+                    <Link
+                      href={`/shop/${item.productSlug || item.productId}`}
+                      className="w-20 h-28 sm:w-24 sm:h-32 bg-surface-container shrink-0 rounded-lg overflow-hidden border border-outline-variant/10 relative block hover:border-on-surface/40 transition-colors"
+                      aria-label={`View ${item.productName}`}
+                    >
                       <Image src={item.isCustomized ? (item.customizationSnapshot?.previewImage || '/placeholder.png') : (item.productImage || '/placeholder.png')} alt={item.productName} fill className="object-cover" />
-                    </div>
+                    </Link>
                     <div className="flex-grow flex flex-col justify-between py-0.5 sm:py-1 min-h-0 sm:min-h-[8rem] min-w-0">
                       <div>
-                        <h3 className="font-headline-sm text-base sm:text-headline-sm leading-snug text-on-surface mb-1.5">{item.productName} {item.isCustomized && "(Custom)"}</h3>
+                        <Link
+                          href={`/shop/${item.productSlug || item.productId}`}
+                          className="font-headline-sm text-base sm:text-headline-sm leading-snug text-on-surface mb-1.5 inline-block hover:text-brand hover:underline transition-colors"
+                        >
+                          {item.productName} {item.isCustomized && "(Custom)"}
+                        </Link>
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-on-surface-variant font-body-sm text-xs sm:text-body-sm">
                           {item.isCustomized && item.customConfigurations ? (
                             <div className="flex flex-col gap-2 w-full">
@@ -881,7 +890,17 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                         </div>
                       </div>
                       <div className="mt-2 flex flex-wrap items-end justify-between gap-2">
-                        <span className="font-sans text-xs text-on-surface-variant">Unit: <span className="font-sans">₹{item.unitPrice}</span></span>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="font-sans text-xs text-on-surface-variant">Unit: <span className="font-sans">₹{item.unitPrice}</span></span>
+                          {order.status === "DELIVERED" && (item.cancelledQuantity || 0) < item.quantity && (
+                            <Link
+                              href="/account/reviews"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
+                            >
+                              Write a review &rarr;
+                            </Link>
+                          )}
+                        </div>
                         <div className="text-right">
                           <span className={`font-price-lg text-base sm:text-lg font-bold ${(item.cancelledQuantity || 0) >= item.quantity ? 'line-through text-outline' : 'text-on-surface'}`}>
                             ₹{item.lineTotal}
