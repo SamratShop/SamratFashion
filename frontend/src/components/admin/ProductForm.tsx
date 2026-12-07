@@ -738,11 +738,15 @@ export default function ProductForm({ productId }: { productId?: string }) {
   };
 
   const deleteUploadedAsset = async (url: string) => {
-    if (!url || typeof url !== "string" || !url.includes("cloudinary.com")) return;
+    if (!url || typeof url !== "string") return;
+    const r2PublicUrl = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+    const isCloudinary = url.includes("cloudinary.com");
+    const isR2 = Boolean(r2PublicUrl && url.startsWith(`${r2PublicUrl}/`));
+    if (!isCloudinary && !isR2) return;
     try {
       await api.delete("/upload/image", { data: { url } });
     } catch (err) {
-      console.warn("Could not delete asset from Cloudinary:", err);
+      console.warn("Could not delete asset:", err);
     }
   };
 

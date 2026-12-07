@@ -2,6 +2,7 @@ import { MetadataRoute } from "next";
 import { api } from "@/lib/api";
 import { getActiveCategories } from "@/lib/catalog";
 import { SITE_URL } from "@/lib/seo";
+import { translateCloudinaryUrlToR2 } from "@/lib/imageUtils";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = SITE_URL;
@@ -80,7 +81,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           lastModified: p.updatedAt ? new Date(p.updatedAt) : p.createdAt ? new Date(p.createdAt) : now,
           changeFrequency: "daily" as const,
           priority: 0.8,
-          images: p.images && p.images.length > 0 ? p.images.slice(0, 5) : undefined,
+          images:
+            p.images && p.images.length > 0
+              ? p.images.slice(0, 5).map((img) => translateCloudinaryUrlToR2(img))
+              : undefined,
         }));
     }
   } catch (error) {
