@@ -973,24 +973,6 @@ export function PDPClient({
 
       {/* Product Details Column */}
       <div className="w-full lg:w-[48%] flex flex-col pt-1 lg:pt-4 pr-0 lg:pr-4 space-y-6">
-        {/* Breadcrumb Bar */}
-        <div className="flex flex-wrap items-center gap-2 text-on-surface-variant font-sans text-[13px]">
-          <Link href="/" className="hover:text-primary transition-colors shrink-0">Home</Link>
-          <span className="text-on-surface-variant shrink-0">/</span>
-          <Link href="/shop" className="hover:text-primary transition-colors shrink-0">Shop</Link>
-          {product.category && typeof product.category === "object" && product.category.name && (
-            <>
-              <span className="text-on-surface-variant shrink-0">/</span>
-              <Link
-                href={`/shop?category=${encodeURIComponent(product.category.slug || product.category.name)}`}
-                className="hover:text-primary transition-colors shrink-0 font-semibold text-on-surface"
-              >
-                {product.category.name}
-              </Link>
-            </>
-          )}
-        </div>
-
         {/* Title & Ratings */}
         <div className="space-y-2 border-b border-outline-variant/30 pb-5">
           <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-semibold text-on-surface tracking-normal leading-tight">
