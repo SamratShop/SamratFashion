@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { MobileBackButton } from "@/components/ui/MobileBackButton";
 import { CheckCircle2, Circle, Plus, X, BadgeCheck, MapPin, Truck, Lock } from "lucide-react";
 import Image from "next/image";
 
@@ -615,6 +616,9 @@ export function CheckoutClient() {
         className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 grid grid-cols-1 lg:grid-cols-12 gap-gutter outline-none"
       >
         <h1 className="sr-only">Checkout</h1>
+        <div className="lg:hidden -mb-4">
+          <MobileBackButton fallbackHref="/cart" label="Back to Bag" />
+        </div>
       {/* Left Column: Checkout Steps */}
       <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-8">
         
