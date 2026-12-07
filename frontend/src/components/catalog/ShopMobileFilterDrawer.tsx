@@ -112,7 +112,7 @@ export function ShopMobileFilterDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 py-2.5 bg-neutral-900 text-white rounded-lg font-mono text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 active:scale-95 transition-all shadow-xs"
+                className="flex-1 py-2.5 bg-brand text-white rounded-lg font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-95 transition-all shadow-xs"
               >
                 View Drops
               </button>

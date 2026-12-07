@@ -57,18 +57,18 @@ export function NewsletterForm() {
       <div
         role="status"
         aria-live="polite"
-        className="bg-neutral-900 border border-neutral-800 rounded-lg p-3.5 space-y-2 mt-1"
+        className="bg-secondary border border-on-secondary-fixed-variant rounded-lg p-3.5 space-y-2 mt-1"
       >
         <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-wider">
           <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
           <span>Priority Alert Confirmed</span>
         </div>
-        <p className="text-[11px] text-neutral-300 leading-relaxed">
+        <p className="text-[11px] text-surface-dim leading-relaxed">
           You&apos;re subscribed for drop notifications. Create an account to save sizes and track orders.
         </p>
         <Link
           href={`/register?email=${encodeURIComponent(email)}`}
-          className="inline-flex items-center gap-1 font-mono text-[11px] text-primary hover:text-white transition-colors uppercase font-bold pt-1"
+          className="inline-flex items-center gap-1 font-mono text-[11px] text-brand-border hover:text-white transition-colors uppercase font-bold pt-1"
         >
           <span>Complete Member Profile</span>
           <ArrowRight className="w-3 h-3" />
@@ -105,14 +105,14 @@ export function NewsletterForm() {
           aria-describedby={error ? "newsletter-error" : undefined}
           toolparamdescription="Customer email address to receive menswear drop announcements"
           data-toolparamdescription="Customer email address to receive menswear drop announcements"
-          className="bg-neutral-900 border border-neutral-800 text-white font-body-sm text-xs px-3.5 h-11 rounded-l-md focus:outline-none focus:border-primary w-full placeholder:text-neutral-500 focus-ring"
+          className="bg-secondary border border-on-secondary-fixed-variant text-white font-body-sm text-xs px-3.5 h-11 rounded-l-md focus:outline-none focus:border-brand w-full placeholder:text-secondary-fixed-dim/70 focus-ring"
         />
         <button
           type="submit"
           disabled={isSubmitting}
           aria-busy={isSubmitting}
           aria-label="Subscribe to exclusive drops"
-          className="bg-primary text-white px-5 h-11 rounded-r-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary/90 active:scale-[0.97] transition-transform duration-150 ease-out shrink-0 min-h-[44px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
+          className="bg-brand text-white px-5 h-11 rounded-r-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-[0.97] transition-transform duration-150 ease-out shrink-0 min-h-[44px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
         >
           {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "JOIN"}
         </button>

@@ -162,7 +162,7 @@ export function ProductShareModal({
     {
       label: "X",
       icon: <XIcon className="w-5 h-5" />,
-      className: "bg-neutral-950 group-hover:bg-neutral-800",
+      className: "bg-on-surface group-hover:bg-secondary",
       onClick: () =>
         openShareWindow(
           `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(productUrl)}`
@@ -226,7 +226,7 @@ export function ProductShareModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 transition-colors shrink-0"
+            className="p-1.5 rounded-lg text-tertiary hover:text-on-surface hover:bg-surface-container-low transition-colors shrink-0"
             aria-label="Close share options"
           >
             <X className="w-5 h-5" />
@@ -289,7 +289,7 @@ export function ProductShareModal({
               value={productUrl}
               onFocus={(event) => event.currentTarget.select()}
               aria-label="Product share link"
-              className="flex-1 min-w-0 bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-xs font-mono text-on-surface select-all focus:outline-none focus:border-neutral-900"
+              className="flex-1 min-w-0 bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-xs font-mono text-on-surface select-all focus:outline-none focus:border-on-surface"
             />
             <button
               type="button"
@@ -297,7 +297,7 @@ export function ProductShareModal({
               className={`px-3.5 py-2 rounded-lg font-mono text-xs uppercase font-bold flex items-center gap-1.5 transition-colors shrink-0 ${
                 isCopied
                   ? "bg-emerald-600 text-white"
-                  : "bg-neutral-950 hover:bg-neutral-800 text-white"
+                  : "bg-on-surface hover:bg-secondary text-white"
               }`}
             >
               {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}

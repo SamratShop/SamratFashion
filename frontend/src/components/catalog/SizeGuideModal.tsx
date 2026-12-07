@@ -120,7 +120,7 @@ export default function SizeGuideModal({
             <button
               onClick={() => setUnit("in")}
               className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
-                unit === "in" ? "bg-neutral-950 text-white shadow-xs" : "text-on-surface-variant hover:text-on-surface"
+                unit === "in" ? "bg-on-surface text-white shadow-xs" : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Inches (in)
@@ -128,7 +128,7 @@ export default function SizeGuideModal({
             <button
               onClick={() => setUnit("cm")}
               className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
-                unit === "cm" ? "bg-neutral-950 text-white shadow-xs" : "text-on-surface-variant hover:text-on-surface"
+                unit === "cm" ? "bg-on-surface text-white shadow-xs" : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Centimeters (cm)
@@ -176,7 +176,7 @@ export default function SizeGuideModal({
 
         <button
           onClick={onClose}
-          className="w-full rounded-2xl bg-black py-4 text-xs font-bold text-white hover:bg-zinc-800 active:scale-95 transition-all min-h-[44px]"
+          className="w-full rounded-2xl bg-on-surface py-4 text-xs font-bold text-white hover:bg-secondary active:scale-95 transition-all min-h-[44px]"
         >
           Got It, Return to Product Page
         </button>

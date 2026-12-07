@@ -37,7 +37,7 @@ export function MarqueeTicker({
   return (
     <div
       aria-label="Brand announcements"
-      className={`w-full overflow-hidden bg-neutral-950 text-white border-y border-neutral-800 select-none py-2.5 sm:py-3 relative ${className}`}
+      className={`w-full overflow-hidden bg-on-surface text-white border-y border-on-secondary-fixed-variant/60 select-none py-2.5 sm:py-3 relative ${className}`}
     >
       <div className="flex w-max animate-marquee motion-reduce:animate-none hover:[animation-play-state:paused]">
         {displayItems.map((item, index) => (
@@ -45,11 +45,11 @@ export function MarqueeTicker({
             key={index}
             className="flex items-center gap-4 sm:gap-6 px-4 sm:px-6 whitespace-nowrap"
           >
-            <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] font-semibold text-neutral-200">
+            <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] font-semibold text-surface-dim">
               {item}
             </span>
             <span
-              className="text-neutral-600 text-[10px] select-none"
+              className="text-secondary-fixed-dim/50 text-[10px] select-none"
               aria-hidden="true"
             >
               ✦

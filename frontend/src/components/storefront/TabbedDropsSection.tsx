@@ -37,7 +37,7 @@ export function TabbedDropsSection({
 
   return (
     <section
-      className={`py-12 md:py-20 bg-surface-container-lowest w-full flex justify-center border-b border-outline-variant/30 ${className}`}
+      className={`py-12 md:py-20 bg-surface-container-low w-full flex justify-center border-b border-outline-variant/30 ${className}`}
     >
       <div className="w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop">
         {/* Section Header with Tabs */}
@@ -60,7 +60,7 @@ export function TabbedDropsSection({
                   onClick={() => setActiveTab("trending")}
                   className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-md text-xs uppercase tracking-[0.12em] font-semibold transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
                     activeTab === "trending"
-                      ? "bg-neutral-950 text-white shadow-xs"
+                      ? "bg-on-surface text-white shadow-xs"
                       : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40"
                   }`}
                 >
@@ -85,7 +85,7 @@ export function TabbedDropsSection({
                   onClick={() => setActiveTab("newArrivals")}
                   className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-md text-xs uppercase tracking-[0.12em] font-semibold transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
                     activeTab === "newArrivals"
-                      ? "bg-neutral-950 text-white shadow-xs"
+                      ? "bg-on-surface text-white shadow-xs"
                       : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40"
                   }`}
                 >
@@ -106,7 +106,7 @@ export function TabbedDropsSection({
 
           <Link
             href={catalogHref}
-            className="font-mono text-xs text-on-surface hover:text-neutral-600 font-bold transition-colors flex items-center gap-1.5 uppercase tracking-wider self-start md:self-auto"
+            className="font-mono text-xs text-on-surface hover:text-brand font-bold transition-colors flex items-center gap-1.5 uppercase tracking-wider self-start md:self-auto"
           >
             <span>
               {activeTab === "trending"

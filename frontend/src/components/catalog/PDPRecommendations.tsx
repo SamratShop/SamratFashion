@@ -44,7 +44,7 @@ export function PDPRecommendations({
 
         <Link
           href="/shop"
-          className="inline-flex items-center gap-2 font-mono text-xs uppercase font-bold text-neutral-800 hover:text-neutral-950 hover:underline tracking-wider"
+          className="inline-flex items-center gap-2 font-mono text-xs uppercase font-bold text-on-surface-variant hover:text-brand hover:underline tracking-wider"
         >
           <span>Explore Entire Catalog</span>
           <ArrowRight className="w-3.5 h-3.5" />

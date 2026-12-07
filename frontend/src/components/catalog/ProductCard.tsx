@@ -266,11 +266,11 @@ export function ProductCard({
         {(isNewArrival || isBestSeller || freeDelivery) && (
           <div className="absolute top-2 left-2 z-10 pointer-events-none">
             {isNewArrival ? (
-              <span className="inline-block bg-white/90 text-neutral-900 backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-black/10">
+              <span className="inline-block bg-surface-container-lowest/90 text-on-surface backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-outline-variant/60">
                 New In
               </span>
             ) : isBestSeller ? (
-              <span className="inline-block bg-white/90 text-neutral-900 backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-black/10">
+              <span className="inline-block bg-surface-container-lowest/90 text-on-surface backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-outline-variant/60">
                 Bestseller
               </span>
             ) : (
@@ -285,7 +285,7 @@ export function ProductCard({
         <div className="absolute top-2 right-2 z-10 flex flex-col items-end gap-1.5">
           <div className="relative group/wish flex items-center">
             {isGuest && (
-              <span className="pointer-events-none mr-1.5 hidden sm:inline-block whitespace-nowrap rounded bg-neutral-950/90 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/wish:opacity-100">
+              <span className="pointer-events-none mr-1.5 hidden sm:inline-block whitespace-nowrap rounded bg-on-surface/90 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/wish:opacity-100">
                 Sign in to save
               </span>
             )}
@@ -295,9 +295,9 @@ export function ProductCard({
               aria-label={isGuest ? "Sign in to save to wishlist" : isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
               disabled={isWishlistLoading}
               onClick={handleWishlistToggle}
-              className="w-8 h-8 flex items-center justify-center bg-white/85 backdrop-blur-xs rounded-full text-neutral-800 shadow-xs border border-black/10 disabled:opacity-50 touch-target-base cursor-pointer transition-[transform,background-color] duration-150 ease-out active:scale-90 hover:bg-white"
+              className="w-8 h-8 flex items-center justify-center bg-surface-container-lowest/85 backdrop-blur-xs rounded-full text-on-surface-variant shadow-xs border border-outline-variant/60 disabled:opacity-50 touch-target-base cursor-pointer transition-[transform,background-color] duration-150 ease-out active:scale-90 hover:bg-surface-container-lowest"
             >
-              <Heart className={`w-3.5 h-3.5 transition-colors ${isWishlisted ? "fill-red-600 text-red-600" : "text-neutral-700 hover:text-red-600"}`} />
+              <Heart className={`w-3.5 h-3.5 transition-colors ${isWishlisted ? "fill-red-600 text-red-600" : "text-on-surface-variant hover:text-red-600"}`} />
             </button>
           </div>
 
@@ -306,7 +306,7 @@ export function ProductCard({
             aria-label="Share this product"
             title="Share this product"
             onClick={handleOpenShare}
-            className="hidden md:flex w-8 h-8 items-center justify-center bg-white/85 backdrop-blur-xs rounded-full text-neutral-800 shadow-xs border border-black/10 cursor-pointer opacity-0 group-hover:opacity-100 transition-[opacity,transform,background-color] duration-150 ease-out active:scale-90 hover:bg-white"
+            className="hidden md:flex w-8 h-8 items-center justify-center bg-surface-container-lowest/85 backdrop-blur-xs rounded-full text-on-surface-variant shadow-xs border border-outline-variant/60 cursor-pointer opacity-0 group-hover:opacity-100 transition-[opacity,transform,background-color] duration-150 ease-out active:scale-90 hover:bg-surface-container-lowest"
           >
             <Share2 className="w-3.5 h-3.5 text-neutral-700" />
           </button>
@@ -319,7 +319,7 @@ export function ProductCard({
               e.preventDefault();
               e.stopPropagation();
             }}
-            className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-md bg-neutral-950/95 px-2.5 py-2 text-white shadow-lg backdrop-blur-md"
+            className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-md bg-on-surface/95 px-2.5 py-2 text-white shadow-lg backdrop-blur-md"
           >
             <div className="min-w-0 flex-1">
               <p className="font-mono text-[10px] font-bold uppercase tracking-wider leading-tight">
@@ -443,7 +443,7 @@ export function ProductCard({
                       pendingHref === swatchHref ? "animate-pulse ring-2 ring-primary ring-offset-1" : ""
                     } ${
                       isCurrent
-                        ? "ring-1 ring-neutral-900 ring-offset-1 border-white"
+                        ? "ring-1 ring-on-surface ring-offset-1 border-white"
                         : "border-neutral-300 opacity-75 group-hover/swatch:opacity-100"
                     }`}
                     style={{ backgroundColor: hex }}
@@ -463,7 +463,7 @@ export function ProductCard({
           pendingHref ? "opacity-100 delay-150" : "opacity-0"
         }`}
       >
-        <span className="flex items-center gap-2 rounded-full bg-neutral-950/90 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white shadow-lg">
+        <span className="flex items-center gap-2 rounded-full bg-on-surface/90 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white shadow-lg">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Loading
         </span>

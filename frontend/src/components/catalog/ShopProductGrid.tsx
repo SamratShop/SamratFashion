@@ -28,7 +28,7 @@ export function ShopProductGrid({
           <Link
             href="/shop"
             prefetch={false}
-            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider rounded-md font-bold hover:bg-neutral-800 active:scale-95 transition-all cursor-pointer shadow-sm"
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-on-surface text-white font-mono text-xs uppercase tracking-wider rounded-md font-bold hover:bg-secondary active:scale-95 transition-all cursor-pointer shadow-sm"
           >
             Browse all products
           </Link>

@@ -15,7 +15,7 @@ export function Badge({
       className={cn(
         "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold tracking-wider uppercase transition-colors",
         {
-          "bg-neutral-900 text-white shadow-xs": variant === "default",
+          "bg-secondary text-white shadow-xs": variant === "default",
           "bg-surface-container-high text-on-surface": variant === "secondary",
           "border border-outline-variant/80 text-on-surface bg-surface-container-lowest/80 backdrop-blur-xs":
             variant === "outline",

@@ -82,9 +82,9 @@
   --text-price-lg: 2rem;
 
   /* Mapping for shadcn variables (if needed) */
-  --color-foreground: #09090b;
+  --color-foreground: #1c1917;
   --color-primary-foreground: #ffffff;
-  --color-muted: #f4f4f5;
+  --color-muted: #f4f0ea;
   --color-muted-foreground: #71717a;
   --color-accent: #f4f4f5;
   --color-accent-foreground: #18181b;

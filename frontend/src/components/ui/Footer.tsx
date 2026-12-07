@@ -14,44 +14,44 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
   const filteredCategories = filterStorefrontCategories(categories || []);
 
   return (
-    <footer className="bg-neutral-950 text-neutral-300 font-body-sm text-body-sm w-full overflow-x-clip border-t border-neutral-800 mt-10 sm:mt-16 md:mt-20 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+    <footer className="bg-on-surface text-surface-dim font-body-sm text-body-sm w-full overflow-x-clip border-t border-on-secondary-fixed-variant/60 mt-10 sm:mt-16 md:mt-20 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
       {/* Value Proposition Strip */}
-      <div className="border-b border-neutral-800/80 py-4 sm:py-7 md:py-8 px-margin-mobile md:px-margin-desktop">
+      <div className="border-b border-on-secondary-fixed-variant/50 py-4 sm:py-7 md:py-8 px-margin-mobile md:px-margin-desktop">
         <div className="max-w-container-max mx-auto grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-6">
           <div className="flex items-start gap-2 sm:gap-3">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-neutral-900 border border-neutral-800 flex items-center justify-center text-white shrink-0 mt-0.5">
-              <Truck className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-neutral-100" />
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-secondary border border-on-secondary-fixed-variant/60 flex items-center justify-center text-white shrink-0 mt-0.5">
+              <Truck className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-neutral-100 leading-tight">Free Express Shipping</p>
-              <p className="text-[10px] sm:text-[12px] text-neutral-400 mt-0.5 leading-tight">{formatFreeShippingRule(freeShippingThreshold)}</p>
+              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">Free Express Shipping</p>
+              <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">{formatFreeShippingRule(freeShippingThreshold)}</p>
             </div>
           </div>
           <div className="flex items-start gap-2 sm:gap-3">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-neutral-900 border border-neutral-800 flex items-center justify-center text-white shrink-0 mt-0.5">
-              <Shirt className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-neutral-100" />
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-secondary border border-on-secondary-fixed-variant/60 flex items-center justify-center text-white shrink-0 mt-0.5">
+              <Shirt className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-neutral-100 leading-tight">Tailored Craftsmanship</p>
-              <p className="text-[10px] sm:text-[12px] text-neutral-400 mt-0.5 leading-tight">Structured fit &amp; breathable weaves</p>
+              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">Tailored Craftsmanship</p>
+              <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">Structured fit &amp; breathable weaves</p>
             </div>
           </div>
           <div className="flex items-start gap-2 sm:gap-3">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-neutral-900 border border-neutral-800 flex items-center justify-center text-white shrink-0 mt-0.5">
-              <ShieldCheck className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-neutral-100" />
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-secondary border border-on-secondary-fixed-variant/60 flex items-center justify-center text-white shrink-0 mt-0.5">
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-neutral-100 leading-tight">7-Day Easy Returns</p>
-              <p className="text-[10px] sm:text-[12px] text-neutral-400 mt-0.5 leading-tight">Doorstep pickup &amp; easy returns</p>
+              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">7-Day Easy Returns</p>
+              <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">Doorstep pickup &amp; easy returns</p>
             </div>
           </div>
           <div className="flex items-start gap-2 sm:gap-3">
-            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-neutral-900 border border-neutral-800 flex items-center justify-center text-white shrink-0 mt-0.5">
-              <Lock className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-neutral-100" />
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-secondary border border-on-secondary-fixed-variant/60 flex items-center justify-center text-white shrink-0 mt-0.5">
+              <Lock className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-neutral-100 leading-tight">Secure Payments</p>
-              <p className="text-[10px] sm:text-[12px] text-neutral-400 mt-0.5 leading-tight">Razorpay encrypted checkout</p>
+              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">Secure Payments</p>
+              <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">Razorpay encrypted checkout</p>
             </div>
           </div>
         </div>
@@ -69,74 +69,74 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
               className="w-[156px] sm:w-[180px] md:w-[200px] h-auto"
             />
           </Link>
-          <p className="text-neutral-400 max-w-sm text-xs leading-relaxed">
+          <p className="text-secondary-fixed-dim max-w-sm text-xs leading-relaxed">
             Contemporary Indian menswear crafted for festive, formal, and everyday wear. Structured Nehru jackets, coti, and timeless wardrobe essentials.
           </p>
-          <div className="pt-1 flex flex-wrap md:flex-col gap-x-4 gap-y-1.5 md:gap-2 text-xs text-neutral-300">
+          <div className="pt-1 flex flex-wrap md:flex-col gap-x-4 gap-y-1.5 md:gap-2 text-xs text-surface-dim">
             <a
               href={`mailto:${SITE_CONFIG.email}`}
               className="flex items-center gap-2 hover:text-white transition-colors"
             >
-              <Mail className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+              <Mail className="w-3.5 h-3.5 text-secondary-fixed-dim shrink-0" />
               <span>{SITE_CONFIG.email}</span>
             </a>
             <a
               href={`tel:${SITE_CONFIG.telephone.replace(/[^+\d]/g, "")}`}
               className="flex items-center gap-2 hover:text-white transition-colors"
             >
-              <Phone className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+              <Phone className="w-3.5 h-3.5 text-secondary-fixed-dim shrink-0" />
               <span>{SITE_CONFIG.telephone}</span>
             </a>
-            <p className="flex items-center gap-2 text-neutral-400">
-              <Clock className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+            <p className="flex items-center gap-2 text-secondary-fixed-dim">
+              <Clock className="w-3.5 h-3.5 text-secondary-fixed-dim/80 shrink-0" />
               <span>Mon–Sat, 10:00 AM – 7:00 PM IST</span>
             </p>
-            <p className="flex items-center gap-2 text-neutral-400 font-mono text-[11px]">
-              <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+            <p className="flex items-center gap-2 text-secondary-fixed-dim font-mono text-[11px]">
+              <MapPin className="w-3.5 h-3.5 text-secondary-fixed-dim shrink-0" />
               <span>VIRASAT CLUB &bull; RAEBARELI, LUCKNOW, INDIA</span>
             </p>
           </div>
         </div>
 
         <div className="col-span-1 md:col-span-2 flex flex-col gap-2 md:gap-2.5">
-          <h3 className="font-mono text-xs uppercase text-neutral-100 font-bold tracking-wider mb-0.5 md:mb-1">COLLECTIONS</h3>
+          <h3 className="font-mono text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">COLLECTIONS</h3>
           {filteredCategories.length > 0 ? (
             filteredCategories.slice(0, 5).map((cat) => (
               <Link
                 key={cat._id}
                 href={`/shop?category=${encodeURIComponent(cat.slug)}`}
-                className="text-neutral-400 hover:text-white transition-colors text-xs"
+                className="text-secondary-fixed-dim hover:text-white transition-colors text-xs"
               >
                 {cat.name}
               </Link>
             ))
           ) : null}
-          <Link href="/shop" className="text-neutral-400 hover:text-white transition-colors text-xs">All Collections</Link>
+          <Link href="/shop" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">All Collections</Link>
         </div>
         <div className="col-span-1 md:col-span-2 flex flex-col gap-2 md:gap-2.5">
-          <h3 className="font-mono text-xs uppercase text-neutral-100 font-bold tracking-wider mb-0.5 md:mb-1">CUSTOMER CARE</h3>
-          <Link href="/support" className="text-neutral-400 hover:text-white transition-colors text-xs">Contact Us</Link>
-          <Link href="/support#about" className="text-neutral-400 hover:text-white transition-colors text-xs">About Us</Link>
-          <Link href="/offers" className="text-neutral-400 hover:text-white transition-colors text-xs">Special Offers &amp; Deals</Link>
-          <Link href="/account/orders" className="text-neutral-400 hover:text-white transition-colors text-xs">My Orders</Link>
-          <Link href="/account/wishlist" className="text-neutral-400 hover:text-white transition-colors text-xs">Saved Wishlist</Link>
-          <Link href="/support" className="text-neutral-400 hover:text-white transition-colors text-xs">Help &amp; FAQs</Link>
+          <h3 className="font-mono text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">CUSTOMER CARE</h3>
+          <Link href="/support" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Contact Us</Link>
+          <Link href="/support#about" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">About Us</Link>
+          <Link href="/offers" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Special Offers &amp; Deals</Link>
+          <Link href="/account/orders" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">My Orders</Link>
+          <Link href="/account/wishlist" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Saved Wishlist</Link>
+          <Link href="/support" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Help &amp; FAQs</Link>
         </div>
         <div className="col-span-2 md:col-span-4 flex flex-col gap-2.5 md:gap-3">
-          <h3 className="font-mono text-xs uppercase text-neutral-100 font-bold tracking-wider mb-0.5 md:mb-1">STAY UPDATED</h3>
-          <p className="text-xs text-neutral-400 leading-relaxed">
+          <h3 className="font-mono text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">STAY UPDATED</h3>
+          <p className="text-xs text-secondary-fixed-dim leading-relaxed">
             Join our mailing list for new arrivals, festive edits, and seasonal offers from Virasat Club.
           </p>
           <NewsletterForm />
-          <p className="text-[11px] text-neutral-400">
+          <p className="text-[11px] text-secondary-fixed-dim">
             By subscribing, you agree to our{" "}
-            <Link href="/privacy" className="underline hover:text-neutral-300 transition-colors">
+            <Link href="/privacy" className="underline hover:text-white transition-colors">
               Privacy Policy
             </Link>
             .
           </p>
         </div>
-        <div className="col-span-2 md:col-span-12 mt-2 md:mt-8 pt-5 md:pt-6 border-t border-neutral-800/80 flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4 text-xs text-neutral-400 text-center md:text-left">
+        <div className="col-span-2 md:col-span-12 mt-2 md:mt-8 pt-5 md:pt-6 border-t border-on-secondary-fixed-variant/50 flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4 text-xs text-secondary-fixed-dim text-center md:text-left">
           <p className="font-mono text-[11px]">
             &copy; {new Date().getFullYear()} VIRASAT CLUB. ALL RIGHTS RESERVED.
           </p>

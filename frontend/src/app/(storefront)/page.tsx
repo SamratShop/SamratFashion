@@ -278,7 +278,7 @@ export default async function Homepage() {
                 COLLECTIONS &amp; CAPSULES
               </h2>
             </div>
-            <Link href="/shop" className="font-mono text-xs text-on-surface hover:text-neutral-600 font-bold transition-colors flex items-center gap-1.5 uppercase tracking-wider">
+            <Link href="/shop" className="font-mono text-xs text-on-surface hover:text-brand font-bold transition-colors flex items-center gap-1.5 uppercase tracking-wider">
               <span>View Full Catalog</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
@@ -296,7 +296,7 @@ export default async function Homepage() {
                   >
                     <Link
                       href={href}
-                      className="group relative h-60 sm:h-80 md:h-96 rounded-lg overflow-hidden border border-outline-variant/40 bg-neutral-900 flex flex-col justify-end p-3.5 sm:p-6 streetwear-card block"
+                      className="group relative h-60 sm:h-80 md:h-96 rounded-lg overflow-hidden border border-outline-variant/40 bg-secondary flex flex-col justify-end p-3.5 sm:p-6 streetwear-card block"
                     >
                     {hasValidImage ? (
                       <Image
@@ -307,27 +307,27 @@ export default async function Homepage() {
                         className="object-cover object-center opacity-70 group-hover:scale-105 group-hover:opacity-85 transition-[transform,opacity] duration-500"
                       />
                     ) : (
-                      <div className="absolute inset-0 bg-gradient-to-br from-neutral-900 via-neutral-950 to-neutral-900 flex flex-col items-center justify-center p-6 border border-neutral-800">
-                        <div className="w-12 h-12 rounded-xs border border-primary/40 bg-primary/10 flex items-center justify-center mb-3">
-                          <span className="font-mono text-sm font-bold text-primary">
+                      <div className="absolute inset-0 bg-gradient-to-br from-secondary via-on-surface to-secondary flex flex-col items-center justify-center p-6 border border-on-secondary-fixed-variant/60">
+                        <div className="w-12 h-12 rounded-xs border border-brand-border/40 bg-brand/20 flex items-center justify-center mb-3">
+                          <span className="font-mono text-sm font-bold text-inverse-on-surface">
                             {cat.name.slice(0, 2).toUpperCase()}
                           </span>
                         </div>
-                        <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-neutral-500">
+                        <span className="font-mono text-[10px] tracking-[0.2em] uppercase text-secondary-fixed-dim">
                           VIRASAT CLUB
                         </span>
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/30 to-transparent"></div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/30 to-transparent"></div>
                     <div className="relative z-10 space-y-1">
-                      <span className="font-mono text-[10px] tracking-widest uppercase text-primary font-bold">
+                      <span className="font-mono text-[10px] tracking-widest uppercase text-brand-border font-bold">
                         {typeof cat.productCount === "number" && cat.productCount > 0 ? `${cat.productCount} DROPS` : "CAPSULE"}
                       </span>
                       <h3 className="font-headline-sm text-lg md:text-xl font-bold text-white uppercase tracking-tight">
                         {cat.name}
                       </h3>
                       {cat.description && (
-                        <p className="text-xs text-neutral-300 line-clamp-1">{cat.description}</p>
+                        <p className="text-xs text-surface-dim line-clamp-1">{cat.description}</p>
                       )}
                     </div>
                     </Link>
@@ -338,7 +338,7 @@ export default async function Homepage() {
           ) : (
             <div className="py-12 px-6 text-center border border-dashed border-outline-variant/40 rounded-xl bg-surface-container-low max-w-xl mx-auto">
               <p className="font-mono text-xs uppercase tracking-widest text-primary font-bold mb-1">CAPSULES IN PREPARATION</p>
-              <p className="font-body-md text-xs sm:text-sm text-neutral-400">
+              <p className="font-body-md text-xs sm:text-sm text-tertiary">
                 New menswear collections are currently being curated. Explore our full catalog below.
               </p>
             </div>
@@ -354,13 +354,13 @@ export default async function Homepage() {
 
       {/* Featured Theme Collections */}
       {featuredThemes.length > 0 && (
-        <section className="py-12 md:py-20 bg-neutral-950 text-white w-full flex justify-center border-b border-neutral-800">
+        <section className="py-12 md:py-20 bg-on-surface text-white w-full flex justify-center border-b border-on-secondary-fixed-variant/60">
           <div className="w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop">
             <div className="max-w-2xl mb-8 sm:mb-12">
               <h2 className="font-headline-lg text-2xl md:text-4xl font-bold uppercase tracking-tight text-white">
                 THEMATIC CAPSULES
               </h2>
-              <p className="text-neutral-400 text-xs sm:text-sm mt-2 leading-relaxed">
+              <p className="text-secondary-fixed-dim text-xs sm:text-sm mt-2 leading-relaxed">
                 Curated seasonal collections crafted for festive occasions, formal gatherings, and everyday comfort.
               </p>
             </div>
@@ -370,7 +370,7 @@ export default async function Homepage() {
                 <Link
                   key={theme.slug}
                   href={`/shop?theme=${theme.slug}`}
-                  className="group relative h-64 sm:h-80 md:h-96 rounded-lg overflow-hidden border border-neutral-800 bg-neutral-900 flex flex-col justify-end p-5 sm:p-8"
+                  className="group relative h-64 sm:h-80 md:h-96 rounded-lg overflow-hidden border border-on-secondary-fixed-variant/60 bg-secondary flex flex-col justify-end p-5 sm:p-8"
                 >
                   {theme.thumbnail && (
                     <Image
@@ -380,11 +380,11 @@ export default async function Homepage() {
                       className="object-cover opacity-60 group-hover:scale-105 group-hover:opacity-75 transition-all duration-700"
                     />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400 font-semibold">CAPSULE RELEASE</span>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">CAPSULE RELEASE</span>
                     <h3 className="font-headline-sm text-2xl font-bold uppercase text-white tracking-tight">{theme.name}</h3>
-                    <span className="inline-flex items-center gap-1 font-mono text-xs text-neutral-300 group-hover:text-white transition-colors uppercase pt-1 font-bold">
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-surface-dim group-hover:text-white transition-colors uppercase pt-1 font-bold">
                       <span>Shop Collection</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
@@ -414,7 +414,7 @@ export default async function Homepage() {
               {promoBanners.slice(0, 3).map((b: { _id?: string; title: string; subtitle?: string; image: string; ctaLabel?: string; ctaUrl?: string }) => (
                 <div
                   key={b._id || b.title}
-                  className="group relative h-64 sm:h-72 rounded-2xl overflow-hidden border border-neutral-800 bg-neutral-900 flex flex-col justify-end p-6"
+                  className="group relative h-64 sm:h-72 rounded-2xl overflow-hidden border border-on-secondary-fixed-variant/60 bg-secondary flex flex-col justify-end p-6"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -422,20 +422,20 @@ export default async function Homepage() {
                     alt={b.title}
                     className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:scale-105 group-hover:opacity-75 transition-all duration-700"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400 font-semibold">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
                       FEATURED PROMO
                     </span>
                     <h4 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
                       {b.title}
                     </h4>
                     {b.subtitle && (
-                      <p className="text-neutral-300 text-xs line-clamp-2">{b.subtitle}</p>
+                      <p className="text-surface-dim text-xs line-clamp-2">{b.subtitle}</p>
                     )}
                     <Link
                       href={b.ctaUrl || "/shop"}
-                      className="inline-flex items-center gap-1 font-mono text-xs text-neutral-300 group-hover:text-white transition-colors uppercase pt-2 font-bold"
+                      className="inline-flex items-center gap-1 font-mono text-xs text-surface-dim group-hover:text-white transition-colors uppercase pt-2 font-bold"
                     >
                       <span>{b.ctaLabel || "SHOP DROP"}</span>
                       <ArrowRight className="w-3.5 h-3.5" />

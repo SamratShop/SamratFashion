@@ -342,7 +342,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
                 ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                 : isRefundPending
                 ? "bg-amber-600 hover:bg-amber-700 text-white"
-                : "bg-neutral-900 hover:bg-brand text-white"
+                : "bg-on-surface hover:bg-brand text-white"
             }`}
           >
             View My Orders
@@ -443,7 +443,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
           <button
             type="button"
             onClick={() => router.push(`/account/orders/${order._id}`)}
-            className="w-full md:w-auto px-8 bg-neutral-900 hover:bg-neutral-800 text-white font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 shadow-sm"
+            className="w-full md:w-auto px-8 bg-brand hover:bg-brand-hover text-white font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 shadow-sm"
           >
             VIEW ORDER DETAILS
           </button>
@@ -470,7 +470,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
           <button
             type="button"
             onClick={() => router.push('/shop')}
-            className="w-full md:w-auto px-8 border border-neutral-900 text-on-surface hover:bg-neutral-900 hover:text-white font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95"
+            className="w-full md:w-auto px-8 border border-on-surface text-on-surface hover:bg-on-surface hover:text-white font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95"
           >
             CONTINUE SHOPPING
           </button>
