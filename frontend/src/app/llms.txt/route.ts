@@ -111,7 +111,7 @@ async function getLiveProducts(): Promise<CatalogProduct[]> {
   }
 
   try {
-    const res = await api.get("/catalog/products?limit=100");
+    const res = await api.get("/catalog/products?limit=100", { timeout: 2500 });
     const items = res.data?.data?.items || res.data?.data?.products;
     if (Array.isArray(items) && items.length > 0) {
       return items;

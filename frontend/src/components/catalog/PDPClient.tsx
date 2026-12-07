@@ -775,7 +775,7 @@ export function PDPClient({
             <div
               ref={heroImageRef}
               key={currentGalleryImages[selectedImage] || selectedImage}
-              className="relative w-full h-full transition-opacity duration-150 ease-out"
+              className="absolute inset-0 transition-opacity duration-150 ease-out"
             >
               <Image
                 src={currentGalleryImages[selectedImage] || currentGalleryImages[0]}
