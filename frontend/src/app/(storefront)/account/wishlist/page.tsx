@@ -35,7 +35,7 @@ export default function WishlistPage() {
               <div className="h-4 w-72 bg-surface-container rounded mt-2" />
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[460px] sm:min-h-[520px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 content-start min-h-[460px] sm:min-h-[520px]">
             {[1, 2].map((skeletonIdx) => (
               <div
                 key={skeletonIdx}
@@ -101,7 +101,7 @@ export default function WishlistPage() {
 
         {/* Loading Skeleton */}
         {isLoading && items.length === 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[460px] sm:min-h-[520px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 content-start min-h-[460px] sm:min-h-[520px]">
             {[1, 2].map((skeletonIdx) => (
               <div
                 key={skeletonIdx}
@@ -142,13 +142,14 @@ export default function WishlistPage() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 min-h-[460px] sm:min-h-[520px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 content-start">
             {items.map((item, idx) => {
               const product = item.productId as unknown as any;
 
               // Resolve the images for the exact variant the user wishlisted,
               // using the same 4-tier cascade as the PDP gallery:
               let selectedColor: string | undefined;
+              let selectedSize: string | undefined;
               let displayImages: string[] = product.images || [];
               if (item.variantId && Array.isArray(product.variants)) {
                 const wishedVariant = product.variants.find(
@@ -156,6 +157,9 @@ export default function WishlistPage() {
                 );
                 if (wishedVariant?.color) {
                   selectedColor = wishedVariant.color;
+                }
+                if (wishedVariant?.size) {
+                  selectedSize = wishedVariant.size;
                 }
                 if (wishedVariant?.images?.length > 0) {
                   displayImages = wishedVariant.images;
@@ -192,6 +196,7 @@ export default function WishlistPage() {
                   averageRating={product.averageRating || 0}
                   reviewCount={product.reviewCount || 0}
                   selectedColor={selectedColor}
+                  selectedSize={selectedSize}
                   tags={product.tags}
                   priority={idx < 2}
                   fetchPriority={idx === 0 ? "high" : "auto"}

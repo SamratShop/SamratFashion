@@ -42,6 +42,7 @@ export interface ProductCardProps {
   }>;
   selectedColor?: string;
   selectedColorHex?: string;
+  selectedSize?: string;
   autoRotateVariants?: boolean;
   variantId?: string | null;
   priority?: boolean;
@@ -68,6 +69,7 @@ export function ProductCard({
   variants,
   selectedColor,
   selectedColorHex,
+  selectedSize,
   autoRotateVariants = false,
   variantId,
   priority = false,
@@ -363,10 +365,12 @@ export function ProductCard({
             )}
           </div>
 
-          {/* Clean Color Label (no truncated category suffix) */}
-          {effectiveSelectedColor && (
+          {/* Clean Color & Size Label (no truncated category suffix) */}
+          {(effectiveSelectedColor || selectedSize) && (
             <p className="text-[11px] text-on-surface-variant capitalize truncate">
-              {effectiveSelectedColor}
+              {[effectiveSelectedColor, selectedSize ? `Size: ${selectedSize}` : null]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           )}
         </div>
