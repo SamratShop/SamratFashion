@@ -24,7 +24,7 @@ test("llms.txt route returns 200 with valid markdown text and required metadata"
   assert.ok(text.includes("₹399"));
   assert.ok(text.includes("7-day easy returns"));
   assert.ok(text.includes("support@virasatclub.com"));
-  assert.ok(text.includes("+91-62621-27724"));
+  assert.ok(text.includes("+91-93691-00487"));
 
   // Ordering requirement (no guest checkout)
   assert.ok(text.includes("Login is required for ordering") || text.includes("no guest checkout"));

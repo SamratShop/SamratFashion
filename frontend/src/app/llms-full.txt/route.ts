@@ -246,7 +246,7 @@ export async function GET() {
 - Shipping: Free express shipping on all orders ₹399 and above; flat ₹45 on orders below ₹399.
 - Returns & Exchanges: 7-day easy returns policy for unworn, unwashed garments with original tags intact. Direct size exchanges available via Support tickets.
 - Ordering Requirement: Account login is required for placing orders (no guest checkout).
-- Customer Support: support@virasatclub.com | +91-62621-27724 (Mon–Sat 10:00 AM – 7:00 PM IST)
+- Customer Support: support@virasatclub.com | +91-93691-00487 (Mon–Sat 10:00 AM – 7:00 PM IST)
 
 ## Key Pages & Navigation
 - Shop All: ${baseUrl}/shop

@@ -201,7 +201,7 @@ export async function GET() {
 - Shipping: Free express shipping on all orders ₹399 and above
 - Returns: 7-day easy returns policy
 - Ordering Requirement: Login is required for ordering (no guest checkout)
-- Customer Support: support@virasatclub.com | +91-62621-27724
+- Customer Support: support@virasatclub.com | +91-93691-00487
 
 ## Key Pages
 - [Shop](${baseUrl}/shop)

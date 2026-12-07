@@ -11,7 +11,7 @@ export const SITE_CONFIG = {
     "Shop tailored Indian menswear, classic Nehru jackets, Safari-style Modi vests, and coti for festive & formal dressing. Express Pan-India delivery & secure Razorpay checkout.",
   defaultTitle: "Virasat Club | Premium Indian Menswear & Apparel",
   titleTemplate: "%s | Virasat Club",
-  telephone: "+91-62621-27724",
+  telephone: "+91-93691-00487",
   email: "support@virasatclub.com",
   geo: {
     region: "IN-UP",
