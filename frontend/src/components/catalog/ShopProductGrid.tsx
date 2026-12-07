@@ -15,7 +15,7 @@ export function ShopProductGrid({
   if (products.length === 0) {
     return (
       <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/30 p-12 text-center space-y-4 my-4">
-        <p className="font-mono text-xs uppercase tracking-widest text-primary font-bold">
+        <p className="font-sans text-xs uppercase tracking-widest text-primary font-bold">
           NO MATCHING PRODUCTS FOUND
         </p>
         <h3 className="font-headline-sm text-xl font-bold text-on-surface">
@@ -28,7 +28,7 @@ export function ShopProductGrid({
           <Link
             href="/shop"
             prefetch={false}
-            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-on-surface text-white font-mono text-xs uppercase tracking-wider rounded-md font-bold hover:bg-secondary active:scale-95 transition-all cursor-pointer shadow-sm"
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-on-surface text-white font-sans text-xs uppercase tracking-wider rounded-md font-bold hover:bg-secondary active:scale-95 transition-all cursor-pointer shadow-sm"
           >
             Browse all products
           </Link>
@@ -60,7 +60,7 @@ export function ShopProductGrid({
       {/* Pagination / Progress Indicator */}
       {products.length > 0 && products.length < total && (
         <div className="mt-16 flex flex-col items-center justify-center border-t border-outline-variant/20 pt-8">
-          <p className="font-mono text-xs text-on-surface-variant mb-3 uppercase tracking-wider">
+          <p className="font-sans text-xs text-on-surface-variant mb-3 uppercase tracking-wider">
             VIEWING {products.length} OF {total} PRODUCTS
           </p>
           <div className="w-48 h-1 bg-surface-container-high rounded-full overflow-hidden">

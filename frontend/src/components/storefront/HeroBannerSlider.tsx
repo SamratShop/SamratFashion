@@ -240,7 +240,7 @@ export function HeroBannerSlider({
                         }`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.16em] uppercase font-bold">
+                        <span className="font-sans text-xs tracking-[0.16em] uppercase font-bold">
                           {currentBanner.campaignTag}
                         </span>
                       </div>
@@ -273,7 +273,7 @@ export function HeroBannerSlider({
                       <Link
                         href={currentBanner.ctaUrl || "/shop"}
                         onClick={() => handleBannerClick(currentBanner._id)}
-                        className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all shadow-lg min-h-[44px] ${
+                        className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-sans text-xs uppercase tracking-[0.15em] font-bold transition-all shadow-lg min-h-[44px] ${
                           isDarkText
                             ? "bg-brand text-white hover:bg-brand-hover"
                             : "bg-surface text-on-surface hover:bg-surface-container"
@@ -284,7 +284,7 @@ export function HeroBannerSlider({
                       </Link>
                       <Link
                         href="/offers"
-                        className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all backdrop-blur-md min-h-[44px] border ${
+                        className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-sans text-xs uppercase tracking-[0.15em] font-bold transition-all backdrop-blur-md min-h-[44px] border ${
                           isDarkText
                             ? "bg-on-surface/10 border-on-surface/20 text-on-surface hover:bg-on-surface/20"
                             : "bg-white/10 border-white/25 text-white hover:bg-surface hover:text-on-surface"
@@ -345,7 +345,7 @@ export function HeroBannerSlider({
                       }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                      <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.16em] uppercase font-bold">
+                      <span className="font-sans text-xs tracking-[0.16em] uppercase font-bold">
                         {currentBanner.campaignTag}
                       </span>
                     </div>
@@ -378,7 +378,7 @@ export function HeroBannerSlider({
                     <Link
                       href={currentBanner.ctaUrl || "/shop"}
                       onClick={() => handleBannerClick(currentBanner._id)}
-                      className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all shadow-lg min-h-[44px] ${
+                      className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-sans text-xs uppercase tracking-[0.15em] font-bold transition-all shadow-lg min-h-[44px] ${
                         isDarkText
                           ? "bg-brand text-white hover:bg-brand-hover"
                           : "bg-surface text-on-surface hover:bg-surface-container"
@@ -389,7 +389,7 @@ export function HeroBannerSlider({
                     </Link>
                     <Link
                       href="/offers"
-                      className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all backdrop-blur-md min-h-[44px] border ${
+                      className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-sans text-xs uppercase tracking-[0.15em] font-bold transition-all backdrop-blur-md min-h-[44px] border ${
                         isDarkText
                           ? "bg-on-surface/10 border-on-surface/20 text-on-surface hover:bg-on-surface/20"
                           : "bg-white/10 border-white/25 text-white hover:bg-surface hover:text-on-surface"

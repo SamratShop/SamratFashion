@@ -195,7 +195,7 @@ export default function CustomerReviewsClient() {
               {isLoading ? (
                 <span className="h-5 w-20 bg-surface-container rounded-md inline-block animate-pulse" />
               ) : reviews.length > 0 ? (
-                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
+                <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
                   {reviews.length} {reviews.length === 1 ? "Review" : "Reviews"}
                 </span>
               ) : null}
@@ -211,26 +211,26 @@ export default function CustomerReviewsClient() {
       <div className="flex gap-4 sm:gap-8 mb-8 border-b border-outline-variant/30">
         <button
           onClick={() => setActiveTab("TO_REVIEW")}
-          className={`pb-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
+          className={`pb-3 font-sans text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
             activeTab === "TO_REVIEW" ? "text-on-surface border-b-2 border-on-surface" : "text-on-surface-variant hover:text-on-surface"
           }`}
         >
           <span>To Review</span>
           {unreviewedItems.length > 0 && (
-            <span className="bg-on-surface text-white rounded-full px-2 py-0.5 text-[10px] font-mono tabular-nums">
+            <span className="bg-on-surface text-white rounded-full px-2 py-0.5 text-xs font-sans tabular-nums">
               {unreviewedItems.length}
             </span>
           )}
         </button>
         <button
           onClick={() => setActiveTab("REVIEWED")}
-          className={`pb-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
+          className={`pb-3 font-sans text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
             activeTab === "REVIEWED" ? "text-on-surface border-b-2 border-on-surface" : "text-on-surface-variant hover:text-on-surface"
           }`}
         >
           <span>Reviewed</span>
           {reviews.length > 0 && (
-            <span className="bg-surface-container-high text-on-surface rounded-full px-2 py-0.5 text-[10px] font-mono tabular-nums">
+            <span className="bg-surface-container-high text-on-surface rounded-full px-2 py-0.5 text-xs font-sans tabular-nums">
               {reviews.length}
             </span>
           )}
@@ -278,7 +278,7 @@ export default function CustomerReviewsClient() {
               <div className="pt-2">
                 <Link
                   href="/account/orders"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-xs"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-xs"
                 >
                   View Your Orders
                 </Link>
@@ -298,13 +298,13 @@ export default function CustomerReviewsClient() {
                   <div className="p-6 flex flex-col justify-between flex-1">
                     <div>
                       <h3 className="font-bold text-lg text-on-surface mb-1">{item.productName}</h3>
-                      <p className="text-xs text-on-surface-variant font-label-caps mb-4">
+                      <p className="text-xs text-on-surface-variant font-sans mb-4">
                         Order #{item.orderNumber} • Delivered
                       </p>
                     </div>
                     <button
                       onClick={() => setSelectedItem(item)}
-                      className="w-full py-3 bg-brand text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors flex items-center justify-center gap-2"
+                      className="w-full py-3 bg-brand text-white font-sans text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors flex items-center justify-center gap-2"
                     >
                       <Edit3 className="w-4 h-4" />
                       <span>Write a Review</span>
@@ -336,7 +336,7 @@ export default function CustomerReviewsClient() {
               <div className="pt-2">
                 <Link
                   href="/shop"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-xs"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-xs"
                 >
                   Explore Collection
                 </Link>
@@ -353,10 +353,10 @@ export default function CustomerReviewsClient() {
                       {[1, 2, 3, 4, 5].map((star) => (
                         <Star
                           key={star}
-                          className={`w-3.5 h-3.5 ${star <= rev.rating ? "fill-amber-400 text-amber-500" : "text-neutral-300"}`}
+                          className={`w-3.5 h-3.5 ${star <= rev.rating ? "fill-amber-400 text-amber-500" : "text-outline-variant"}`}
                         />
                       ))}
-                      <span className="text-xs text-on-surface-variant font-label-caps ml-2">
+                      <span className="text-xs text-on-surface-variant font-sans ml-2">
                         {new Date(rev.createdAt).toLocaleDateString()}
                       </span>
                     </div>
@@ -402,7 +402,7 @@ export default function CustomerReviewsClient() {
             <div className="p-6 border-b border-outline-variant/10 flex justify-between items-center bg-surface-container-low">
               <div>
                 <h2 className="font-bold text-lg text-on-surface">Review Your Purchase</h2>
-                <p className="text-xs text-on-surface-variant font-label-caps">{selectedItem.productName}</p>
+                <p className="text-xs text-on-surface-variant font-sans">{selectedItem.productName}</p>
               </div>
               <button onClick={() => setSelectedItem(null)} className="p-2 hover:bg-surface-container rounded-full text-on-surface-variant">
                 <X className="w-5 h-5" />
@@ -426,7 +426,7 @@ export default function CustomerReviewsClient() {
                         className={`w-7 h-7 ${
                           (hoverRating || rating) >= star
                             ? "fill-amber-400 text-amber-500"
-                            : "text-neutral-300"
+                            : "text-outline-variant"
                         }`}
                       />
                     </button>
@@ -436,7 +436,7 @@ export default function CustomerReviewsClient() {
 
               {/* Title & Body */}
               <div>
-                <label className="block text-xs font-label-caps uppercase text-on-surface mb-1">Headline / Summary (Optional)</label>
+                <label className="block text-xs font-sans uppercase text-on-surface mb-1">Headline / Summary (Optional)</label>
                 <input
                   type="text"
                   value={title}
@@ -447,7 +447,7 @@ export default function CustomerReviewsClient() {
               </div>
 
               <div>
-                <label className="block text-xs font-label-caps uppercase text-on-surface mb-1">Detailed Review (Min 10 chars)</label>
+                <label className="block text-xs font-sans uppercase text-on-surface mb-1">Detailed Review (Min 10 chars)</label>
                 <textarea
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
@@ -459,7 +459,7 @@ export default function CustomerReviewsClient() {
 
               {/* Photo Attachments */}
               <div>
-                <label className="block text-xs font-label-caps uppercase text-on-surface mb-1">Attach Customer Photos (Max 4)</label>
+                <label className="block text-xs font-sans uppercase text-on-surface mb-1">Attach Customer Photos (Max 4)</label>
                 <div className="flex gap-2 mb-3">
                   <input
                     type="text"
@@ -471,7 +471,7 @@ export default function CustomerReviewsClient() {
                   <button
                     onClick={handleAddPhoto}
                     disabled={photos.length >= 4 || !photoUrl.trim()}
-                    className="px-4 py-2 bg-surface-container-high font-label-caps text-xs font-bold rounded-xl hover:bg-surface-variant disabled:opacity-50"
+                    className="px-4 py-2 bg-surface-container-high font-sans text-xs font-bold rounded-xl hover:bg-surface-variant disabled:opacity-50"
                   >
                     Add
                   </button>
@@ -500,14 +500,14 @@ export default function CustomerReviewsClient() {
             <div className="p-6 border-t border-outline-variant/10 bg-surface-container-low flex justify-end gap-3">
               <button
                 onClick={() => setSelectedItem(null)}
-                className="px-5 py-2.5 border border-outline-variant font-label-caps text-xs font-bold rounded-xl text-on-surface-variant hover:bg-surface-container transition-colors"
+                className="px-5 py-2.5 border border-outline-variant font-sans text-xs font-bold rounded-xl text-on-surface-variant hover:bg-surface-container transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSubmitReview}
                 disabled={isSubmitting || body.trim().length < 10}
-                className="px-6 py-2.5 bg-primary text-on-primary font-label-caps text-xs font-bold rounded-xl hover:bg-primary-container transition-colors shadow-md disabled:opacity-50"
+                className="px-6 py-2.5 bg-primary text-on-primary font-sans text-xs font-bold rounded-xl hover:bg-primary-container transition-colors shadow-md disabled:opacity-50"
               >
                 {isSubmitting ? "Submitting..." : "Submit Review"}
               </button>

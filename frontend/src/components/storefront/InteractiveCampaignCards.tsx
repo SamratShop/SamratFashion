@@ -48,7 +48,7 @@ export function InteractiveCampaignCards({
     return (
       <div className="bg-gradient-to-br from-on-surface via-secondary to-on-surface rounded-2xl p-6 sm:p-8 md:p-12 border border-on-secondary-fixed-variant/60 text-white relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6 md:gap-8">
         <div className="space-y-3 max-w-xl z-10">
-          <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
+          <div className="inline-flex items-center gap-2 font-sans text-xs uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
             <Tag className="w-3.5 h-3.5 text-secondary-fixed-dim" />
             <span>LIMITED CAPSULES &amp; VOUCHERS</span>
           </div>
@@ -62,13 +62,13 @@ export function InteractiveCampaignCards({
         <div className="z-10 w-full sm:w-auto shrink-0 flex flex-col sm:flex-row gap-3">
           <Link
             href="/offers"
-            className="w-full sm:w-auto px-8 py-4 bg-brand text-white font-mono text-xs uppercase font-bold tracking-wider rounded-md hover:bg-brand-hover transition-colors inline-flex items-center justify-center text-center min-h-[44px]"
+            className="w-full sm:w-auto px-8 py-4 bg-brand text-white font-sans text-xs uppercase font-bold tracking-wider rounded-md hover:bg-brand-hover transition-colors inline-flex items-center justify-center text-center min-h-[44px]"
           >
             EXPLORE OFFERS &rarr;
           </Link>
           <Link
             href="/shop"
-            className="w-full sm:w-auto px-8 py-4 bg-secondary border border-on-secondary-fixed-variant text-white font-mono text-xs uppercase font-bold tracking-wider rounded-md hover:bg-surface hover:text-on-surface transition-colors inline-flex items-center justify-center text-center min-h-[44px]"
+            className="w-full sm:w-auto px-8 py-4 bg-secondary border border-on-secondary-fixed-variant text-white font-sans text-xs uppercase font-bold tracking-wider rounded-md hover:bg-surface hover:text-on-surface transition-colors inline-flex items-center justify-center text-center min-h-[44px]"
           >
             SHOP DROPS
           </Link>
@@ -87,7 +87,7 @@ export function InteractiveCampaignCards({
         </div>
         <Link
           href="/offers"
-          className="font-mono text-xs text-on-surface hover:text-brand font-bold uppercase tracking-wider flex items-center gap-1.5"
+          className="font-sans text-xs text-on-surface hover:text-brand font-bold uppercase tracking-wider flex items-center gap-1.5"
         >
           <span>View All Deals</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -106,7 +106,7 @@ export function InteractiveCampaignCards({
             >
               <div className="space-y-3 z-10">
                 {camp.discountTag && (
-                  <span className="inline-block px-3 py-1 rounded-sm bg-secondary border border-on-secondary-fixed-variant text-white font-mono text-xs uppercase font-bold tracking-wider">
+                  <span className="inline-block px-3 py-1 rounded-sm bg-secondary border border-on-secondary-fixed-variant text-white font-sans text-xs uppercase font-bold tracking-wider">
                     {camp.discountTag}
                   </span>
                 )}
@@ -123,7 +123,7 @@ export function InteractiveCampaignCards({
               <div className="pt-6 mt-6 border-t border-on-secondary-fixed-variant/60 flex flex-wrap items-center justify-between gap-4 z-10">
                 {couponCode ? (
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs text-secondary-fixed-dim uppercase">
+                    <span className="font-sans text-xs text-secondary-fixed-dim uppercase">
                       CODE:
                     </span>
                     <button
@@ -150,14 +150,14 @@ export function InteractiveCampaignCards({
                     </button>
                   </div>
                 ) : (
-                  <span className="font-mono text-xs text-secondary-fixed-dim uppercase">
+                  <span className="font-sans text-xs text-secondary-fixed-dim uppercase">
                     STOREWIDE PROMOTION
                   </span>
                 )}
 
                 <Link
                   href={couponCode ? `/shop?coupon=${encodeURIComponent(couponCode)}` : "/offers"}
-                  className="px-6 py-2.5 sm:py-3 bg-surface text-on-surface font-mono text-xs uppercase font-bold rounded-md hover:bg-surface-container transition-colors inline-flex items-center gap-1.5"
+                  className="px-6 py-2.5 sm:py-3 bg-surface text-on-surface font-sans text-xs uppercase font-bold rounded-md hover:bg-surface-container transition-colors inline-flex items-center gap-1.5"
                 >
                   <span>CLAIM OFFER</span>
                   <ArrowRight className="w-3.5 h-3.5" />

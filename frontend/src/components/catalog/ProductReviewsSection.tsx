@@ -97,7 +97,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <span className="w-2 h-2 rounded-full bg-on-surface" />
-            <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500 font-bold">
+            <span className="font-sans text-xs uppercase tracking-[0.2em] text-on-surface-variant font-bold">
               VERIFIED BUYER FEEDBACK
             </span>
           </div>
@@ -112,7 +112,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
         {totalReviews > 0 && (
           <Link
             href="/account/reviews"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border-2 border-on-surface bg-on-surface text-white font-mono text-xs uppercase font-bold tracking-wider hover:bg-secondary transition-colors shrink-0 shadow-xs"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border-2 border-on-surface bg-on-surface text-white font-sans text-xs uppercase font-bold tracking-wider hover:bg-secondary transition-colors shrink-0 shadow-xs"
           >
             <PenLine className="w-3.5 h-3.5" />
             <span>Write a Review</span>
@@ -135,7 +135,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
                   className={`w-5 h-5 ${
                     star <= Math.round(averageRating)
                       ? "fill-amber-400 text-amber-400"
-                      : "text-neutral-300"
+                      : "text-outline-variant"
                   }`}
                 />
               ))}
@@ -152,7 +152,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
               const percentage = totalReviews > 0 ? Math.round((count / totalReviews) * 100) : 0;
 
               return (
-                <div key={star} className="flex items-center gap-3 text-xs font-mono">
+                <div key={star} className="flex items-center gap-3 text-xs font-sans">
                   <span className="w-14 text-on-surface font-bold text-right">{star} Stars</span>
                   <div className="flex-1 h-2.5 bg-surface-container rounded-full overflow-hidden">
                     <div
@@ -191,7 +191,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
                   alt="Customer styling photo"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2 flex flex-col justify-end text-white text-[10px] font-mono">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2 flex flex-col justify-end text-white text-xs font-sans">
                   <span className="font-bold truncate">{item.author}</span>
                 </div>
               </div>
@@ -214,12 +214,12 @@ export default function ProductReviewsSection({ productId }: { productId: string
             </h3>
             <Link
               href="/account/reviews"
-              className="mt-1 inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-on-surface hover:bg-secondary text-white font-mono text-xs uppercase font-bold tracking-wider transition-colors shadow-xs active:scale-95"
+              className="mt-1 inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-on-surface hover:bg-secondary text-white font-sans text-xs uppercase font-bold tracking-wider transition-colors shadow-xs active:scale-95"
             >
               <PenLine className="w-3.5 h-3.5" />
               <span>Write a Review</span>
             </Link>
-            <p className="text-[11px] font-mono text-neutral-400 uppercase tracking-wider">
+            <p className="text-xs font-sans text-on-surface-variant uppercase tracking-wider">
               Delivered purchase required for verified badge
             </p>
           </div>
@@ -233,7 +233,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-secondary text-white font-mono text-xs font-bold flex items-center justify-center uppercase">
+                  <div className="w-8 h-8 rounded-full bg-secondary text-white font-sans text-xs font-bold flex items-center justify-center uppercase">
                     {(rev.userId?.name || "V")[0]}
                   </div>
                   <div>
@@ -242,7 +242,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
                         {rev.userId?.name || "Verified Customer"}
                       </span>
                       {rev.isVerifiedPurchase && (
-                        <span className="bg-emerald-50 text-emerald-800 border border-emerald-200/60 font-mono text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <span className="bg-emerald-50 text-emerald-800 border border-emerald-200/60 font-sans text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                           <span>Verified Purchase</span>
                         </span>
@@ -250,7 +250,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
                     </div>
                   </div>
                 </div>
-                <span className="text-xs text-neutral-400 font-mono">
+                <span className="text-xs text-on-surface-variant font-sans">
                   {new Date(rev.createdAt).toLocaleDateString("en-IN", {
                     day: "numeric",
                     month: "short",

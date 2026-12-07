@@ -41,6 +41,16 @@ import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { getProductFaqs } from "@/lib/seo";
 
+/** Capitalize each word of a raw DB color name at render time (e.g. "steel grey" -> "Steel Grey"). */
+function formatColorLabel(color: string): string {
+  return color
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
 interface Variant {
   _id?: string;
   size: string;
@@ -789,7 +799,7 @@ export function PDPClient({
                 isHeroImageLoading ? "opacity-100 delay-100" : "opacity-0 delay-0"
               }`}
             >
-              <Loader2 className="w-6 h-6 animate-spin text-neutral-500" />
+              <Loader2 className="w-6 h-6 animate-spin text-on-surface-variant" />
             </div>
             {/* Gradient overlay at bottom – subtle */}
             <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-black/5 to-transparent pointer-events-none rounded-b-xl" />
@@ -816,7 +826,7 @@ export function PDPClient({
             <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">
               <div className="relative group/wish flex items-center">
                 {isGuest && (
-                  <span className="pointer-events-none mr-2 hidden sm:inline-block whitespace-nowrap rounded-md bg-on-surface/90 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white opacity-0 shadow-md transition-opacity duration-150 group-hover/wish:opacity-100">
+                  <span className="pointer-events-none mr-2 hidden sm:inline-block whitespace-nowrap rounded-md bg-on-surface/90 px-2.5 py-1 font-sans text-xs font-semibold text-white opacity-0 shadow-md transition-opacity duration-150 group-hover/wish:opacity-100">
                     Sign in to save
                   </span>
                 )}
@@ -874,7 +884,7 @@ export function PDPClient({
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/login?redirect=${encodeURIComponent(currentProductPath)}&reason=wishlist`}
-                    className="rounded bg-surface px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-on-surface hover:bg-surface-container transition-colors"
+                    className="rounded bg-surface px-2.5 py-1 font-sans text-xs font-semibold text-on-surface hover:bg-surface-container transition-colors"
                   >
                     Sign In &rarr;
                   </Link>
@@ -964,16 +974,16 @@ export function PDPClient({
       {/* Product Details Column */}
       <div className="w-full lg:w-[48%] flex flex-col pt-1 lg:pt-4 pr-0 lg:pr-4 space-y-6">
         {/* Breadcrumb Bar */}
-        <div className="flex flex-wrap items-center gap-2 text-on-surface-variant font-mono text-xs uppercase tracking-wider">
-          <Link href="/" className="hover:text-primary transition-colors shrink-0">HOME</Link>
-          <span className="text-neutral-500 shrink-0">/</span>
-          <Link href="/shop" className="hover:text-primary transition-colors shrink-0">SHOP</Link>
+        <div className="flex flex-wrap items-center gap-2 text-on-surface-variant font-sans text-[13px]">
+          <Link href="/" className="hover:text-primary transition-colors shrink-0">Home</Link>
+          <span className="text-on-surface-variant shrink-0">/</span>
+          <Link href="/shop" className="hover:text-primary transition-colors shrink-0">Shop</Link>
           {product.category && typeof product.category === "object" && product.category.name && (
             <>
-              <span className="text-neutral-500 shrink-0">/</span>
+              <span className="text-on-surface-variant shrink-0">/</span>
               <Link
                 href={`/shop?category=${encodeURIComponent(product.category.slug || product.category.name)}`}
-                className="hover:text-primary transition-colors shrink-0 font-bold text-on-surface"
+                className="hover:text-primary transition-colors shrink-0 font-semibold text-on-surface"
               >
                 {product.category.name}
               </Link>
@@ -983,12 +993,12 @@ export function PDPClient({
 
         {/* Title & Ratings */}
         <div className="space-y-2 border-b border-outline-variant/30 pb-5">
-          <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-bold text-on-surface tracking-tight uppercase leading-tight">
+          <h1 className="font-headline-lg text-2xl sm:text-3xl lg:text-4xl font-semibold text-on-surface tracking-normal leading-tight">
             {product.name}
           </h1>
 
-          {(product.averageRating > 0 || product.fit || (product.gsm && product.gsm > 0)) && (
-            <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
+          {(product.averageRating > 0 || (product.gsm && product.gsm > 0)) && (
+            <div className="flex flex-wrap items-center gap-4 text-xs font-sans">
               {product.averageRating > 0 && (
                 <button
                   type="button"
@@ -997,18 +1007,13 @@ export function PDPClient({
                   aria-label="View customer reviews"
                 >
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <span className="font-bold">{product.averageRating.toFixed(1)}</span>
-                  <span className="text-neutral-500">({product.reviewCount || 0} reviews)</span>
+                  <span className="font-semibold text-on-surface">{product.averageRating.toFixed(1)}</span>
+                  <span className="text-on-surface-variant">({product.reviewCount || 0} reviews)</span>
                 </button>
               )}
-              {(product.fit || (product.gsm && product.gsm > 0)) && (
-                <span className="text-neutral-500 font-mono uppercase tracking-wider text-[11px]">
-                  {[
-                    product.fit ? `${product.fit.replace(/_/g, " ")} FIT` : null,
-                    product.gsm && product.gsm > 0 ? `${product.gsm} GSM` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" • ")}
+              {product.gsm && product.gsm > 0 && (
+                <span className="text-on-surface-variant font-sans text-xs">
+                  {product.gsm} GSM
                 </span>
               )}
             </div>
@@ -1017,28 +1022,28 @@ export function PDPClient({
 
         {/* Price Row */}
         <div className="flex items-baseline gap-3.5 pt-1">
-          <span className="font-mono text-3xl sm:text-4xl font-bold text-on-surface tracking-tight">
+          <span className="font-price-lg text-3xl sm:text-4xl font-bold text-on-surface tracking-tight tabular-nums">
             ₹{currentPrice.toLocaleString('en-IN')}
           </span>
           {displayMrp && displayMrp > currentPrice && (
-            <div className="flex items-center gap-2.5 font-mono">
-              <span className="text-neutral-500 line-through text-base">₹{displayMrp.toLocaleString('en-IN')}</span>
-              <span className="bg-emerald-100 text-emerald-800 text-xs px-2 py-0.5 rounded-xs font-bold">
-                {product.discount ? `${product.discount}% OFF` : `${Math.round(((displayMrp - currentPrice) / displayMrp) * 100)}% OFF`}
+            <div className="flex items-center gap-2.5 font-sans">
+              <span className="text-on-surface-variant line-through text-base tabular-nums">₹{displayMrp.toLocaleString('en-IN')}</span>
+              <span className="text-on-surface-variant text-xs font-semibold">
+                {product.discount ? `Save ${product.discount}%` : `Save ${Math.round(((displayMrp - currentPrice) / displayMrp) * 100)}%`}
               </span>
             </div>
           )}
-          <span className="font-mono text-neutral-500 text-xs ml-auto">(INCL. TAXES)</span>
+          <span className="font-sans text-on-surface-variant text-xs ml-auto">(Incl. taxes)</span>
         </div>
 
         {/* Color Selection - Dedicated Visual Tiles */}
         {colors.length > 0 && (
           <div className="space-y-3 pt-2">
-            <div className="flex justify-between items-center text-xs font-mono">
-              <span className="font-bold uppercase tracking-wider text-on-surface flex items-center gap-1.5">
-                SELECT COLOR: <span className="text-primary font-bold">{selectedColor}</span>
+            <div className="flex justify-between items-center text-xs font-sans">
+              <span className="font-semibold uppercase tracking-wider text-on-surface flex items-center gap-1.5">
+                Color: <span className="text-primary font-semibold normal-case tracking-normal">{formatColorLabel(selectedColor)}</span>
               </span>
-              <span className="text-on-surface-variant text-[11px] font-mono">
+              <span className="text-on-surface-variant text-xs font-sans">
                 {colors.length} {colors.length === 1 ? "Colorway" : "Colorways"}
               </span>
             </div>
@@ -1054,6 +1059,7 @@ export function PDPClient({
                   (v) => (v.color || "").trim().toLowerCase() === color.trim().toLowerCase() && v.images && v.images.length > 0
                 );
                 const colorThumbnail = colorVariant?.images?.[0] || product.images?.[0];
+                const displayColor = formatColorLabel(color);
 
                 return (
                   <button
@@ -1061,10 +1067,10 @@ export function PDPClient({
                     type="button"
                     onClick={() => handleColorChange(color)}
                     aria-busy={isSwitching}
-                    aria-label={`${color}, ${isSwitching ? "switching" : isSelected ? "selected" : "available"}`}
+                    aria-label={`${displayColor}, ${isSwitching ? "switching" : isSelected ? "selected" : "available"}`}
                     className={`group/tile relative flex items-center gap-2.5 p-2 rounded-lg border text-left transition-[border-color,background-color,box-shadow,transform] cursor-pointer ${
                       isSelected
-                        ? "border-on-surface bg-surface-container-high ring-2 ring-primary ring-offset-1 shadow-xs scale-[1.01]"
+                        ? "border-brand bg-surface-container-high ring-2 ring-brand ring-offset-1 shadow-xs scale-[1.01]"
                         : "border-outline-variant/60 bg-surface-container-lowest hover:border-on-surface hover:bg-surface-container-low"
                     } ${isSwitching ? "cursor-progress" : ""}`}
                   >
@@ -1073,7 +1079,7 @@ export function PDPClient({
                       {colorThumbnail ? (
                         <Image
                           src={optimizeCloudinaryUrl(colorThumbnail, 120)}
-                          alt={`${product.name} in ${color}`}
+                          alt={`${product.name} in ${displayColor}`}
                           fill
                           sizes="48px"
                           className="object-cover transition-transform group-hover/tile:scale-105"
@@ -1085,22 +1091,22 @@ export function PDPClient({
                       <span
                         className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border border-white shadow-xs"
                         style={{ backgroundColor: hex }}
-                        title={color}
+                        title={displayColor}
                       />
                     </div>
 
                     {/* Color Details */}
                     <div className="flex-1 min-w-0 pr-1">
-                      <p className={`text-xs font-bold leading-snug break-words ${isSelected ? "text-on-surface font-bold" : "text-on-surface"}`}>
-                        {color}
+                      <p className="text-xs font-semibold leading-snug break-words text-on-surface">
+                        {displayColor}
                       </p>
                       {isSwitching ? (
-                        <p className="text-[10px] font-mono mt-0.5 text-primary flex items-center gap-1">
+                        <p className="text-xs font-sans mt-0.5 text-primary flex items-center gap-1">
                           Switching…
                         </p>
                       ) : isSelected ? (
-                        <p className="text-[10px] font-mono mt-0.5 text-emerald-800 font-bold flex items-center gap-1">
-                          <Check className="w-3 h-3 stroke-[2.5]" />
+                        <p className="text-xs font-sans mt-0.5 text-brand font-semibold flex items-center gap-1">
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                           <span>Selected</span>
                         </p>
                       ) : null}
@@ -1121,16 +1127,16 @@ export function PDPClient({
 
         {/* Size Selection */}
         <div className="space-y-2.5 pt-2">
-          <div className="flex justify-between items-center text-xs font-mono">
-            <span className="font-bold uppercase tracking-wider text-on-surface">
-              SELECT SIZE:{" "}<span className="text-primary">{selectedSize}</span>
+          <div className="flex justify-between items-center text-xs font-sans">
+            <span className="font-semibold uppercase tracking-wider text-on-surface">
+              Select Size:{" "}<span className="text-primary">{selectedSize}</span>
             </span>
             <button
               type="button"
               onClick={() => setIsSizeGuideOpen(true)}
-              className="text-on-surface hover:text-neutral-500 font-mono text-xs flex items-center gap-1 hover:underline cursor-pointer uppercase font-bold"
+              className="text-on-surface hover:text-on-surface-variant font-sans text-xs flex items-center gap-1 hover:underline cursor-pointer uppercase font-semibold"
             >
-              <Ruler className="w-3.5 h-3.5" /> SIZE GUIDE
+              <Ruler className="w-3.5 h-3.5" /> Size Guide
             </button>
           </div>
 
@@ -1148,11 +1154,11 @@ export function PDPClient({
                   disabled={!isAvailable}
                   aria-busy={isSwitching}
                   onClick={() => handleSizeChange(size)}
-                  className={`py-2.5 rounded-md border font-mono text-xs transition-colors uppercase min-h-[48px] flex items-center justify-center ${
+                  className={`py-2.5 rounded-md border font-sans text-xs transition-colors uppercase min-h-[48px] flex items-center justify-center ${
                     isSelected
-                      ? "border-on-surface bg-on-surface text-white font-bold shadow-xs"
+                      ? "border-on-surface bg-on-surface text-white font-semibold shadow-xs"
                       : !isAvailable
-                        ? "border-outline-variant bg-surface-container-low text-tertiary line-through cursor-not-allowed"
+                        ? "border-outline-variant bg-surface-container-low text-on-surface-variant line-through cursor-not-allowed"
                         : "border-outline-variant/60 hover:border-on-surface text-on-surface bg-surface-container-lowest"
                   } ${isSwitching ? "disabled:cursor-progress" : ""}`}
                 >
@@ -1162,12 +1168,12 @@ export function PDPClient({
             })}
           </div>
           {selectedVariant && selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10 && (
-            <p className="text-amber-700 font-mono text-xs font-semibold">
+            <p className="text-amber-700 font-sans text-xs font-semibold">
               ONLY {selectedVariant.stock} UNITS LEFT IN STOCK
             </p>
           )}
           {selectedVariant && !isSelectedVariantAvailable && (
-            <p className="text-red-700 font-mono text-xs font-semibold">
+            <p className="text-red-700 font-sans text-xs font-semibold">
               CURRENTLY UNAVAILABLE FOR PURCHASE
             </p>
           )}
@@ -1178,14 +1184,14 @@ export function PDPClient({
           {/* Row 1: Quantity + Add to Cart / View Bag */}
           <div className="flex items-center gap-3">
             {/* Quantity Selector */}
-            <div className="flex items-center justify-between border-2 border-outline-variant/60 rounded-lg h-12 w-28 sm:w-32 bg-surface-container-lowest font-mono px-1 shrink-0">
+            <div className="flex items-center justify-between border-2 border-outline-variant/60 rounded-lg h-12 w-28 sm:w-32 bg-surface-container-lowest font-sans px-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setQuantity(Math.max(1, quantity - 1))}
                 className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors text-base"
                 aria-label="Decrease quantity"
               >-</button>
-              <span className="font-bold text-on-surface text-sm">{quantity}</span>
+              <span className="font-bold text-on-surface text-sm tabular-nums">{quantity}</span>
               <button
                 type="button"
                 onClick={() => setQuantity(selectedVariant && selectedVariant.stock !== undefined ? Math.min(selectedVariant.stock, quantity + 1) : quantity + 1)}
@@ -1199,7 +1205,7 @@ export function PDPClient({
               <button
                 type="button"
                 onClick={() => router.push("/cart")}
-                className="flex-1 h-12 font-mono uppercase tracking-wider font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 border-2 border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100 shadow-xs cursor-pointer"
+                className="flex-1 h-12 font-sans uppercase tracking-wider font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 border-2 border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100 shadow-xs cursor-pointer"
               >
                 <Check className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>IN BAG · VIEW CART</span>
@@ -1209,7 +1215,7 @@ export function PDPClient({
                 type="button"
                 onClick={handleAddToCart}
                 disabled={!selectedVariant || !isSelectedVariantAvailable || isCartLoading}
-                className="flex-1 h-12 font-mono uppercase tracking-wider font-bold text-xs rounded-lg active:scale-[0.98] transition-[background-color,opacity,transform] flex items-center justify-center gap-2 border-2 border-on-surface bg-surface text-on-surface hover:bg-surface-container-low disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-tertiary disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 h-12 font-sans uppercase tracking-wider font-bold text-xs rounded-lg active:scale-[0.98] transition-[background-color,opacity,transform] flex items-center justify-center gap-2 border-2 border-on-surface bg-on-surface text-surface hover:bg-on-surface/90 disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-on-surface-variant disabled:cursor-not-allowed cursor-pointer"
               >
                 {isCartLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1228,7 +1234,7 @@ export function PDPClient({
             type="button"
             onClick={handleBuyNow}
             disabled={!selectedVariant || !isSelectedVariantAvailable || isBuyNowLoading}
-            className="w-full h-12 bg-brand text-white font-mono uppercase tracking-wider font-bold text-xs rounded-lg hover:bg-brand-hover active:scale-[0.98] transition-[background-color,transform,opacity] flex items-center justify-center gap-2 shadow-sm disabled:bg-outline-variant disabled:text-on-surface-variant disabled:cursor-not-allowed cursor-pointer"
+            className="w-full h-12 bg-brand text-white font-sans uppercase tracking-wider font-bold text-xs rounded-lg hover:bg-brand-hover active:scale-[0.98] transition-[background-color,transform,opacity] flex items-center justify-center gap-2 shadow-sm disabled:bg-outline-variant disabled:text-on-surface-variant disabled:cursor-not-allowed cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             <span>
@@ -1239,7 +1245,7 @@ export function PDPClient({
                   : "BUY NOW · EXPRESS CHECKOUT →"}
             </span>
           </button>
-          <p className="text-center font-mono text-[11px] text-neutral-500 pt-2 leading-relaxed">
+          <p className="text-center font-sans text-xs text-on-surface-variant pt-2 leading-relaxed">
             No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
           </p>
         </div>
@@ -1263,10 +1269,10 @@ export function PDPClient({
                 type="button"
                 aria-selected={activeDetailsTab === tab.id}
                 onClick={() => setActiveDetailsTab(tab.id as typeof activeDetailsTab)}
-                className={`font-mono text-xs uppercase tracking-wider py-3 px-3 sm:px-4 border-b-2 font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`font-sans text-xs uppercase tracking-wider py-3 px-3 sm:px-4 border-b-2 font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   activeDetailsTab === tab.id
                     ? "border-on-surface text-on-surface"
-                    : "border-transparent text-tertiary hover:text-on-surface"
+                    : "border-transparent text-on-surface-variant hover:text-on-surface"
                 }`}
               >
                 {tab.label}
@@ -1290,38 +1296,38 @@ export function PDPClient({
 
             {activeDetailsTab === "specifications" && (
               <div role="tabpanel" className="pt-2 overflow-hidden">
-                <table className="w-full text-xs font-mono">
+                <table className="w-full text-xs font-sans">
                   <tbody className="divide-y divide-outline-variant/20">
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold w-1/3 sm:w-1/4">Fabric</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold w-1/3 sm:w-1/4">Fabric</td>
                       <td className="py-2.5 text-on-surface font-semibold">{product.fabric || "Textured Woven Cotton Blend"}</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Origin</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Origin</td>
                       <td className="py-2.5 text-on-surface font-semibold">Crafted in India</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Fit</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Fit</td>
                       <td className="py-2.5 text-on-surface font-semibold">{product.fit ? product.fit.replace(/_/g, " ") : "Tailored Regular Fit"}</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Inner Lining</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Inner Lining</td>
                       <td className="py-2.5 text-on-surface font-semibold">Full Inner Satin Lining</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Model</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Model</td>
                       <td className="py-2.5 text-on-surface font-semibold">6&apos;1&quot; (185 cm) wearing size L</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Closure</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Closure</td>
                       <td className="py-2.5 text-on-surface font-semibold">5-button placket</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Pockets</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Pockets</td>
                       <td className="py-2.5 text-on-surface font-semibold">3 (2 lower welt, 1 chest)</td>
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 text-neutral-500 uppercase font-bold">Occasion</td>
+                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Occasion</td>
                       <td className="py-2.5 text-on-surface font-semibold">Festive &amp; Formal Layering</td>
                     </tr>
                   </tbody>
@@ -1332,7 +1338,7 @@ export function PDPClient({
             {activeDetailsTab === "delivery" && (
               <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-4 pt-2">
                 <div>
-                  <h4 className="font-mono text-[11px] uppercase font-bold text-on-surface tracking-wider mb-1">
+                  <h4 className="font-sans text-xs uppercase font-bold text-on-surface tracking-wider mb-1">
                     Shipping &amp; Delivery
                   </h4>
                   <p>
@@ -1340,7 +1346,7 @@ export function PDPClient({
                   </p>
                 </div>
                 <div>
-                  <h4 className="font-mono text-[11px] uppercase font-bold text-on-surface tracking-wider mb-1">
+                  <h4 className="font-sans text-xs uppercase font-bold text-on-surface tracking-wider mb-1">
                     7-Day Easy Returns &amp; Exchanges
                   </h4>
                   <p>
@@ -1374,7 +1380,7 @@ export function PDPClient({
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2 h-2 rounded-full bg-on-surface" />
-              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500 font-bold">
+              <span className="font-sans text-xs uppercase tracking-[0.2em] text-on-surface-variant font-bold">
                 PRODUCT HELP &amp; ADVICE
               </span>
             </div>
@@ -1412,7 +1418,7 @@ export function PDPClient({
                   className="w-full p-5 sm:p-6 flex items-center justify-between text-left gap-4 cursor-pointer group"
                 >
                   <div className="flex flex-col gap-1.5 items-start text-left min-w-0 pr-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase font-bold tracking-wider text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-sm">
+                    <span className="inline-flex items-center gap-1.5 font-sans text-xs uppercase font-semibold tracking-wider text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-sm">
                       <TopicIcon className="w-3 h-3 text-on-surface-variant" />
                       <span>{topicLabel}</span>
                     </span>
@@ -1424,7 +1430,7 @@ export function PDPClient({
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-300 ${
                       isOpen
                         ? "rotate-180 bg-on-surface text-white"
-                        : "bg-surface-container text-tertiary group-hover:bg-on-surface group-hover:text-white"
+                        : "bg-surface-container text-on-surface-variant group-hover:bg-on-surface group-hover:text-white"
                     }`}
                   >
                     <ChevronDown className="w-4 h-4" />
@@ -1444,7 +1450,7 @@ export function PDPClient({
                         <div className="pt-1">
                           <Link
                             href="/support"
-                            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-on-surface hover:text-brand transition-colors"
+                            className="inline-flex items-center gap-1 font-sans text-xs font-bold text-on-surface hover:text-brand transition-colors"
                           >
                             <span>Still unsure? Contact sizing desk →</span>
                           </Link>
@@ -1477,13 +1483,13 @@ export function PDPClient({
           role="status"
           className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-on-surface px-3 py-2 text-white max-w-lg mx-auto"
         >
-          <span className="text-[11px] font-body-sm">
+          <span className="text-xs font-body-sm">
             Sign in to save this piece to your wishlist.
           </span>
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href={`/login?redirect=${encodeURIComponent(currentProductPath)}&reason=wishlist`}
-              className="rounded bg-surface px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-on-surface"
+              className="rounded bg-surface px-2.5 py-1 font-sans text-xs font-semibold text-on-surface"
             >
               Sign In &rarr;
             </Link>
@@ -1491,7 +1497,7 @@ export function PDPClient({
               type="button"
               onClick={() => setShowGuestWishlistPrompt(false)}
               aria-label="Dismiss sign in notice"
-              className="p-0.5 text-neutral-400 hover:text-white"
+              className="p-0.5 text-white/80 hover:text-white"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1501,20 +1507,20 @@ export function PDPClient({
       <div className="flex items-center justify-between gap-3 max-w-lg mx-auto">
         {/* Price & Selection summary */}
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-1.5 font-mono">
-            <span className="font-bold text-on-surface text-base sm:text-lg">
+          <div className="flex items-baseline gap-1.5 font-price-lg">
+            <span className="font-bold text-on-surface text-base sm:text-lg tabular-nums">
               ₹{currentPrice.toLocaleString("en-IN")}
             </span>
             {displayMrp && displayMrp > currentPrice && (
-              <span className="text-[11px] text-neutral-500 line-through">
+              <span className="text-xs font-sans text-on-surface-variant line-through tabular-nums">
                 ₹{displayMrp.toLocaleString("en-IN")}
               </span>
             )}
           </div>
-          <p className="font-mono text-[10px] text-neutral-500 uppercase truncate flex items-center gap-1">
+          <p className="font-sans text-xs text-on-surface-variant truncate flex items-center gap-1">
             {pendingSwitch && <Loader2 className="w-3 h-3 animate-spin text-primary shrink-0" />}
             <span className="truncate">
-              {selectedColor} · {selectedSize ? `SIZE ${selectedSize}` : "SELECT SIZE"}
+              {formatColorLabel(selectedColor)} · {selectedSize ? `Size ${selectedSize}` : "Select Size"}
             </span>
           </p>
         </div>
@@ -1525,7 +1531,7 @@ export function PDPClient({
             <button
               type="button"
               onClick={() => router.push("/cart")}
-              className="h-11 px-3 sm:px-4 bg-emerald-50 border border-emerald-600 text-emerald-950 font-mono text-[11px] uppercase tracking-wider font-bold rounded-lg hover:bg-emerald-100 active:scale-95 transition-[background-color,transform] flex items-center justify-center gap-1.5 cursor-pointer"
+              className="h-11 px-3 sm:px-4 bg-emerald-50 border border-emerald-600 text-emerald-950 font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-emerald-100 active:scale-95 transition-[background-color,transform] flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5 text-emerald-600" />
               <span>IN BAG</span>
@@ -1535,7 +1541,7 @@ export function PDPClient({
               type="button"
               onClick={handleAddToCart}
               disabled={!selectedVariant || !isSelectedVariantAvailable || isCartLoading}
-              className="h-11 px-3 sm:px-4 bg-surface border border-on-surface text-on-surface font-mono text-[11px] uppercase tracking-wider font-bold rounded-lg hover:bg-surface-container-low active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-tertiary cursor-pointer"
+              className="h-11 px-3 sm:px-4 bg-on-surface border border-on-surface text-surface font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-on-surface/90 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-on-surface-variant cursor-pointer"
             >
               {isCartLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShoppingBag className="w-3.5 h-3.5" />}
               <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}</span>
@@ -1546,7 +1552,7 @@ export function PDPClient({
             type="button"
             onClick={handleBuyNow}
             disabled={!selectedVariant || !isSelectedVariantAvailable || isBuyNowLoading}
-            className="h-11 px-4 sm:px-5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-outline-variant disabled:text-on-surface-variant cursor-pointer"
+            className="h-11 px-4 sm:px-5 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-outline-variant disabled:text-on-surface-variant cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
             <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "BUY NOW"}</span>

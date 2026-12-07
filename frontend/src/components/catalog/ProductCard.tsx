@@ -322,13 +322,13 @@ export function ProductCard({
             className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-2 rounded-md bg-on-surface/95 px-2.5 py-2 text-white shadow-lg backdrop-blur-md"
           >
             <div className="min-w-0 flex-1">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider leading-tight">
+              <p className="font-sans text-xs font-bold uppercase tracking-wider leading-tight">
                 Sign in to save
               </p>
               <Link
                 href={`/login?redirect=${encodeURIComponent(targetUrl)}&reason=wishlist`}
                 prefetch={false}
-                className="inline-block font-mono text-[10px] text-primary underline underline-offset-2 font-bold mt-0.5 hover:text-white"
+                className="inline-block font-sans text-xs text-primary underline underline-offset-2 font-bold mt-0.5 hover:text-white"
               >
                 Sign in &rarr;
               </Link>
@@ -337,7 +337,7 @@ export function ProductCard({
               type="button"
               onClick={() => setShowGuestWishlistHint(false)}
               aria-label="Dismiss wishlist sign-in prompt"
-              className="p-1 text-neutral-400 hover:text-white shrink-0"
+              className="p-1 text-white/80 hover:text-white shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -463,7 +463,7 @@ export function ProductCard({
           pendingHref ? "opacity-100 delay-150" : "opacity-0"
         }`}
       >
-        <span className="flex items-center gap-2 rounded-full bg-on-surface/90 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white shadow-lg">
+        <span className="flex items-center gap-2 rounded-full bg-on-surface/90 px-3 py-1.5 font-sans text-xs font-bold uppercase tracking-wider text-white shadow-lg">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Loading
         </span>

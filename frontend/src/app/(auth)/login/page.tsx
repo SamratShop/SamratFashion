@@ -186,13 +186,13 @@ function LoginForm() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">
+            <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">
               VIRASAT CLUB
             </p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               SIGN IN
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
+            <p className="text-xs font-sans text-on-surface-variant">
               ACCESS YOUR BAG, WISHLIST &amp; ORDERS
             </p>
           </div>
@@ -209,14 +209,14 @@ function LoginForm() {
               <span className="w-full border-t border-outline-variant/40" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
+              <span className="bg-surface-container-lowest px-2 text-on-surface-variant font-sans">
                 or continue with email
               </span>
             </div>
           </div>
 
           {showContextMessage && (
-            <p className="text-center text-xs text-muted-foreground">
+            <p className="text-center text-xs text-on-surface-variant">
               {isExpired
                 ? "Your session expired. Sign in again to continue shopping."
                 : contextMessage}
@@ -239,7 +239,7 @@ function LoginForm() {
                 type="email"
                 autoComplete="email"
                 placeholder="name@example.com"
-                className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 {...register("email")}
               />
               {errors.email && (
@@ -265,14 +265,14 @@ function LoginForm() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   placeholder="••••••••"
-                  className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
+                  className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm ring-offset-background placeholder:text-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
                   {...register("password")}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-foreground"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -290,13 +290,13 @@ function LoginForm() {
               onError={(message) => setApiError(message)}
             />
 
-            <Button type="submit" variant="cobalt" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs" disabled={isLoading}>
+            <Button type="submit" variant="cobalt" className="w-full h-11 font-sans uppercase tracking-wider font-bold text-xs" disabled={isLoading}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Sign In
             </Button>
           </form>
 
-          <div className="mt-4 text-center text-sm text-muted-foreground">
+          <div className="mt-4 text-center text-sm text-on-surface-variant">
             Don&apos;t have an account?{" "}
             <Link
               href={registerHref}

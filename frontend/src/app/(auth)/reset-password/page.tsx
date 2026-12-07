@@ -110,11 +110,11 @@ function ResetPasswordForm() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-8 space-y-6">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
+            <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               NEW PASSWORD
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
+            <p className="text-xs font-sans text-on-surface-variant">
               CHOOSE A STRONG NEW PASSWORD FOR YOUR ACCOUNT
             </p>
           </div>
@@ -124,7 +124,7 @@ function ResetPasswordForm() {
               <div className="p-4 bg-green-50 text-green-700 border border-green-200 rounded-md text-sm">
                 {successMessage}
               </div>
-              <p className="text-sm text-muted-foreground">Redirecting to login...</p>
+              <p className="text-sm text-on-surface-variant">Redirecting to login...</p>
             </div>
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -166,7 +166,7 @@ function ResetPasswordForm() {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-foreground"
                     disabled={!hasToken}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

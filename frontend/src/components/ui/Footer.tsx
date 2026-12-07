@@ -23,7 +23,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
               <Truck className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">Free Express Shipping</p>
+              <p className="font-sans text-xs uppercase font-bold text-inverse-on-surface leading-tight">Free Express Shipping</p>
               <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">{formatFreeShippingRule(freeShippingThreshold)}</p>
             </div>
           </div>
@@ -32,7 +32,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
               <Shirt className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">Tailored Craftsmanship</p>
+              <p className="font-sans text-xs uppercase font-bold text-inverse-on-surface leading-tight">Tailored Craftsmanship</p>
               <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">Structured fit &amp; breathable weaves</p>
             </div>
           </div>
@@ -41,7 +41,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
               <ShieldCheck className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">7-Day Easy Returns</p>
+              <p className="font-sans text-xs uppercase font-bold text-inverse-on-surface leading-tight">7-Day Easy Returns</p>
               <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">Doorstep pickup &amp; easy returns</p>
             </div>
           </div>
@@ -50,7 +50,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
               <Lock className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-inverse-on-surface" />
             </div>
             <div className="min-h-[34px] sm:min-h-[40px] flex flex-col justify-center">
-              <p className="font-mono text-[10px] sm:text-xs uppercase font-bold text-inverse-on-surface leading-tight">Secure Payments</p>
+              <p className="font-sans text-xs uppercase font-bold text-inverse-on-surface leading-tight">Secure Payments</p>
               <p className="text-[10px] sm:text-[12px] text-secondary-fixed-dim mt-0.5 leading-tight">Razorpay encrypted checkout</p>
             </div>
           </div>
@@ -91,7 +91,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
               <Clock className="w-3.5 h-3.5 text-secondary-fixed-dim/80 shrink-0" />
               <span>Mon–Sat, 10:00 AM – 7:00 PM IST</span>
             </p>
-            <p className="flex items-center gap-2 text-secondary-fixed-dim font-mono text-[11px]">
+            <p className="flex items-center gap-2 text-secondary-fixed-dim font-sans text-xs">
               <MapPin className="w-3.5 h-3.5 text-secondary-fixed-dim shrink-0" />
               <span>VIRASAT CLUB &bull; RAEBARELI, LUCKNOW, INDIA</span>
             </p>
@@ -99,7 +99,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
         </div>
 
         <div className="col-span-1 md:col-span-2 flex flex-col gap-2 md:gap-2.5">
-          <h3 className="font-mono text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">COLLECTIONS</h3>
+          <h3 className="font-sans text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">COLLECTIONS</h3>
           {filteredCategories.length > 0 ? (
             filteredCategories.slice(0, 5).map((cat) => (
               <Link
@@ -114,7 +114,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
           <Link href="/shop" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">All Collections</Link>
         </div>
         <div className="col-span-1 md:col-span-2 flex flex-col gap-2 md:gap-2.5">
-          <h3 className="font-mono text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">CUSTOMER CARE</h3>
+          <h3 className="font-sans text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">CUSTOMER CARE</h3>
           <Link href="/support" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Contact Us</Link>
           <Link href="/support#about" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">About Us</Link>
           <Link href="/offers" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Special Offers &amp; Deals</Link>
@@ -123,7 +123,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
           <Link href="/support" className="text-secondary-fixed-dim hover:text-white transition-colors text-xs">Help &amp; FAQs</Link>
         </div>
         <div className="col-span-2 md:col-span-4 flex flex-col gap-2.5 md:gap-3">
-          <h3 className="font-mono text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">STAY UPDATED</h3>
+          <h3 className="font-sans text-xs uppercase text-inverse-on-surface font-bold tracking-wider mb-0.5 md:mb-1">STAY UPDATED</h3>
           <p className="text-xs text-secondary-fixed-dim leading-relaxed">
             Join our mailing list for new arrivals, festive edits, and seasonal offers from Virasat Club.
           </p>
@@ -137,10 +137,10 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
           </p>
         </div>
         <div className="col-span-2 md:col-span-12 mt-2 md:mt-8 pt-5 md:pt-6 border-t border-on-secondary-fixed-variant/50 flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4 text-xs text-secondary-fixed-dim text-center md:text-left">
-          <p className="font-mono text-[11px]">
+          <p className="font-sans text-xs">
             &copy; {new Date().getFullYear()} VIRASAT CLUB. ALL RIGHTS RESERVED.
           </p>
-          <div className="flex flex-wrap justify-center md:justify-end gap-x-4 gap-y-2 sm:gap-6 font-mono text-[11px]">
+          <div className="flex flex-wrap justify-center md:justify-end gap-x-4 gap-y-2 sm:gap-6 font-sans text-xs">
             <Link href="/support#about" aria-label="About Virasat Club brand" className="hover:text-white transition-colors">About Us</Link>
             <Link href="/support" aria-label="Contact Virasat Club support" className="hover:text-white transition-colors">Contact Us</Link>
             <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>

@@ -388,8 +388,8 @@ export function OrdersClient() {
       >
         {/* Order Summary Top Bar */}
         <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs">
-            <span className="font-bold text-on-surface text-sm tracking-tight whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-sans text-xs">
+            <span className="font-mono font-bold text-on-surface text-sm tracking-tight whitespace-nowrap">
               #{order.orderNumber}
             </span>
             <span aria-hidden="true" className="text-outline">·</span>
@@ -413,13 +413,13 @@ export function OrdersClient() {
           <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-outline-variant/30">
             <div className="flex flex-wrap items-center gap-1.5">
               {order.status === "CONFIRMED" ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-brand/10 text-brand border border-brand/20">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-sans text-xs font-bold uppercase tracking-wider bg-brand/10 text-brand border border-brand/20">
                   <PackageCheck className="w-3.5 h-3.5 shrink-0" />
                   <span>Packed &amp; ready to ship</span>
                 </span>
               ) : (
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[primaryStatus.tone]}`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-sans text-xs font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[primaryStatus.tone]}`}
                 >
                   <StatusIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{primaryStatus.label}</span>
@@ -428,7 +428,7 @@ export function OrdersClient() {
               {statusBadges.slice(1).map((badge) => (
                 <span
                   key={badge.key}
-                  className={`inline-flex items-center px-2 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[badge.tone]}`}
+                  className={`inline-flex items-center px-2 py-1 rounded-full font-sans text-xs font-bold uppercase tracking-wider border ${ORDER_STATUS_TONE_CLASSES[badge.tone]}`}
                 >
                   {badge.label}
                 </span>
@@ -437,7 +437,7 @@ export function OrdersClient() {
 
             <button
               onClick={() => router.push(`/account/orders/${order._id}`)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-on-surface text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] shrink-0 min-h-[36px] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-on-surface text-white font-sans text-xs uppercase tracking-wider font-bold hover:bg-brand transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] shrink-0 min-h-[36px] cursor-pointer"
               aria-label={`View details for order ${order.orderNumber}`}
             >
               <span>{presentation.detailsCtaLabel}</span>
@@ -471,13 +471,13 @@ export function OrdersClient() {
                     {item.productName}
                   </h3>
                   <div className="flex items-baseline gap-1.5 shrink-0 sm:pt-0.5">
-                    <span className="font-mono text-xs sm:text-sm font-bold text-on-surface tabular-nums">
+                    <span className="font-sans text-xs sm:text-sm font-bold text-on-surface tabular-nums">
                       ₹{item.lineTotal.toLocaleString("en-IN")}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 font-mono text-xs text-on-surface-variant mt-2 flex-wrap">
+                <div className="flex items-center gap-2 font-sans text-xs text-on-surface-variant mt-2 flex-wrap">
                   {item.selectedSize && (
                     <span className="bg-surface-container-high px-2 py-0.5 rounded text-[11px] font-bold text-on-surface">
                       Size: {item.selectedSize}
@@ -495,7 +495,7 @@ export function OrdersClient() {
                 </div>
 
                 {item.isCustomized && (
-                  <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand/10 text-brand font-mono text-[10px] uppercase font-bold border border-brand/20">
+                  <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand/10 text-brand font-sans text-xs uppercase font-bold border border-brand/20">
                     <Sparkles className="w-3 h-3 text-brand" />
                     <span>Custom Graphic Print</span>
                   </div>
@@ -506,7 +506,7 @@ export function OrdersClient() {
         </div>
 
         {/* Price Breakdown: Reconciles Item Price with Order Total / Total Paid */}
-        <div className="px-4 sm:px-5 py-3 bg-surface-container-low/35 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-x-6 gap-y-1.5 text-xs font-mono">
+        <div className="px-4 sm:px-5 py-3 bg-surface-container-low/35 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-x-6 gap-y-1.5 text-xs font-sans">
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-4 gap-y-1.5 text-on-surface-variant tabular-nums">
             <div className="flex items-center gap-1.5">
               <span className="text-on-surface-variant">Item total:</span>
@@ -599,7 +599,7 @@ export function OrdersClient() {
         </div>
 
         {/* Card Footer Logistics & Fulfilment State */}
-        <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-mono">
+        <div className="px-4 sm:px-5 py-3.5 bg-surface-container-low/50 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-sans">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
             <div className="flex items-center gap-2 text-on-surface font-semibold min-w-0">
               {primaryStatus.key === "PAYMENT_FAILED" || primaryStatus.key === "CANCELLED" ? (
@@ -669,14 +669,14 @@ export function OrdersClient() {
               return (
                 <div
                   key={tab.href}
-                  className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider min-h-[40px] ${
+                  className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-sans text-xs font-bold uppercase tracking-wider min-h-[40px] ${
                     tab.active ? "bg-on-surface text-white" : "text-on-surface-variant"
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0 opacity-70" />
                   <span>{tab.label}</span>
                   {tab.active && (
-                    <span className="bg-white/20 text-white text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block">
+                    <span className="bg-white/20 text-white text-xs px-1.5 py-0.2 rounded-full font-sans min-w-[20px] text-center inline-block">
                       {orders.length > 0 ? orders.length : <span className="inline-block w-2.5 h-2 bg-white/40 rounded-full" />}
                     </span>
                   )}
@@ -707,9 +707,9 @@ export function OrdersClient() {
               <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="h-5 w-24 bg-surface-container rounded" />
-                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <span className="text-on-surface-variant" aria-hidden="true">·</span>
                   <div className="h-4 w-20 bg-surface-container rounded" />
-                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <span className="text-on-surface-variant" aria-hidden="true">·</span>
                   <div className="h-4 w-28 bg-surface-container rounded" />
                 </div>
                 <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
@@ -752,7 +752,7 @@ export function OrdersClient() {
               <Link
                 key={tab.href}
                 href={tab.href}
-                className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider transition-all min-h-[40px] ${
+                className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-sans text-xs font-bold uppercase tracking-wider transition-all min-h-[40px] ${
                   isActive
                     ? "bg-on-surface text-white shadow-xs"
                     : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
@@ -761,7 +761,7 @@ export function OrdersClient() {
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
                 {isActive && (
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block tabular-nums ${
+                  <span className={`text-xs px-1.5 py-0.2 rounded-full font-sans min-w-[20px] text-center inline-block tabular-nums ${
                     activeOrderCount > 0 ? "bg-white/20 text-white" : "bg-transparent text-transparent"
                   }`}>
                     {activeOrderCount > 0 ? activeOrderCount : ""}
@@ -786,7 +786,7 @@ export function OrdersClient() {
               {isLoading ? (
                 <span className="h-5 w-20 bg-surface-container rounded-md inline-block animate-pulse" />
               ) : activeOrderCount > 0 ? (
-                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
+                <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums">
                   {activeOrderCount} {activeOrderCount === 1 ? "Order" : "Orders"}
                 </span>
               ) : null}
@@ -815,7 +815,7 @@ export function OrdersClient() {
                       setStatusFilter(filterKey);
                       setVisibleCount(INITIAL_VISIBLE_COUNT);
                     }}
-                    className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shrink-0 ${
+                    className={`px-3 py-1.5 rounded-lg font-sans text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 shrink-0 ${
                       isSelected
                         ? "bg-on-surface text-white shadow-xs"
                         : "bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
@@ -823,7 +823,7 @@ export function OrdersClient() {
                   >
                     <span>{label}</span>
                     <span
-                      className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                      className={`text-xs px-1.5 py-0.2 rounded-full font-sans ${
                         isSelected ? "bg-white/20 text-white" : "bg-surface-container-high text-on-surface-variant"
                       }`}
                     >
@@ -844,7 +844,7 @@ export function OrdersClient() {
                   setVisibleCount(INITIAL_VISIBLE_COUNT);
                 }}
                 placeholder="Search order # or item name..."
-                className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/60 rounded-lg text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none focus:border-brand focus:bg-surface-container-lowest transition-colors"
+                className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/60 rounded-lg text-xs font-sans text-on-surface placeholder:text-outline focus:outline-none focus:border-brand focus:bg-surface-container-lowest transition-colors"
               />
               <Search className="w-3.5 h-3.5 text-outline absolute left-3 top-2.5 pointer-events-none" />
               {searchQuery && (
@@ -860,7 +860,7 @@ export function OrdersClient() {
           </div>
 
           {/* Clean Order View Count */}
-          <div className="flex items-center justify-between text-xs font-mono text-on-surface-variant pt-1">
+          <div className="flex items-center justify-between text-xs font-sans text-on-surface-variant pt-1">
             <div>
               <span>
                 Showing {Math.min(visibleOrders.length, primaryOrders.length)} of {primaryOrders.length} {primaryOrders.length === 1 ? "order" : "orders"}
@@ -892,9 +892,9 @@ export function OrdersClient() {
               <div className="p-4 sm:p-5 bg-surface-container-low/70 border-b border-outline-variant/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="h-5 w-24 bg-surface-container rounded" />
-                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <span className="text-on-surface-variant" aria-hidden="true">·</span>
                   <div className="h-4 w-20 bg-surface-container rounded" />
-                  <span className="text-neutral-300" aria-hidden="true">·</span>
+                  <span className="text-on-surface-variant" aria-hidden="true">·</span>
                   <div className="h-4 w-28 bg-surface-container rounded" />
                 </div>
                 <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
@@ -938,20 +938,20 @@ export function OrdersClient() {
               When you order tailored Nehru jackets or menswear from Virasat Club, your live delivery tracking, garments specs, and official GST invoices will be ready right here.
             </p>
           </div>
-          <div className="p-4 bg-surface-container-low/80 rounded-xl border border-outline-variant/40 text-xs text-on-surface-variant space-y-2 text-left font-mono">
+          <div className="p-4 bg-surface-container-low/80 rounded-xl border border-outline-variant/40 text-xs text-on-surface-variant space-y-2 text-left font-sans">
             <div className="flex items-start gap-2">
               <Clock className="w-4 h-4 text-brand shrink-0 mt-0.5" />
               <p className="text-[11px] sm:text-xs leading-relaxed text-on-surface-variant">
                 <strong className="text-on-surface font-bold">Just placed an order?</strong> Orders can take a few minutes to appear after payment while your bank verifies the transaction.
               </p>
             </div>
-            <div className="pt-2 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-tertiary">
+            <div className="pt-2 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-on-surface-variant">
               <span>Need help with an order?</span>
               <div className="flex items-center gap-3 text-on-surface font-bold">
                 <a href={`mailto:${SITE_CONFIG.email}`} className="hover:text-brand transition-colors underline">
                   {SITE_CONFIG.email}
                 </a>
-                <span aria-hidden="true" className="text-tertiary">·</span>
+                <span aria-hidden="true" className="text-on-surface-variant">·</span>
                 <a href={`tel:${SITE_CONFIG.telephone}`} className="hover:text-brand transition-colors">
                   {SITE_CONFIG.telephone}
                 </a>
@@ -961,7 +961,7 @@ export function OrdersClient() {
           <div className="pt-1">
             <Link
               href="/shop"
-              className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-all shadow-sm active:scale-98 min-h-[44px]"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-all shadow-sm active:scale-98 min-h-[44px]"
             >
               <span>Explore Collection</span>
               <ArrowRight className="w-4 h-4" />
@@ -971,7 +971,7 @@ export function OrdersClient() {
       ) : filteredOrders.length === 0 ? (
         /* No Search Matches */
         <div className="text-center py-12 px-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl max-w-md mx-auto shadow-xs space-y-3">
-          <Search className="w-8 h-8 text-tertiary mx-auto mb-1 stroke-[1.5]" />
+          <Search className="w-8 h-8 text-on-surface-variant mx-auto mb-1 stroke-[1.5]" />
           <h3 className="font-headline-sm text-base font-bold text-on-surface uppercase tracking-tight">
             No Matching Orders Found
           </h3>
@@ -983,7 +983,7 @@ export function OrdersClient() {
               setStatusFilter("ALL");
               setSearchQuery("");
             }}
-            className="px-4 py-2 bg-on-surface text-white font-mono text-xs font-bold uppercase rounded-lg hover:bg-brand transition-colors"
+            className="px-4 py-2 bg-on-surface text-white font-sans text-xs font-bold uppercase rounded-lg hover:bg-brand transition-colors"
           >
             Clear Search &amp; Filters
           </button>
@@ -1003,7 +1003,7 @@ export function OrdersClient() {
               <div className="pt-1">
                 <Link
                   href="/shop"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
                 >
                   <span>Browse Shop</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1034,7 +1034,7 @@ export function OrdersClient() {
 
               <button
                 onClick={handleViewAllClick}
-                className="w-full sm:w-auto px-6 py-3.5 bg-on-surface hover:bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-xl transition-all shadow-sm active:scale-98 flex items-center justify-center gap-2 min-h-[44px] shrink-0"
+                className="w-full sm:w-auto px-6 py-3.5 bg-on-surface hover:bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-xl transition-all shadow-sm active:scale-98 flex items-center justify-center gap-2 min-h-[44px] shrink-0"
               >
                 <span>View All Orders ({primaryOrders.length})</span>
                 <ChevronDown className="w-4 h-4" />
@@ -1049,21 +1049,21 @@ export function OrdersClient() {
                 /* Lazy loading spinner card */
                 <div className="p-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xs flex items-center justify-center gap-3 text-on-surface-variant animate-pulse">
                   <Loader2 className="w-5 h-5 animate-spin text-on-surface" />
-                  <span className="font-mono text-xs font-bold uppercase tracking-wider">
+                  <span className="font-sans text-xs font-bold uppercase tracking-wider">
                     Loading more orders ({visibleOrders.length} of {primaryOrders.length})...
                   </span>
                 </div>
               ) : hasMoreOrders ? (
                 /* Sentinel in waiting state */
                 <div className="text-center py-4">
-                  <span className="font-mono text-xs text-neutral-500 uppercase tracking-widest">
+                  <span className="font-sans text-xs text-on-surface-variant uppercase tracking-widest">
                     Scroll down for more orders...
                   </span>
                 </div>
               ) : (
                 /* All orders loaded message */
                 <div className="p-6 bg-surface-container-low/70 border border-outline-variant/30 rounded-2xl text-center space-y-2">
-                  <div className="inline-flex items-center gap-1.5 text-emerald-700 font-mono text-xs font-bold uppercase tracking-wider">
+                  <div className="inline-flex items-center gap-1.5 text-emerald-700 font-sans text-xs font-bold uppercase tracking-wider">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>All {primaryOrders.length} Orders Loaded</span>
                   </div>
@@ -1073,7 +1073,7 @@ export function OrdersClient() {
                   <div className="pt-2">
                     <button
                       onClick={handleCollapseClick}
-                      className="px-4 py-2 border border-outline-variant/60 hover:bg-surface-container font-mono text-xs font-bold uppercase text-neutral-700 rounded-lg transition-colors inline-flex items-center gap-1.5"
+                      className="px-4 py-2 border border-outline-variant/60 hover:bg-surface-container font-sans text-xs font-bold uppercase text-neutral-700 rounded-lg transition-colors inline-flex items-center gap-1.5"
                     >
                       <ChevronUp className="w-3.5 h-3.5" />
                       <span>Collapse to Recent 5</span>
@@ -1094,15 +1094,15 @@ export function OrdersClient() {
                 className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-surface-container-low border border-outline-variant/40 rounded-xl text-left hover:bg-surface-container transition-[background-color,transform] duration-150 ease-out active:scale-[0.99] cursor-pointer"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Clock className="w-4 h-4 text-neutral-500 shrink-0" />
-                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-on-surface">
+                  <Clock className="w-4 h-4 text-on-surface-variant shrink-0" />
+                  <span className="font-sans text-xs font-bold uppercase tracking-wider text-on-surface">
                     Expired Payment Attempts
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-mono text-[10px] font-bold tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-sans text-xs font-bold tabular-nums">
                     {expiredAttempts.length}
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-on-surface-variant shrink-0">
+                <span className="inline-flex items-center gap-1 font-sans text-xs font-bold uppercase text-on-surface-variant shrink-0">
                   <span>{showExpiredAttempts ? "Hide" : "Show"}</span>
                   {showExpiredAttempts ? (
                     <ChevronUp className="w-4 h-4" />

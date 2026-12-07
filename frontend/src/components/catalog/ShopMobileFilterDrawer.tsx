@@ -78,7 +78,7 @@ export function ShopMobileFilterDrawer({
                   Filter Drops
                 </h2>
                 {activeFiltersCount > 0 && (
-                  <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-mono font-bold leading-none">
+                  <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary text-xs font-sans font-bold leading-none">
                     {activeFiltersCount}
                   </span>
                 )}
@@ -104,7 +104,7 @@ export function ShopMobileFilterDrawer({
                 <button
                   type="button"
                   onClick={onClearAll}
-                  className="flex-1 py-2.5 border border-outline-variant/60 rounded-lg font-mono text-xs font-bold uppercase tracking-wider text-on-surface hover:bg-surface-container active:scale-95 transition-all"
+                  className="flex-1 py-2.5 border border-outline-variant/60 rounded-lg font-sans text-xs font-bold uppercase tracking-wider text-on-surface hover:bg-surface-container active:scale-95 transition-all"
                 >
                   Reset All
                 </button>
@@ -112,7 +112,7 @@ export function ShopMobileFilterDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 py-2.5 bg-brand text-white rounded-lg font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-95 transition-all shadow-xs"
+                className="flex-1 py-2.5 bg-brand text-white rounded-lg font-sans text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-95 transition-all shadow-xs"
               >
                 View Drops
               </button>

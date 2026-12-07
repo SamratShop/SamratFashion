@@ -65,7 +65,7 @@
 
   --font-body-md: var(--font-inter);
   --font-body-sm: var(--font-inter);
-  --font-label-caps: var(--font-jetbrains-mono);
+  --font-label-caps: var(--font-inter);
   --font-headline-sm: var(--font-hanken-grotesk);
   --font-headline-lg: var(--font-hanken-grotesk);
   --font-display-lg: var(--font-hanken-grotesk);
@@ -148,10 +148,10 @@
     font-weight: 700;
   }
   .editorial-tag {
-    font-family: var(--font-jetbrains-mono), monospace;
+    font-family: var(--font-inter), sans-serif;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     font-weight: 700;
   }
   .hairline-border {

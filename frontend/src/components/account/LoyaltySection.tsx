@@ -91,7 +91,7 @@ export function LoyaltySection() {
               <Award className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-label-caps uppercase text-on-surface-variant font-bold">
+              <p className="text-xs font-sans uppercase text-on-surface-variant font-bold">
                 Reward Points Balance
               </p>
               <div className="flex items-baseline gap-2 mt-0.5">
@@ -147,7 +147,7 @@ export function LoyaltySection() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-on-surface">{item.reason}</span>
                           {item.orderNumber && (
-                            <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">
+                            <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">
                               #{item.orderNumber}
                             </span>
                           )}

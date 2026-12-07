@@ -153,7 +153,7 @@ export default function AdminLoginPage() {
               {/* Email */}
               <div className="flex flex-col gap-1.5">
                 <label
-                  className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider"
+                  className="font-sans text-label-caps text-on-surface-variant uppercase tracking-wider"
                   htmlFor="admin-email"
                 >
                   Email Address
@@ -178,14 +178,14 @@ export default function AdminLoginPage() {
               <div className="flex flex-col gap-1.5">
                 <div className="flex justify-between items-center">
                   <label
-                    className="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-wider"
+                    className="font-sans text-label-caps text-on-surface-variant uppercase tracking-wider"
                     htmlFor="admin-password"
                   >
                     Password
                   </label>
                   <Link
                     href="/forgot-password"
-                    className="text-xs font-mono text-neutral-600 hover:text-neutral-950 hover:underline"
+                    className="text-xs font-sans text-neutral-600 hover:text-neutral-950 hover:underline"
                   >
                     Forgot password?
                   </Link>
@@ -227,7 +227,7 @@ export default function AdminLoginPage() {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="mt-2 w-full flex items-center justify-center gap-2 py-3 bg-primary text-on-primary font-label-caps text-label-caps rounded-lg hover:opacity-90 transition-[opacity,transform] active:scale-[0.97] disabled:opacity-60 shadow-[0_4px_16px_rgba(0,74,198,0.3)] cursor-pointer"
+                className="mt-2 w-full flex items-center justify-center gap-2 py-3 bg-primary text-on-primary font-sans text-label-caps rounded-lg hover:opacity-90 transition-[opacity,transform] active:scale-[0.97] disabled:opacity-60 shadow-[0_4px_16px_rgba(0,74,198,0.3)] cursor-pointer"
               >
                 {isLoading ? (
                   <>

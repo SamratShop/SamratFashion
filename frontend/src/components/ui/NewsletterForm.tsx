@@ -59,7 +59,7 @@ export function NewsletterForm() {
         aria-live="polite"
         className="bg-secondary border border-on-secondary-fixed-variant rounded-lg p-3.5 space-y-2 mt-1"
       >
-        <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-wider">
+        <div className="flex items-center gap-2 text-emerald-400 font-sans text-xs font-bold uppercase tracking-wider">
           <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
           <span>Priority Alert Confirmed</span>
         </div>
@@ -68,7 +68,7 @@ export function NewsletterForm() {
         </p>
         <Link
           href={`/register?email=${encodeURIComponent(email)}`}
-          className="inline-flex items-center gap-1 font-mono text-[11px] text-brand-border hover:text-white transition-colors uppercase font-bold pt-1"
+          className="inline-flex items-center gap-1 font-sans text-xs text-brand-border hover:text-white transition-colors uppercase font-bold pt-1"
         >
           <span>Complete Member Profile</span>
           <ArrowRight className="w-3 h-3" />
@@ -112,7 +112,7 @@ export function NewsletterForm() {
           disabled={isSubmitting}
           aria-busy={isSubmitting}
           aria-label="Subscribe to exclusive drops"
-          className="bg-brand text-white px-5 h-11 rounded-r-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-[0.97] transition-transform duration-150 ease-out shrink-0 min-h-[44px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
+          className="bg-brand text-white px-5 h-11 rounded-r-md font-sans text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-[0.97] transition-transform duration-150 ease-out shrink-0 min-h-[44px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
         >
           {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "JOIN"}
         </button>
@@ -130,7 +130,7 @@ export function NewsletterForm() {
         </div>
       )}
       {error && (
-        <p id="newsletter-error" role="alert" className="text-red-400 font-mono text-[11px] pt-0.5">
+        <p id="newsletter-error" role="alert" className="text-red-400 font-sans text-xs pt-0.5">
           {error}
         </p>
       )}

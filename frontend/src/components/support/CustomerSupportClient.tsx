@@ -267,7 +267,7 @@ export default function CustomerSupportClient() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed top-20 right-4 sm:right-6 z-50 px-5 py-3.5 rounded-lg shadow-xl text-white font-mono text-xs font-bold transition-all flex items-center gap-2 ${
+          className={`fixed top-20 right-4 sm:right-6 z-50 px-5 py-3.5 rounded-lg shadow-xl text-white font-sans text-xs font-bold transition-all flex items-center gap-2 ${
             toast.type === "success" ? "bg-on-surface border border-on-secondary-fixed-variant" : "bg-red-600"
           }`}
         >
@@ -289,7 +289,7 @@ export default function CustomerSupportClient() {
         <button
           onClick={() => handleOpenCreateTicket()}
           disabled={authLoading}
-          className="bg-brand text-white font-mono text-xs uppercase font-bold py-3 px-5 rounded-lg hover:bg-brand-hover transition-colors flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm min-h-[44px] shrink-0 disabled:opacity-70"
+          className="bg-brand text-white font-sans text-xs uppercase font-bold py-3 px-5 rounded-lg hover:bg-brand-hover transition-colors flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm min-h-[44px] shrink-0 disabled:opacity-70"
         >
           <Plus className="w-4 h-4" />
           <span>{!authLoading && !isAuthenticated ? "Sign In to Create Ticket" : "Create Support Ticket"}</span>
@@ -306,7 +306,7 @@ export default function CustomerSupportClient() {
             <Mail className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold">Email Support</p>
+            <p className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">Email Support</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface truncate mt-0.5">{SITE_CONFIG.email}</p>
             <p className="text-[11px] text-on-surface-variant mt-0.5">Replies within 24 hours</p>
           </div>
@@ -319,7 +319,7 @@ export default function CustomerSupportClient() {
             <Phone className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold">Call Customer Care</p>
+            <p className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">Call Customer Care</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface truncate mt-0.5">{SITE_CONFIG.telephone}</p>
             <p className="text-[11px] text-on-surface-variant mt-0.5">Order &amp; sizing assistance</p>
           </div>
@@ -329,7 +329,7 @@ export default function CustomerSupportClient() {
             <Clock className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold">Support Hours</p>
+            <p className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">Support Hours</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface mt-0.5">Mon–Sat, 10 AM – 7 PM IST</p>
             <p className="text-[11px] text-on-surface-variant mt-0.5">Virasat Club &bull; Raebareli, Lucknow, IN</p>
           </div>
@@ -338,18 +338,18 @@ export default function CustomerSupportClient() {
 
       {/* Search Bar */}
       <div className="relative w-full">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-tertiary pointer-events-none" />
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-on-surface-variant pointer-events-none" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-xl py-3 pl-10 pr-10 text-base sm:text-sm text-on-surface placeholder:text-tertiary focus:outline-none focus:border-on-surface transition-colors shadow-xs"
+          className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-xl py-3 pl-10 pr-10 text-base sm:text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-on-surface transition-colors shadow-xs"
           placeholder="Search FAQs, tracking, size exchanges..."
         />
         {searchQuery && (
           <button
             onClick={() => setSearchQuery("")}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-tertiary hover:text-on-surface p-1"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
             aria-label="Clear search"
           >
             <X className="w-4 h-4" />
@@ -360,11 +360,11 @@ export default function CustomerSupportClient() {
       {/* Topics Grid */}
       <div className="space-y-3">
         <div className="flex justify-between items-center">
-          <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">HELP TOPICS</h2>
+          <h2 className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">HELP TOPICS</h2>
           {selectedCategory !== "All" && (
             <button
               onClick={() => setSelectedCategory("All")}
-              className="font-mono text-[11px] text-on-surface-variant hover:underline uppercase"
+              className="font-sans text-xs text-on-surface-variant hover:underline uppercase"
             >
               Reset Filter
             </button>
@@ -386,7 +386,7 @@ export default function CustomerSupportClient() {
                 }`}
               >
                 <Icon className={`w-5 h-5 ${isSelected ? "text-white" : "text-on-surface-variant"}`} />
-                <span className="font-mono text-xs font-bold uppercase tracking-tight">{cat.label}</span>
+                <span className="font-sans text-xs font-bold uppercase tracking-tight">{cat.label}</span>
               </button>
             );
           })}
@@ -396,7 +396,7 @@ export default function CustomerSupportClient() {
       {/* Recent Orders Rail (only shown if user has orders) */}
       {recentOrders.length > 0 && (
         <div className="space-y-3">
-          <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">YOUR RECENT ORDERS</h2>
+          <h2 className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">YOUR RECENT ORDERS</h2>
           <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 hide-scrollbar">
             {recentOrders.map((ord) => (
               <div
@@ -406,7 +406,7 @@ export default function CustomerSupportClient() {
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
                     <span className="font-mono text-xs font-bold text-on-surface">#{ord.orderNumber}</span>
-                    <span className="bg-surface-container-high text-on-surface font-mono text-[9px] font-bold uppercase px-2 py-0.5 rounded">
+                    <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2 py-0.5 rounded">
                       {ord.status}
                     </span>
                   </div>
@@ -417,7 +417,7 @@ export default function CustomerSupportClient() {
                 <button
                   type="button"
                   onClick={() => handleOpenCreateTicket(ord._id)}
-                  className="mt-3.5 w-full py-2 rounded-lg border border-outline-variant/60 hover:bg-surface-container text-xs font-mono font-bold uppercase text-on-surface transition-colors"
+                  className="mt-3.5 w-full py-2 rounded-lg border border-outline-variant/60 hover:bg-surface-container text-xs font-sans font-bold uppercase text-on-surface transition-colors"
                 >
                   Get Help with Order
                 </button>
@@ -429,28 +429,28 @@ export default function CustomerSupportClient() {
 
       {/* Support Tickets Section */}
       <div className="space-y-3">
-        <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">YOUR SUPPORT TICKETS</h2>
+        <h2 className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">YOUR SUPPORT TICKETS</h2>
         {authLoading || isLoading ? (
-          <div className="p-8 text-center text-on-surface-variant font-mono text-xs">Loading support tickets...</div>
+          <div className="p-8 text-center text-on-surface-variant font-sans text-xs">Loading support tickets...</div>
         ) : error ? (
-          <div className="p-4 bg-red-50 text-red-700 border border-red-200 rounded-xl text-center text-xs font-mono font-bold">{error}</div>
+          <div className="p-4 bg-red-50 text-red-700 border border-red-200 rounded-xl text-center text-xs font-sans font-bold">{error}</div>
         ) : !isAuthenticated ? (
           <div className="p-6 sm:p-8 text-center bg-surface-container-lowest rounded-xl border border-outline-variant/30 space-y-3">
-            <MessageSquare className="w-8 h-8 text-tertiary mx-auto" />
+            <MessageSquare className="w-8 h-8 text-on-surface-variant mx-auto" />
             <h3 className="font-headline-sm text-base font-bold text-on-surface">Tracking an existing support request?</h3>
             <p className="text-xs text-on-surface-variant max-w-sm mx-auto">
               Sign in with your account email to view open tickets, staff replies, and resolution history.
             </p>
             <Link
               href="/login?redirect=/support"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase font-bold rounded-lg hover:bg-brand-hover transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-sans text-xs uppercase font-bold rounded-lg hover:bg-brand-hover transition-colors"
             >
               Sign In to View Tickets
             </Link>
           </div>
         ) : tickets.length === 0 ? (
           <div className="p-8 sm:p-10 text-center bg-surface-container-lowest rounded-xl border border-outline-variant/30 space-y-2">
-            <MessageSquare className="w-8 h-8 text-tertiary mx-auto mb-1" />
+            <MessageSquare className="w-8 h-8 text-on-surface-variant mx-auto mb-1" />
             <p className="font-headline-sm text-sm font-bold text-on-surface">No open support tickets.</p>
             <p className="text-xs text-on-surface-variant max-w-sm mx-auto">
               Need assistance with an order? Click &quot;Create Support Ticket&quot; above.
@@ -466,9 +466,9 @@ export default function CustomerSupportClient() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2.5 mb-1 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-on-surface">#{t.ticketNumber}</span>
+                    <span className="font-sans text-xs font-bold text-on-surface">#{t.ticketNumber}</span>
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
+                      className={`px-2 py-0.5 rounded text-xs font-sans font-bold uppercase tracking-wider ${
                         t.status === "RESOLVED" || t.status === "CLOSED"
                           ? "bg-emerald-100 text-emerald-800"
                           : t.status === "WAITING_FOR_CUSTOMER"
@@ -478,20 +478,20 @@ export default function CustomerSupportClient() {
                     >
                       {t.status}
                     </span>
-                    <span className="font-mono text-[11px] text-tertiary">
+                    <span className="font-sans text-xs text-on-surface-variant">
                       {new Date(t.createdAt).toLocaleDateString()}
                     </span>
                   </div>
                   <h3 className="font-bold text-sm text-on-surface truncate group-hover:text-primary transition-colors">
                     {t.subject}
                   </h3>
-                  <p className="text-xs text-on-surface-variant mt-0.5 font-mono">
+                  <p className="text-xs text-on-surface-variant mt-0.5 font-sans">
                     Category: {t.category} {t.orderId ? `• Order #${t.orderId.orderNumber}` : ""}
                   </p>
                 </div>
                 <button
                   type="button"
-                  className="px-3.5 py-1.5 rounded border border-outline-variant/50 font-mono text-xs font-bold uppercase hover:bg-surface-container text-on-surface transition-colors shrink-0"
+                  className="px-3.5 py-1.5 rounded border border-outline-variant/50 font-sans text-xs font-bold uppercase hover:bg-surface-container text-on-surface transition-colors shrink-0"
                 >
                   View Thread &rarr;
                 </button>
@@ -504,8 +504,8 @@ export default function CustomerSupportClient() {
       {/* Popular FAQs Accordion */}
       <div className="bg-surface-container-lowest p-5 sm:p-8 rounded-xl border border-outline-variant/30 space-y-4 shadow-xs">
         <div className="flex justify-between items-center border-b border-outline-variant/20 pb-3">
-          <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">FREQUENTLY ASKED QUESTIONS</h2>
-          <span className="font-mono text-[11px] text-tertiary">{filteredFaqs.length} FAQs</span>
+          <h2 className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">FREQUENTLY ASKED QUESTIONS</h2>
+          <span className="font-sans text-xs text-on-surface-variant">{filteredFaqs.length} FAQs</span>
         </div>
 
         {filteredFaqs.length === 0 ? (
@@ -516,7 +516,7 @@ export default function CustomerSupportClient() {
                 setSearchQuery("");
                 setSelectedCategory("All");
               }}
-              className="text-on-surface font-mono font-bold uppercase underline"
+              className="text-on-surface font-sans font-bold uppercase underline"
             >
               Reset Filters
             </button>
@@ -534,7 +534,7 @@ export default function CustomerSupportClient() {
                   >
                     <span>{faq.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-tertiary shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-on-surface-variant shrink-0 transition-transform duration-200 ${
                         isOpen ? "rotate-180" : ""
                       }`}
                     />
@@ -569,7 +569,7 @@ export default function CustomerSupportClient() {
               </button>
             </div>
             {createTicketError && (
-              <div className="mx-5 sm:mx-6 mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-mono text-red-700 flex items-center gap-2">
+              <div className="mx-5 sm:mx-6 mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-sans text-red-700 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
                 <span>{createTicketError}</span>
               </div>
@@ -577,7 +577,7 @@ export default function CustomerSupportClient() {
 
             <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
               <div>
-                <label className="block font-mono text-[10px] uppercase font-bold text-tertiary mb-1.5">
+                <label className="block font-sans text-xs uppercase font-bold text-on-surface-variant mb-1.5">
                   Subject * (Min 5 chars)
                 </label>
                 <input
@@ -591,13 +591,13 @@ export default function CustomerSupportClient() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-[10px] uppercase font-bold text-tertiary mb-1.5">
+                  <label className="block font-sans text-xs uppercase font-bold text-on-surface-variant mb-1.5">
                     Category
                   </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-on-surface focus:outline-none focus:border-on-surface transition-colors"
+                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-sans font-bold text-on-surface focus:outline-none focus:border-on-surface transition-colors"
                   >
                     <option value="ORDER">Orders & Tracking</option>
                     <option value="PAYMENT">Payment & UPI</option>
@@ -610,13 +610,13 @@ export default function CustomerSupportClient() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[10px] uppercase font-bold text-tertiary mb-1.5">
+                  <label className="block font-sans text-xs uppercase font-bold text-on-surface-variant mb-1.5">
                     Link Order (Optional)
                   </label>
                   <select
                     value={selectedOrderId}
                     onChange={(e) => setSelectedOrderId(e.target.value)}
-                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-on-surface focus:outline-none focus:border-on-surface transition-colors"
+                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-sans font-bold text-on-surface focus:outline-none focus:border-on-surface transition-colors"
                   >
                     <option value="">None</option>
                     {recentOrders.map((o) => (
@@ -630,10 +630,10 @@ export default function CustomerSupportClient() {
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="block font-mono text-[10px] uppercase font-bold text-tertiary">
+                  <label className="block font-sans text-xs uppercase font-bold text-on-surface-variant">
                     Description * (Min 5 chars)
                   </label>
-                  <span className={`text-[10px] font-mono ${description.trim().length < 5 ? "text-amber-600" : "text-tertiary"}`}>
+                  <span className={`text-xs font-sans ${description.trim().length < 5 ? "text-amber-600" : "text-on-surface-variant"}`}>
                     {description.trim().length} chars (min 5)
                   </span>
                 </div>
@@ -654,7 +654,7 @@ export default function CustomerSupportClient() {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2.5 border border-outline-variant/60 font-mono text-xs font-bold uppercase rounded-lg text-on-surface hover:bg-surface-container-low transition-colors min-h-[44px]"
+                className="px-4 py-2.5 border border-outline-variant/60 font-sans text-xs font-bold uppercase rounded-lg text-on-surface hover:bg-surface-container-low transition-colors min-h-[44px]"
               >
                 Cancel
               </button>
@@ -662,7 +662,7 @@ export default function CustomerSupportClient() {
                 type="button"
                 onClick={handleCreateTicket}
                 disabled={isSubmitting}
-                className="px-5 py-2.5 bg-brand text-white font-mono text-xs font-bold uppercase rounded-lg hover:bg-brand-hover transition-colors shadow-sm disabled:opacity-40 flex items-center gap-2 min-h-[44px]"
+                className="px-5 py-2.5 bg-brand text-white font-sans text-xs font-bold uppercase rounded-lg hover:bg-brand-hover transition-colors shadow-sm disabled:opacity-40 flex items-center gap-2 min-h-[44px]"
               >
                 {isSubmitting ? (
                   <>

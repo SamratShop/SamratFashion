@@ -168,7 +168,7 @@ export default function AccountHubClient() {
               <h1 className="font-headline-lg text-xl sm:text-2xl md:text-3xl font-bold text-on-surface [overflow-wrap:anywhere]">
                 Welcome back, {user?.name || "Customer"}!
               </h1>
-              <div className="text-xs text-on-surface-variant font-label-caps mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[40px]">
+              <div className="text-xs text-on-surface-variant font-sans mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[40px]">
                 <span className="flex items-center gap-1 min-w-0 max-w-full">
                   <Mail className="w-[15px] h-[15px] shrink-0" />
                   <span className="truncate">{user?.email}</span>
@@ -176,7 +176,7 @@ export default function AccountHubClient() {
 
                 <span className="inline-flex items-center min-h-[20px] shrink-0">
                   {user?.phone ? (
-                    <span className="flex items-center gap-1 font-mono font-medium text-on-surface">
+                    <span className="flex items-center gap-1 font-sans font-medium text-on-surface">
                       <Phone className="w-[15px] h-[15px] shrink-0" />
                       {user.phone}
                     </span>
@@ -218,7 +218,7 @@ export default function AccountHubClient() {
             <button
               type="button"
               onClick={() => setIsEditModalOpen(true)}
-              className="w-full md:w-auto px-4 py-2.5 bg-on-surface text-white font-label-caps text-xs font-bold rounded-xl hover:bg-secondary active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
+              className="w-full md:w-auto px-4 py-2.5 bg-on-surface text-white font-sans text-xs font-bold rounded-xl hover:bg-secondary active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
             >
               <Pencil className="w-4 h-4" />
               Edit Profile
@@ -239,7 +239,7 @@ export default function AccountHubClient() {
         {/* Quick Stats Grid: 2 cols on mobile, 4 cols on desktop */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <Link href="/account/orders" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
-            <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Orders</p>
+            <p className="text-xs font-sans text-on-surface-variant uppercase font-bold mb-1">Orders</p>
             <div className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {isDataLoading ? (
                 <span className="inline-block h-7 w-10 rounded bg-surface-container-high animate-pulse align-middle" aria-label="Loading orders count" />
@@ -250,21 +250,21 @@ export default function AccountHubClient() {
           </Link>
 
           <Link href="/account/addresses" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
-            <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Addresses</p>
+            <p className="text-xs font-sans text-on-surface-variant uppercase font-bold mb-1">Addresses</p>
             <p className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {addresses.length}
             </p>
           </Link>
 
           <Link href="/account/wishlist" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
-            <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Wishlist</p>
+            <p className="text-xs font-sans text-on-surface-variant uppercase font-bold mb-1">Wishlist</p>
             <p className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {wishlistItems.length}
             </p>
           </Link>
 
           <Link href="/account/reviews" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
-            <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Reviews</p>
+            <p className="text-xs font-sans text-on-surface-variant uppercase font-bold mb-1">Reviews</p>
             <div className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {isDataLoading ? (
                 <span className="inline-block h-7 w-10 rounded bg-surface-container-high animate-pulse align-middle" aria-label="Loading reviews count" />
@@ -381,7 +381,7 @@ export default function AccountHubClient() {
                 // Keep local state intact if server logout fails after retry
               }
             }}
-            className="w-full sm:w-auto px-6 py-3 border border-outline-variant text-error font-label-caps text-xs font-bold rounded-xl hover:bg-error-container/10 active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto px-6 py-3 border border-outline-variant text-error font-sans text-xs font-bold rounded-xl hover:bg-error-container/10 active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-4 h-4" />
             Sign Out

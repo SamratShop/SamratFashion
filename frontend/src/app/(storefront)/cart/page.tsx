@@ -126,7 +126,7 @@ export default function CartPage() {
         <p className="text-on-surface-variant mb-8 text-center max-w-md font-body-sm text-sm">
           Looks like you haven&apos;t added any pieces to your bag yet. Discover our tailored Nehru jackets and core menswear collection.
         </p>
-        <Link href="/shop" className="px-8 py-3.5 bg-brand text-white rounded-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover transition-colors shadow-sm">
+        <Link href="/shop" className="px-8 py-3.5 bg-brand text-white rounded-md font-sans text-xs font-bold uppercase tracking-wider hover:bg-brand-hover transition-colors shadow-sm">
           EXPLORE COLLECTION
         </Link>
       </main>
@@ -232,7 +232,7 @@ export default function CartPage() {
       </div>
       <div className="flex items-baseline justify-between mb-5 sm:mb-8 border-b border-outline-variant/30 pb-3 sm:pb-4">
         <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
-        <span className="font-mono text-xs text-tertiary font-bold uppercase tabular-nums">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
+        <span className="font-sans text-xs text-on-surface-variant font-bold uppercase tabular-nums">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
       </div>
       
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-12">
@@ -324,7 +324,7 @@ export default function CartPage() {
                     )}
 
                     {/* Actions */}
-                    <div className="flex items-center gap-1.5 sm:gap-3 text-[11px] sm:text-xs font-mono">
+                    <div className="flex items-center gap-1.5 sm:gap-3 text-xs font-sans">
                       <button 
                         disabled={isLoading || movingToWishlist === item.variantId}
                         onClick={() => handleMoveToWishlist(item.productId._id, item.variantId, item._id)}
@@ -356,14 +356,14 @@ export default function CartPage() {
 
             {/* Coupon Code Box */}
             <div className="mb-6 pb-6 border-b border-outline-variant/20">
-              <label className="block font-label-caps text-xs font-bold text-on-surface mb-2 uppercase">Promo / Coupon Code</label>
+              <label className="block font-sans text-xs font-bold text-on-surface mb-2 uppercase">Promo / Coupon Code</label>
               {coupon ? (
                 <div className="flex items-center justify-between bg-primary-container/20 border border-primary/30 p-3 rounded text-sm">
                   <div>
                     <span className="font-bold text-primary font-mono">{coupon.code}</span>
                     <p className="text-xs text-on-surface-variant">Discount applied</p>
                   </div>
-                  <button onClick={handleRemoveCoupon} disabled={couponLoading} className="text-xs text-error font-label-caps hover:underline">
+                  <button onClick={handleRemoveCoupon} disabled={couponLoading} className="text-xs text-error font-sans hover:underline">
                     REMOVE
                   </button>
                 </div>
@@ -376,7 +376,7 @@ export default function CartPage() {
                     onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
                     className="flex-1 bg-surface border border-outline-variant/50 rounded px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:border-primary"
                   />
-                  <button type="submit" disabled={couponLoading || !couponCodeInput.trim()} className="px-4 bg-surface-container-high border border-outline-variant rounded font-label-caps text-xs font-bold text-on-surface hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-40">
+                  <button type="submit" disabled={couponLoading || !couponCodeInput.trim()} className="px-4 bg-surface-container-high border border-outline-variant rounded font-sans text-xs font-bold text-on-surface hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-40">
                     APPLY
                   </button>
                 </form>
@@ -404,7 +404,7 @@ export default function CartPage() {
                 summary.subtotal > 0 &&
                 summary.shipping > 0 &&
                 summary.freeShippingThreshold - (summary.subtotal - summary.discount) > 0 && (
-                  <div className="rounded border border-primary/25 bg-primary/5 px-3 py-2 font-mono text-[11px] text-primary">
+                  <div className="rounded border border-primary/25 bg-primary/5 px-3 py-2 font-sans text-xs text-primary">
                     Add ₹
                     {Math.ceil(
                       summary.freeShippingThreshold - (summary.subtotal - summary.discount)
@@ -445,7 +445,7 @@ export default function CartPage() {
             <button 
               onClick={() => router.push('/checkout')}
               disabled={isLoading || items.some(i => !i.isAvailable)}
-              className="w-full h-12 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-md shadow-sm hover:bg-brand-hover transition-all disabled:opacity-50 disabled:cursor-not-allowed mb-4 flex items-center justify-center"
+              className="w-full h-12 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-md shadow-sm hover:bg-brand-hover transition-all disabled:opacity-50 disabled:cursor-not-allowed mb-4 flex items-center justify-center"
             >
               PROCEED TO CHECKOUT &rarr;
             </button>
@@ -462,7 +462,7 @@ export default function CartPage() {
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe">
         <div className="flex items-center justify-between gap-4 max-w-md mx-auto">
           <div>
-            <p className="font-mono text-[10px] text-tertiary uppercase">Subtotal</p>
+            <p className="font-sans text-xs text-on-surface-variant uppercase">Subtotal</p>
             <p className="font-price-lg text-lg font-bold text-on-surface">
               ₹{Math.round(summary.total).toLocaleString("en-IN")}
             </p>
@@ -470,7 +470,7 @@ export default function CartPage() {
           <button
             onClick={() => router.push('/checkout')}
             disabled={isLoading || items.some((i) => !i.isAvailable)}
-            className="flex-1 max-w-[220px] h-11 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+            className="flex-1 max-w-[220px] h-11 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             <span>CHECKOUT</span>
             <span>&rarr;</span>

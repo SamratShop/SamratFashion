@@ -11,7 +11,7 @@ export default function NotFound() {
       <p className="text-on-surface-variant mb-8 text-center max-w-md font-body-md leading-relaxed">
         The product you are looking for might have been removed, had its name changed, or is temporarily unavailable.
       </p>
-      <Link href="/shop" className="px-8 py-3 bg-primary text-on-primary rounded font-label-caps font-bold transition-transform hover:scale-105 active:scale-95 shadow-md">
+      <Link href="/shop" className="px-8 py-3 bg-primary text-on-primary rounded font-sans font-bold transition-transform hover:scale-105 active:scale-95 shadow-md">
         CONTINUE SHOPPING
       </Link>
     </main>

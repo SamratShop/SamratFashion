@@ -246,7 +246,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
       )}
 
       {/* Breadcrumb Header */}
-      <div className="flex items-center gap-2 text-xs font-label-caps text-on-surface-variant mb-6 uppercase tracking-widest">
+      <div className="flex items-center gap-2 text-xs font-sans text-on-surface-variant mb-6 uppercase tracking-widest">
         <Link href="/support" className="hover:text-primary transition-colors">
           Support Center
         </Link>
@@ -271,7 +271,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
               {ticket.status}
             </span>
           </div>
-          <p className="text-xs text-on-surface-variant font-label-caps mt-1">
+          <p className="text-xs text-on-surface-variant font-sans mt-1">
             Category: {ticket.category} • Created {new Date(ticket.createdAt).toLocaleString()}
           </p>
           {ticket.orderId && (
@@ -289,7 +289,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
           <button
             onClick={handleCloseTicket}
             disabled={isSending}
-            className="px-4 py-2 border border-outline text-on-surface font-label-caps text-xs font-bold rounded-xl hover:bg-surface-container-low transition-colors disabled:opacity-50"
+            className="px-4 py-2 border border-outline text-on-surface font-sans text-xs font-bold rounded-xl hover:bg-surface-container-low transition-colors disabled:opacity-50"
           >
             Mark Ticket as Closed
           </button>
@@ -312,7 +312,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
                     : "bg-surface-container-lowest border border-outline-variant/30 text-on-surface rounded-bl-none"
                 }`}
               >
-                <div className="flex justify-between items-center gap-4 mb-2 text-xs font-label-caps opacity-90">
+                <div className="flex justify-between items-center gap-4 mb-2 text-xs font-sans opacity-90">
                   <span className="font-bold">{isCustomer ? "You" : "Virasat Club Support Agent"}</span>
                   <span>{new Date(msg.createdAt).toLocaleTimeString()}</span>
                 </div>
@@ -329,7 +329,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
         <button
           type="button"
           onClick={() => scrollToBottom(true)}
-          className="fixed bottom-32 right-12 z-40 bg-on-surface text-white border border-on-secondary-fixed-variant px-4 py-2 rounded-full shadow-2xl font-mono text-xs uppercase font-bold flex items-center gap-2 hover:bg-secondary transition-colors"
+          className="fixed bottom-32 right-12 z-40 bg-on-surface text-white border border-on-secondary-fixed-variant px-4 py-2 rounded-full shadow-2xl font-sans text-xs uppercase font-bold flex items-center gap-2 hover:bg-secondary transition-colors"
         >
           <span>New messages below</span>
           <ArrowDown className="w-3.5 h-3.5" />
@@ -350,7 +350,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
             <button
               onClick={handleSendReply}
               disabled={isSending || !replyBody.trim()}
-              className="px-6 py-2.5 bg-primary text-on-primary font-label-caps text-xs font-bold rounded-xl hover:bg-primary-container transition-colors shadow-md disabled:opacity-50 flex items-center gap-2"
+              className="px-6 py-2.5 bg-primary text-on-primary font-sans text-xs font-bold rounded-xl hover:bg-primary-container transition-colors shadow-md disabled:opacity-50 flex items-center gap-2"
             >
               <Send className="w-3.5 h-3.5" />
               {isSending ? "Sending..." : "Send Reply"}

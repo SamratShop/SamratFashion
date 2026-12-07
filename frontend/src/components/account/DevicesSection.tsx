@@ -162,7 +162,7 @@ export function DevicesSection() {
                 type="button"
                 onClick={handleRevokeOthers}
                 disabled={isRevokingOthers || revokingId !== null}
-                className="px-3.5 py-2 rounded-xl border border-outline-variant text-error text-xs font-bold font-label-caps hover:bg-error-container/10 active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-out disabled:opacity-50 cursor-pointer tabular-nums"
+                className="px-3.5 py-2 rounded-xl border border-outline-variant text-error text-xs font-bold font-sans hover:bg-error-container/10 active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-out disabled:opacity-50 cursor-pointer tabular-nums"
               >
                 {isRevokingOthers ? "Logging out..." : `Log out other devices (${otherDevicesCount})`}
               </button>

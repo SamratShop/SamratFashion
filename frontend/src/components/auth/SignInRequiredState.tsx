@@ -127,7 +127,7 @@ export function SignInRequiredState({
         </div>
 
         <div className="space-y-2">
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary font-bold">
+          <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">
             {config.eyebrow}
           </p>
           <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
@@ -142,7 +142,7 @@ export function SignInRequiredState({
         <div className="pt-2 space-y-2.5">
           <Link
             href={loginHref}
-            className="w-full h-12 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-sm flex items-center justify-center gap-2"
+            className="w-full h-12 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-sm flex items-center justify-center gap-2"
           >
             <LogIn className="w-4 h-4" />
             <span>Sign In to Continue</span>
@@ -151,7 +151,7 @@ export function SignInRequiredState({
 
           <Link
             href={registerHref}
-            className="w-full h-11 border border-outline-variant/60 text-on-surface font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-surface-container-low transition-colors flex items-center justify-center"
+            className="w-full h-11 border border-outline-variant/60 text-on-surface font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-surface-container-low transition-colors flex items-center justify-center"
           >
             Create an Account
           </Link>
@@ -160,7 +160,7 @@ export function SignInRequiredState({
         <div className="pt-3 border-t border-outline-variant/20">
           <Link
             href="/shop"
-            className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider font-bold text-on-surface-variant hover:text-on-surface transition-colors"
+            className="inline-flex items-center gap-1.5 font-sans text-xs uppercase tracking-wider font-bold text-on-surface-variant hover:text-on-surface transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to store</span>

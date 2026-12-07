@@ -33,7 +33,7 @@ export function AccountNav({ currentTab, activeCount }: AccountNavProps) {
               <Link
                 key={tab.href}
                 href={tab.href}
-                className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider transition-all min-h-[40px] ${
+                className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-sans text-xs font-bold uppercase tracking-wider transition-all min-h-[40px] ${
                   isActive
                     ? "bg-on-surface text-white shadow-xs"
                     : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
@@ -42,7 +42,7 @@ export function AccountNav({ currentTab, activeCount }: AccountNavProps) {
                 <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
                 {isActive && (
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono min-w-[20px] text-center inline-block ${
+                  <span className={`text-xs px-1.5 py-0.2 rounded-full font-sans min-w-[20px] text-center inline-block ${
                     typeof activeCount === "number" && activeCount > 0
                       ? "bg-white/20 text-white"
                       : "bg-transparent text-transparent"

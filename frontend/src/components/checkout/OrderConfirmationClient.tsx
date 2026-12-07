@@ -189,9 +189,9 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
               : "We are verifying your payment with Razorpay. This page will update automatically once confirmed."}
           </p>
           <div className="flex justify-center items-center space-x-6 pt-4 text-on-surface-variant">
-            <div className="font-label-caps text-label-caps uppercase">Order ID: <span className="font-bold text-on-surface">#{order.orderNumber}</span></div>
+            <div className="font-sans text-label-caps uppercase">Order ID: <span className="font-mono font-bold text-on-surface">#{order.orderNumber}</span></div>
             <div className="w-1 h-1 bg-outline-variant rounded-full"></div>
-            <div className="font-label-caps text-label-caps uppercase">Order date: <span className="font-bold text-on-surface">{new Date(order.createdAt).toLocaleDateString()}</span></div>
+            <div className="font-sans text-label-caps uppercase">Order date: <span className="font-bold text-on-surface">{new Date(order.createdAt).toLocaleDateString()}</span></div>
           </div>
         </section>
 
@@ -206,35 +206,35 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
               <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-on-primary">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
-              <span className="font-label-caps text-label-caps text-on-surface text-center">Confirmed</span>
+              <span className="font-sans text-label-caps text-on-surface text-center">Confirmed</span>
             </div>
 
             <div className="relative z-20 flex flex-col items-center gap-2">
               <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center border-2 border-surface-container-lowest ring-4 ring-primary/20">
                 <Package className="w-5 h-5" />
               </div>
-              <span className="font-label-caps text-label-caps text-primary text-center font-bold">Processing</span>
+              <span className="font-sans text-label-caps text-primary text-center font-bold">Processing</span>
             </div>
 
             <div className="relative z-20 flex flex-col items-center gap-2 opacity-50">
               <div className="w-10 h-10 rounded-full bg-surface-container border-2 border-outline-variant flex items-center justify-center text-on-surface-variant">
                 <Package className="w-5 h-5" />
               </div>
-              <span className="font-label-caps text-label-caps text-on-surface-variant text-center">Packed</span>
+              <span className="font-sans text-label-caps text-on-surface-variant text-center">Packed</span>
             </div>
 
             <div className="relative z-20 flex flex-col items-center gap-2 opacity-50">
               <div className="w-10 h-10 rounded-full bg-surface-container border-2 border-outline-variant flex items-center justify-center text-on-surface-variant">
                 <Truck className="w-5 h-5" />
               </div>
-              <span className="font-label-caps text-label-caps text-on-surface-variant text-center">Shipped</span>
+              <span className="font-sans text-label-caps text-on-surface-variant text-center">Shipped</span>
             </div>
 
             <div className="relative z-20 flex flex-col items-center gap-2 opacity-50">
               <div className="w-10 h-10 rounded-full bg-surface-container border-2 border-outline-variant flex items-center justify-center text-on-surface-variant">
                 <Home className="w-5 h-5" />
               </div>
-              <span className="font-label-caps text-label-caps text-on-surface-variant text-center">Delivered</span>
+              <span className="font-sans text-label-caps text-on-surface-variant text-center">Delivered</span>
             </div>
           </div>
         </section>
@@ -380,7 +380,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
                       )}
                     </div>
                     <div className="flex justify-between items-end mt-4">
-                      <span className="font-label-caps text-label-caps text-on-surface-variant">Unit: <span className="font-label-caps">₹{item.unitPrice}</span></span>
+                      <span className="font-sans text-label-caps text-on-surface-variant">Unit: <span className="font-sans">₹{item.unitPrice}</span></span>
                       <span className="font-price-lg text-lg font-bold text-on-surface">₹{item.lineTotal}</span>
                     </div>
                   </div>
@@ -398,19 +398,19 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
               <div className="p-6 flex-grow flex flex-col space-y-4 font-body-md text-body-md text-on-surface">
                 <div className="flex justify-between">
                   <span className="text-on-surface-variant">Subtotal</span>
-                  <span className="font-label-caps">₹{order.subtotal}</span>
+                  <span className="font-sans">₹{order.subtotal}</span>
                 </div>
                 <div className="flex justify-between text-secondary">
                   <span>Discount</span>
-                  <span className="font-label-caps">- ₹{order.discount}</span>
+                  <span className="font-sans">- ₹{order.discount}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-on-surface-variant">Shipping</span>
-                  <span className="font-label-caps">{order.shipping === 0 ? 'Free' : `₹${order.shipping}`}</span>
+                  <span className="font-sans">{order.shipping === 0 ? 'Free' : `₹${order.shipping}`}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-on-surface-variant">Tax</span>
-                  <span className="font-label-caps">₹{order.tax}</span>
+                  <span className="font-sans">₹{order.tax}</span>
                 </div>
                 <div className="pt-4 mt-auto border-t border-outline-variant/20 flex justify-between items-center">
                   <span className="font-headline-sm text-headline-sm">Total</span>
@@ -431,7 +431,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
                 <p className="text-on-surface-variant">{formatCityStatePin(order.shippingAddress)}</p>
                 <p className="text-on-surface-variant pt-2">Phone: {order.shippingAddress.phone}</p>
                 {order.shippingAddress.alternatePhone && (
-                  <p className="text-on-surface-variant text-xs font-mono">Alt Phone: {order.shippingAddress.alternatePhone}</p>
+                  <p className="text-on-surface-variant text-xs font-sans">Alt Phone: {order.shippingAddress.alternatePhone}</p>
                 )}
               </div>
             </section>
@@ -443,7 +443,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
           <button
             type="button"
             onClick={() => router.push(`/account/orders/${order._id}`)}
-            className="w-full md:w-auto px-8 bg-brand hover:bg-brand-hover text-white font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 shadow-sm"
+            className="w-full md:w-auto px-8 bg-brand hover:bg-brand-hover text-white font-sans text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 shadow-sm"
           >
             VIEW ORDER DETAILS
           </button>
@@ -451,7 +451,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
             <button
               type="button"
               onClick={() => setIsShareModalOpen(true)}
-              className="w-full md:w-auto px-8 bg-surface-container border border-outline-variant/60 text-on-surface hover:bg-surface-container-high font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 flex items-center justify-center gap-2"
+              className="w-full md:w-auto px-8 bg-surface-container border border-outline-variant/60 text-on-surface hover:bg-surface-container-high font-sans text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 flex items-center justify-center gap-2"
             >
               <Share2 className="w-4 h-4" />
               <span>SHARE TRACKING</span>
@@ -461,7 +461,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
             <button
               type="button"
               onClick={() => downloadOrViewInvoicePdf(order._id, `Invoice-${order.orderNumber}.pdf`)}
-              className="w-full md:w-auto px-8 bg-surface-container border border-outline-variant/60 text-on-surface hover:bg-surface-container-high font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 flex items-center justify-center gap-2"
+              className="w-full md:w-auto px-8 bg-surface-container border border-outline-variant/60 text-on-surface hover:bg-surface-container-high font-sans text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95 flex items-center justify-center gap-2"
             >
               <Download className="w-4 h-4" />
               <span>DOWNLOAD TAX INVOICE</span>
@@ -470,7 +470,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
           <button
             type="button"
             onClick={() => router.push('/shop')}
-            className="w-full md:w-auto px-8 border border-on-surface text-on-surface hover:bg-on-surface hover:text-white font-mono text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95"
+            className="w-full md:w-auto px-8 border border-on-surface text-on-surface hover:bg-on-surface hover:text-white font-sans text-xs uppercase tracking-wider font-bold py-3.5 rounded-md transition-all active:scale-95"
           >
             CONTINUE SHOPPING
           </button>

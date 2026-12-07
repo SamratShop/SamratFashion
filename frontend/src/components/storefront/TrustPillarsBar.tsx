@@ -56,7 +56,7 @@ export function TrustPillarsBar({ className = "" }: { className?: string }) {
                   <Icon className="w-4 h-4 text-on-surface group-hover:text-white transition-colors" />
                 </div>
                 <div className="space-y-1">
-                  <h4 className="font-mono text-xs uppercase tracking-wider font-bold text-on-surface">
+                  <h4 className="font-sans text-xs uppercase tracking-wider font-bold text-on-surface">
                     {pillar.title}
                   </h4>
                   <p className="text-on-surface-variant text-xs leading-relaxed">

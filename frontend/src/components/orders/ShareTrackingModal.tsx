@@ -168,7 +168,7 @@ export function ShareTrackingModal({
               <h2 id="share-tracking-title" className="font-headline-sm text-lg font-bold uppercase tracking-tight text-on-surface">
                 Share Order Tracking
               </h2>
-              <p className="font-mono text-xs text-on-surface-variant font-bold">
+              <p className="font-sans text-xs text-on-surface-variant font-bold">
                 Order #{orderNumber}
               </p>
             </div>
@@ -176,7 +176,7 @@ export function ShareTrackingModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 transition-colors"
+            className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-neutral-100 transition-colors"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -194,7 +194,7 @@ export function ShareTrackingModal({
 
         {/* Error State */}
         {error && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-mono">
+          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-sans">
             {error}
           </div>
         )}
@@ -209,7 +209,7 @@ export function ShareTrackingModal({
               type="button"
               disabled={isLoading}
               onClick={fetchOrRegenerateToken}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-950 text-white rounded-md font-mono text-xs uppercase font-bold hover:bg-neutral-800 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-950 text-white rounded-md font-sans text-xs uppercase font-bold hover:bg-neutral-800 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
               <span>Generate New Link</span>
@@ -218,7 +218,7 @@ export function ShareTrackingModal({
         ) : shareUrl ? (
           <div className="space-y-4">
             <div>
-              <label className="block font-mono text-[10px] text-neutral-500 uppercase tracking-wider font-bold mb-1.5">
+              <label className="block font-sans text-xs text-on-surface-variant uppercase tracking-wider font-bold mb-1.5">
                 Public Tracking Link
               </label>
               <div className="flex items-center gap-2">
@@ -226,12 +226,12 @@ export function ShareTrackingModal({
                   type="text"
                   readOnly
                   value={shareUrl}
-                  className="flex-1 bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-xs font-mono text-on-surface select-all focus:outline-none"
+                  className="flex-1 bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-xs font-sans text-on-surface select-all focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="px-3.5 py-2 bg-neutral-950 hover:bg-neutral-800 text-white rounded-lg font-mono text-xs uppercase font-bold flex items-center gap-1.5 transition-colors shrink-0"
+                  className="px-3.5 py-2 bg-neutral-950 hover:bg-neutral-800 text-white rounded-lg font-sans text-xs uppercase font-bold flex items-center gap-1.5 transition-colors shrink-0"
                 >
                   {isCopied ? (
                     <>
@@ -246,7 +246,7 @@ export function ShareTrackingModal({
                   )}
                 </button>
               </div>
-              <p className="font-mono text-[10px] text-neutral-500 mt-1.5 flex items-center gap-1">
+              <p className="font-sans text-xs text-on-surface-variant mt-1.5 flex items-center gap-1">
                 <Clock className="w-3 h-3 shrink-0" />
                 <span>Link valid for 30 days from generation, or until revoked.</span>
               </p>
@@ -257,7 +257,7 @@ export function ShareTrackingModal({
               <button
                 type="button"
                 onClick={handleWhatsAppShare}
-                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl font-mono text-xs uppercase tracking-wider font-bold transition-all shadow-sm"
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl font-sans text-xs uppercase tracking-wider font-bold transition-all shadow-sm"
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>Share via WhatsApp</span>
@@ -266,7 +266,7 @@ export function ShareTrackingModal({
               <button
                 type="button"
                 onClick={handleNativeShare}
-                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-surface-container border border-outline-variant/60 hover:bg-surface-container-high text-on-surface rounded-xl font-mono text-xs uppercase tracking-wider font-bold transition-all"
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-surface-container border border-outline-variant/60 hover:bg-surface-container-high text-on-surface rounded-xl font-sans text-xs uppercase tracking-wider font-bold transition-all"
               >
                 <Share2 className="w-4 h-4" />
                 <span>More Options</span>
@@ -279,7 +279,7 @@ export function ShareTrackingModal({
                 href={shareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-mono text-[11px] text-neutral-600 hover:text-neutral-950 flex items-center gap-1 font-bold"
+                className="font-sans text-xs text-neutral-600 hover:text-neutral-950 flex items-center gap-1 font-bold"
               >
                 <span>Preview Page</span>
                 <ExternalLink className="w-3 h-3" />
@@ -289,7 +289,7 @@ export function ShareTrackingModal({
                 type="button"
                 disabled={isRevoking}
                 onClick={handleRevoke}
-                className="font-mono text-[11px] text-red-600 hover:text-red-700 underline font-semibold disabled:opacity-50"
+                className="font-sans text-xs text-red-600 hover:text-red-700 underline font-semibold disabled:opacity-50"
               >
                 {isRevoking ? "Revoking..." : "Revoke Link"}
               </button>
@@ -304,7 +304,7 @@ export function ShareTrackingModal({
               type="button"
               disabled={isLoading}
               onClick={fetchOrRegenerateToken}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-neutral-950 hover:bg-neutral-800 text-white rounded-xl font-mono text-xs uppercase tracking-wider font-bold transition-all"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-neutral-950 hover:bg-neutral-800 text-white rounded-xl font-sans text-xs uppercase tracking-wider font-bold transition-all"
             >
               {isLoading ? (
                 <>

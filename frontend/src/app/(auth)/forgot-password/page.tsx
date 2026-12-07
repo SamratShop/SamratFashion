@@ -111,11 +111,11 @@ export default function ForgotPasswordPage() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-8 space-y-6">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
+            <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               RESET PASSWORD
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
+            <p className="text-xs font-sans text-on-surface-variant">
               ENTER YOUR ACCOUNT EMAIL TO RECEIVE PASSWORD RECOVERY INSTRUCTIONS
             </p>
           </div>
@@ -127,7 +127,7 @@ export default function ForgotPasswordPage() {
               </div>
               {devResetUrl && (
                 <div className="p-4 bg-primary/10 border border-primary/20 rounded-lg text-left space-y-2">
-                  <div className="text-xs font-mono font-bold text-primary uppercase flex items-center gap-1.5">
+                  <div className="text-xs font-sans font-bold text-primary uppercase flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
                     Development Direct Link
                   </div>
@@ -191,7 +191,7 @@ export default function ForgotPasswordPage() {
             </form>
           )}
 
-          <div className="mt-8 text-center text-sm text-muted-foreground">
+          <div className="mt-8 text-center text-sm text-on-surface-variant">
             Remember your password?{" "}
             <Link
               href="/login"

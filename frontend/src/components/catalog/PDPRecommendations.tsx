@@ -30,7 +30,7 @@ export function PDPRecommendations({
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <Sparkles className="w-4 h-4 text-primary" />
-            <span className="font-mono text-xs uppercase tracking-wider font-bold text-primary">
+            <span className="font-sans text-xs uppercase tracking-wider font-bold text-primary">
               Curated Pairing
             </span>
           </div>
@@ -44,7 +44,7 @@ export function PDPRecommendations({
 
         <Link
           href="/shop"
-          className="inline-flex items-center gap-2 font-mono text-xs uppercase font-bold text-on-surface-variant hover:text-brand hover:underline tracking-wider"
+          className="inline-flex items-center gap-2 font-sans text-xs uppercase font-bold text-on-surface-variant hover:text-brand hover:underline tracking-wider"
         >
           <span>Explore Entire Catalog</span>
           <ArrowRight className="w-3.5 h-3.5" />

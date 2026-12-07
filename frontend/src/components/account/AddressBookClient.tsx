@@ -420,7 +420,7 @@ export function AddressBookClient() {
                 <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               )}
               <div className="flex-1 min-w-0">
-                <p className="font-mono text-xs uppercase tracking-wider font-bold mb-0.5">
+                <p className="font-sans text-xs uppercase tracking-wider font-bold mb-0.5">
                   {toast.type === "success" ? "System Notification" : "Action Error"}
                 </p>
                 <p className="font-body-md text-xs sm:text-sm leading-snug">
@@ -454,7 +454,7 @@ export function AddressBookClient() {
               {isLoading ? (
                 <span className="h-5 w-[73px] bg-surface-container rounded-md inline-block animate-pulse" />
               ) : addresses.length > 0 ? (
-                <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums min-w-[73px] text-center inline-flex items-center justify-center">
+                <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2.5 py-0.5 rounded-md tabular-nums min-w-[73px] text-center inline-flex items-center justify-center">
                   {addresses.length} {addresses.length === 1 ? "Address" : "Addresses"}
                 </span>
               ) : null}
@@ -467,7 +467,7 @@ export function AddressBookClient() {
 
         <button
           onClick={() => handleOpenDrawer()}
-          className="bg-brand text-white hover:bg-brand-hover font-mono text-xs uppercase tracking-wider font-bold py-3 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 w-full sm:w-[172px] shadow-sm active:scale-[0.99] min-h-[44px] shrink-0"
+          className="bg-brand text-white hover:bg-brand-hover font-sans text-xs uppercase tracking-wider font-bold py-3 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 w-full sm:w-[172px] shadow-sm active:scale-[0.99] min-h-[44px] shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Add New Address</span>
@@ -512,7 +512,7 @@ export function AddressBookClient() {
           </p>
           <button
             onClick={() => handleOpenDrawer()}
-            className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-all shadow-sm active:scale-98 min-h-[44px]"
+            className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-all shadow-sm active:scale-98 min-h-[44px]"
           >
             <Plus className="w-4 h-4" />
             <span>Add Your First Address</span>
@@ -538,7 +538,7 @@ export function AddressBookClient() {
                 <div>
                   {/* Card Header: Type Badge & Default Badge */}
                   <div className="flex justify-between items-center gap-2 mb-4">
-                    <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-1 rounded-md flex items-center gap-1.5 tracking-wider">
+                    <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2.5 py-1 rounded-md flex items-center gap-1.5 tracking-wider">
                       {address.addressType === "HOME" ? (
                         <Home className="w-3.5 h-3.5" />
                       ) : address.addressType === "WORK" ? (
@@ -550,12 +550,12 @@ export function AddressBookClient() {
                     </span>
 
                     {isDefault ? (
-                      <span className="bg-secondary text-white font-mono text-[10px] uppercase px-2.5 py-1 rounded-md font-bold tracking-wider flex items-center gap-1 shadow-xs">
+                      <span className="bg-secondary text-white font-sans text-xs uppercase px-2.5 py-1 rounded-md font-bold tracking-wider flex items-center gap-1 shadow-xs">
                         <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
                         <span>DEFAULT</span>
                       </span>
                     ) : (
-                      <span className="text-[11px] font-mono text-outline font-medium">
+                      <span className="text-xs font-sans text-outline font-medium">
                         SECONDARY
                       </span>
                     )}
@@ -593,12 +593,12 @@ export function AddressBookClient() {
 
                   {/* Contact Number */}
                   <div className="pt-2 flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-mono text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-sans text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
                       <Phone className="w-3 h-3 text-outline" />
                       <span>+91 {address.phone}</span>
                     </span>
                     {address.alternatePhone && (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-sans text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded-md border border-outline-variant/30">
                         <span className="text-[10px] uppercase font-bold text-outline">Alt:</span>
                         <span>+91 {address.alternatePhone}</span>
                       </span>
@@ -611,7 +611,7 @@ export function AddressBookClient() {
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => handleOpenDrawer(address)}
-                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-on-surface hover:text-white hover:border-on-surface text-xs font-mono font-bold uppercase text-on-surface transition-all flex items-center gap-1.5 min-h-[36px]"
+                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-on-surface hover:text-white hover:border-on-surface text-xs font-sans font-bold uppercase text-on-surface transition-all flex items-center gap-1.5 min-h-[36px]"
                       aria-label={`Edit address for ${address.fullName}`}
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -621,7 +621,7 @@ export function AddressBookClient() {
                     <button
                       onClick={() => setAddressToDelete(address)}
                       disabled={isDeleting}
-                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-red-50 hover:border-red-200 hover:text-red-600 text-xs font-mono font-bold uppercase text-on-surface-variant transition-all flex items-center gap-1.5 min-h-[36px] disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-red-50 hover:border-red-200 hover:text-red-600 text-xs font-sans font-bold uppercase text-on-surface-variant transition-all flex items-center gap-1.5 min-h-[36px] disabled:opacity-50"
                       aria-label={`Delete address for ${address.fullName}`}
                     >
                       {isDeleting ? (
@@ -637,7 +637,7 @@ export function AddressBookClient() {
                     <button
                       onClick={() => handleSetDefault(address)}
                       disabled={isSettingDefault}
-                      className="text-xs font-mono font-bold text-on-surface-variant hover:text-on-surface uppercase tracking-wider transition-colors py-1 px-2 rounded hover:bg-surface-container-low flex items-center gap-1 min-h-[36px] disabled:opacity-50"
+                      className="text-xs font-sans font-bold text-on-surface-variant hover:text-on-surface uppercase tracking-wider transition-colors py-1 px-2 rounded hover:bg-surface-container-low flex items-center gap-1 min-h-[36px] disabled:opacity-50"
                     >
                       {isSettingDefault ? (
                         <>
@@ -649,7 +649,7 @@ export function AddressBookClient() {
                       )}
                     </button>
                   ) : (
-                    <span className="text-[11px] font-mono font-bold text-emerald-700 flex items-center gap-1 py-1">
+                    <span className="text-xs font-sans font-bold text-emerald-700 flex items-center gap-1 py-1">
                       <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                       <span>Active Default</span>
                     </span>
@@ -716,7 +716,7 @@ export function AddressBookClient() {
                 <form id="address-form" onSubmit={handleSubmit} className="space-y-5">
                   {/* Top Level Error Alert */}
                   {formError && (
-                    <div className="p-3.5 rounded-xl bg-red-50 text-red-700 text-xs font-mono font-bold border border-red-200 flex items-start gap-2.5">
+                    <div className="p-3.5 rounded-xl bg-red-50 text-red-700 text-xs font-sans font-bold border border-red-200 flex items-start gap-2.5">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{formError}</span>
                     </div>
@@ -724,7 +724,7 @@ export function AddressBookClient() {
 
                   {/* 1. Address Type Selector */}
                   <div>
-                    <label className="block font-mono text-[10px] text-neutral-500 uppercase tracking-wider font-bold mb-2">
+                    <label className="block font-sans text-xs text-on-surface-variant uppercase tracking-wider font-bold mb-2">
                       Address Type
                     </label>
                     <div className="grid grid-cols-3 gap-2">
@@ -737,7 +737,7 @@ export function AddressBookClient() {
                             onClick={() =>
                               setFormData({ ...formData, addressType: type })
                             }
-                            className={`py-2.5 px-3 rounded-lg border font-mono text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 min-h-[42px] ${
+                            className={`py-2.5 px-3 rounded-lg border font-sans text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 min-h-[42px] ${
                               isSelected
                                 ? "bg-on-surface border-on-surface text-white shadow-xs"
                                 : "bg-surface-container-low border-outline-variant/60 text-neutral-700 hover:border-neutral-400"
@@ -761,7 +761,7 @@ export function AddressBookClient() {
                   <div>
                     <label
                       htmlFor="addr-fullname"
-                      className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                      className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                     >
                       Full Name *
                     </label>
@@ -785,10 +785,10 @@ export function AddressBookClient() {
                         placeholder="e.g. Kabir Sharma"
                         type="text"
                       />
-                      <User className="w-4 h-4 text-neutral-400 absolute left-3 top-3 pointer-events-none" />
+                      <User className="w-4 h-4 text-on-surface-variant absolute left-3 top-3 pointer-events-none" />
                     </div>
                     {validationErrors.fullName && (
-                      <p className="mt-1 text-xs text-red-600 font-mono">
+                      <p className="mt-1 text-xs text-red-600 font-sans">
                         {validationErrors.fullName}
                       </p>
                     )}
@@ -798,12 +798,12 @@ export function AddressBookClient() {
                   <div>
                     <label
                       htmlFor="addr-phone"
-                      className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                      className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                     >
                       Mobile Number (10 Digits) *
                     </label>
                     <div className="flex">
-                      <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-outline-variant/60 bg-surface-container-high text-neutral-700 font-mono text-xs font-bold select-none">
+                      <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-outline-variant/60 bg-surface-container-high text-neutral-700 font-sans text-xs font-bold select-none">
                         +91
                       </span>
                       <input
@@ -819,7 +819,7 @@ export function AddressBookClient() {
                             setValidationErrors({ ...validationErrors, phone: "" });
                           }
                         }}
-                        className={`w-full bg-surface-container-low border rounded-r-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-mono focus:outline-none transition-colors ${
+                        className={`w-full bg-surface-container-low border rounded-r-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-sans focus:outline-none transition-colors ${
                           validationErrors.phone
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
                             : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
@@ -829,11 +829,11 @@ export function AddressBookClient() {
                       />
                     </div>
                     {validationErrors.phone ? (
-                      <p className="mt-1 text-xs text-red-600 font-mono">
+                      <p className="mt-1 text-xs text-red-600 font-sans">
                         {validationErrors.phone}
                       </p>
                     ) : (
-                      <p className="mt-1 text-[11px] text-neutral-500 font-body-sm">
+                      <p className="mt-1 text-xs text-on-surface-variant font-body-sm">
                         Used for dispatch alerts and courier delivery OTP verification.
                       </p>
                     )}
@@ -842,12 +842,12 @@ export function AddressBookClient() {
                   <div>
                     <label
                       htmlFor="addr-alt-phone"
-                      className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                      className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                     >
                       Alternate Mobile Number (Optional)
                     </label>
                     <div className="flex">
-                      <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-outline-variant/60 bg-surface-container-high text-neutral-700 font-mono text-xs font-bold select-none">
+                      <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-outline-variant/60 bg-surface-container-high text-neutral-700 font-sans text-xs font-bold select-none">
                         +91
                       </span>
                       <input
@@ -862,7 +862,7 @@ export function AddressBookClient() {
                             setValidationErrors({ ...validationErrors, alternatePhone: "" });
                           }
                         }}
-                        className={`w-full bg-surface-container-low border rounded-r-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-mono focus:outline-none transition-colors ${
+                        className={`w-full bg-surface-container-low border rounded-r-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-sans focus:outline-none transition-colors ${
                           validationErrors.alternatePhone
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
                             : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
@@ -872,11 +872,11 @@ export function AddressBookClient() {
                       />
                     </div>
                     {validationErrors.alternatePhone ? (
-                      <p className="mt-1 text-xs text-red-600 font-mono">
+                      <p className="mt-1 text-xs text-red-600 font-sans">
                         {validationErrors.alternatePhone}
                       </p>
                     ) : (
-                      <p className="mt-1 text-[11px] text-neutral-500 font-body-sm">
+                      <p className="mt-1 text-xs text-on-surface-variant font-body-sm">
                         Used by courier partners if primary mobile is unreachable at delivery.
                       </p>
                     )}
@@ -888,7 +888,7 @@ export function AddressBookClient() {
                     <div>
                       <label
                         htmlFor="addr-pincode"
-                        className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                        className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                       >
                         PIN Code *
                       </label>
@@ -908,7 +908,7 @@ export function AddressBookClient() {
                             });
                           }
                         }}
-                        className={`w-full bg-surface-container-low border rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-mono focus:outline-none transition-colors ${
+                        className={`w-full bg-surface-container-low border rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-sans focus:outline-none transition-colors ${
                           validationErrors.postalCode
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
                             : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
@@ -917,7 +917,7 @@ export function AddressBookClient() {
                         type="text"
                       />
                       {validationErrors.postalCode && (
-                        <p className="mt-1 text-xs text-red-600 font-mono">
+                        <p className="mt-1 text-xs text-red-600 font-sans">
                           {validationErrors.postalCode}
                         </p>
                       )}
@@ -926,7 +926,7 @@ export function AddressBookClient() {
                     <div>
                       <label
                         htmlFor="addr-city"
-                        className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                        className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                       >
                         City *
                       </label>
@@ -949,7 +949,7 @@ export function AddressBookClient() {
                         type="text"
                       />
                       {validationErrors.city && (
-                        <p className="mt-1 text-xs text-red-600 font-mono">
+                        <p className="mt-1 text-xs text-red-600 font-sans">
                           {validationErrors.city}
                         </p>
                       )}
@@ -960,7 +960,7 @@ export function AddressBookClient() {
                   <div>
                     <label
                       htmlFor="addr-line1"
-                      className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                      className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                     >
                       Flat / House No. / Building / Floor *
                     </label>
@@ -986,7 +986,7 @@ export function AddressBookClient() {
                       type="text"
                     />
                     {validationErrors.addressLine1 && (
-                      <p className="mt-1 text-xs text-red-600 font-mono">
+                      <p className="mt-1 text-xs text-red-600 font-sans">
                         {validationErrors.addressLine1}
                       </p>
                     )}
@@ -996,7 +996,7 @@ export function AddressBookClient() {
                   <div>
                     <label
                       htmlFor="addr-line2"
-                      className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                      className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                     >
                       Street / Locality / Sector (Optional)
                     </label>
@@ -1017,7 +1017,7 @@ export function AddressBookClient() {
                     <div>
                       <label
                         htmlFor="addr-landmark"
-                        className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                        className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                       >
                         Landmark (Optional)
                       </label>
@@ -1036,7 +1036,7 @@ export function AddressBookClient() {
                     <div>
                       <label
                         htmlFor="addr-state"
-                        className="block font-mono text-[10px] text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
+                        className="block font-sans text-xs text-neutral-600 uppercase tracking-wider font-bold mb-1.5"
                       >
                         State *
                       </label>
@@ -1062,7 +1062,7 @@ export function AddressBookClient() {
                         type="text"
                       />
                       {validationErrors.state && (
-                        <p className="mt-1 text-xs text-red-600 font-mono">
+                        <p className="mt-1 text-xs text-red-600 font-sans">
                           {validationErrors.state}
                         </p>
                       )}
@@ -1081,7 +1081,7 @@ export function AddressBookClient() {
                         className="w-4 h-4 rounded border-outline-variant text-on-surface focus:ring-on-surface mt-0.5 cursor-pointer"
                       />
                       <div className="select-none">
-                        <span className="font-mono text-xs font-bold text-on-surface block uppercase tracking-wider">
+                        <span className="font-sans text-xs font-bold text-on-surface block uppercase tracking-wider">
                           Set as default delivery address
                         </span>
                         <span className="font-body-md text-xs text-on-surface-variant block mt-0.5 leading-snug">
@@ -1098,7 +1098,7 @@ export function AddressBookClient() {
                 <button
                   onClick={handleCloseDrawer}
                   type="button"
-                  className="flex-1 py-3 px-4 rounded-lg border border-outline-variant/60 text-on-surface font-mono text-xs uppercase tracking-wider font-bold hover:bg-surface-container-low transition-colors min-h-[44px]"
+                  className="flex-1 py-3 px-4 rounded-lg border border-outline-variant/60 text-on-surface font-sans text-xs uppercase tracking-wider font-bold hover:bg-surface-container-low transition-colors min-h-[44px]"
                 >
                   Cancel
                 </button>
@@ -1106,7 +1106,7 @@ export function AddressBookClient() {
                   form="address-form"
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex-1 py-3 px-4 rounded-lg bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand-hover transition-all disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 shadow-sm"
+                  className="flex-1 py-3 px-4 rounded-lg bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold hover:bg-brand-hover transition-all disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 shadow-sm"
                 >
                   {isSubmitting ? (
                     <>
@@ -1174,7 +1174,7 @@ export function AddressBookClient() {
               </p>
 
               {addressToDelete.isDefault && (
-                <div className="mb-5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono">
+                <div className="mb-5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-sans">
                   <strong>Notice:</strong> This is currently your default delivery location.
                   Another address will need to be selected for express checkout.
                 </div>
@@ -1185,7 +1185,7 @@ export function AddressBookClient() {
                   type="button"
                   onClick={() => setAddressToDelete(null)}
                   disabled={deletingId !== null}
-                  className="px-4 py-2.5 rounded-lg border border-outline-variant/60 text-xs font-mono font-bold uppercase text-neutral-700 hover:bg-surface-container-low transition-colors min-h-[40px]"
+                  className="px-4 py-2.5 rounded-lg border border-outline-variant/60 text-xs font-sans font-bold uppercase text-neutral-700 hover:bg-surface-container-low transition-colors min-h-[40px]"
                 >
                   Keep Address
                 </button>
@@ -1193,7 +1193,7 @@ export function AddressBookClient() {
                   type="button"
                   onClick={handleConfirmDelete}
                   disabled={deletingId !== null}
-                  className="px-5 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-mono font-bold uppercase transition-all flex items-center gap-2 shadow-sm min-h-[40px] disabled:opacity-50"
+                  className="px-5 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-sans font-bold uppercase transition-all flex items-center gap-2 shadow-sm min-h-[40px] disabled:opacity-50"
                 >
                   {deletingId ? (
                     <>

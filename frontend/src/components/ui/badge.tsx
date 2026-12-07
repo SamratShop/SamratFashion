@@ -13,7 +13,7 @@ export function Badge({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono text-[11px] font-bold tracking-wider uppercase transition-colors",
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-sans text-xs font-bold tracking-wider uppercase transition-colors",
         {
           "bg-secondary text-white shadow-xs": variant === "default",
           "bg-surface-container-high text-on-surface": variant === "secondary",

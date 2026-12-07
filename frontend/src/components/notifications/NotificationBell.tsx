@@ -52,7 +52,7 @@ function getEventIcon(eventType: string) {
     case "MOCKUP_REVISION_REQUESTED":
       return <Sparkles className="w-4 h-4 text-purple-600" />;
     default:
-      return <Package className="w-4 h-4 text-neutral-500" />;
+      return <Package className="w-4 h-4 text-on-surface-variant" />;
   }
 }
 
@@ -220,7 +220,7 @@ export function NotificationBell() {
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 bg-red-600 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold shadow-xs">
+          <span className="absolute top-1 right-1 bg-red-600 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-sans text-[10px] font-bold shadow-xs">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
@@ -288,7 +288,7 @@ export function NotificationBell() {
                       <p className={`text-xs truncate ${!item.read ? "font-bold text-on-surface" : "font-medium text-on-surface"}`}>
                         {item.title || "Order Update"}
                       </p>
-                      <span className="text-[10px] text-on-surface-variant shrink-0 font-mono">
+                      <span className="text-xs text-on-surface-variant shrink-0 font-sans">
                         {formatRelativeTime(item.createdAt)}
                       </span>
                     </div>

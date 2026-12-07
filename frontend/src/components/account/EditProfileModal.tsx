@@ -90,7 +90,7 @@ export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProp
 
         <form onSubmit={handleSaveProfile} className="space-y-4">
           <div>
-            <label className="block text-xs font-label-caps font-bold text-on-surface-variant uppercase mb-1.5">
+            <label className="block text-xs font-sans font-bold text-on-surface-variant uppercase mb-1.5">
               Full Name <span className="text-error">*</span>
             </label>
             <input
@@ -104,11 +104,11 @@ export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProp
           </div>
 
           <div>
-            <label className="block text-xs font-label-caps font-bold text-on-surface-variant uppercase mb-1.5">
+            <label className="block text-xs font-sans font-bold text-on-surface-variant uppercase mb-1.5">
               Mobile Number
             </label>
             <div className="relative flex items-center">
-              <span className="absolute left-3.5 text-on-surface-variant text-sm font-mono font-medium">
+              <span className="absolute left-3.5 text-on-surface-variant text-sm font-sans font-medium">
                 +91
               </span>
               <input
@@ -129,7 +129,7 @@ export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProp
           </div>
 
           <div>
-            <label className="block text-xs font-label-caps font-bold text-on-surface-variant uppercase mb-1.5">
+            <label className="block text-xs font-sans font-bold text-on-surface-variant uppercase mb-1.5">
               Email Address
             </label>
             <input
@@ -148,14 +148,14 @@ export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProp
               type="button"
               onClick={onClose}
               disabled={isSavingProfile}
-              className="px-4 py-2 border border-outline-variant text-on-surface font-label-caps text-xs font-bold rounded-xl hover:bg-surface-container transition-colors cursor-pointer"
+              className="px-4 py-2 border border-outline-variant text-on-surface font-sans text-xs font-bold rounded-xl hover:bg-surface-container transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSavingProfile}
-              className="px-5 py-2 bg-primary text-on-primary font-label-caps text-xs font-bold rounded-xl hover:bg-primary-fixed-variant transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="px-5 py-2 bg-primary text-on-primary font-sans text-xs font-bold rounded-xl hover:bg-primary-fixed-variant transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isSavingProfile ? (
                 <>

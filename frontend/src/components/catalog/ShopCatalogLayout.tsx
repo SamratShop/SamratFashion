@@ -346,7 +346,7 @@ export function ShopCatalogLayout({
     <div className="space-y-6">
       {/* Category Filter */}
       <div className="border-b border-outline-variant/15 pb-5">
-        <h3 className="font-mono text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
+        <h3 className="font-sans text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
           <span>Category</span>
           <Minus className="w-3.5 h-3.5 text-on-surface-variant" />
         </h3>
@@ -357,7 +357,7 @@ export function ShopCatalogLayout({
             ))}
           </div>
         ) : categoryList.length === 0 ? (
-          <p className="text-xs text-neutral-400 italic">No categories available</p>
+          <p className="text-xs text-on-surface-variant italic">No categories available</p>
         ) : (
           <div className="space-y-2.5 font-body-sm text-xs text-on-surface-variant">
             {rootCategories.map((root) => {
@@ -380,7 +380,7 @@ export function ShopCatalogLayout({
                       <Loader2 className="w-3 h-3 animate-spin text-primary ml-auto" />
                     )}
                     {!isPendingThis && typeof root.productCount === "number" && root.productCount > 0 && (
-                      <span className="font-mono text-[10px] text-neutral-400 ml-auto">
+                      <span className="font-sans text-xs text-on-surface-variant ml-auto">
                         ({root.productCount})
                       </span>
                     )}
@@ -405,7 +405,7 @@ export function ShopCatalogLayout({
                               <Loader2 className="w-2.5 h-2.5 animate-spin text-primary ml-auto" />
                             )}
                             {!isChildPendingThis && typeof child.productCount === "number" && child.productCount > 0 && (
-                              <span className="font-mono text-[9px] text-neutral-400 ml-auto">
+                              <span className="font-sans text-xs text-on-surface-variant ml-auto">
                                 ({child.productCount})
                               </span>
                             )}
@@ -424,7 +424,7 @@ export function ShopCatalogLayout({
       {/* Capsule Theme Filter — only shown when active themes exist */}
       {(loadingFilters || themeList.length > 0) && (
         <div className="border-b border-outline-variant/15 pb-5">
-          <h3 className="font-mono text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
+          <h3 className="font-sans text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
             <span>Capsule Drops</span>
             <Minus className="w-3.5 h-3.5 text-on-surface-variant" />
           </h3>
@@ -454,7 +454,7 @@ export function ShopCatalogLayout({
                     <Loader2 className="w-3 h-3 animate-spin text-primary ml-auto" />
                   )}
                   {!isThemePendingThis && typeof theme.productCount === "number" && theme.productCount > 0 && (
-                    <span className="font-mono text-[10px] text-neutral-400 ml-auto">
+                    <span className="font-sans text-xs text-on-surface-variant ml-auto">
                       ({theme.productCount})
                     </span>
                   )}
@@ -468,13 +468,13 @@ export function ShopCatalogLayout({
 
       {/* Max Price Filter */}
       <div className="border-b border-outline-variant/15 pb-5">
-        <h3 className="font-mono text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
+        <h3 className="font-sans text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
           <span>Max Price</span>
           <Minus className="w-3.5 h-3.5 text-on-surface-variant" />
         </h3>
         <div className="space-y-2">
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-mono text-xs font-bold">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-sans text-xs font-bold">
               ₹
             </span>
             <input
@@ -491,7 +491,7 @@ export function ShopCatalogLayout({
               }}
               placeholder="e.g. 2499"
               aria-label="Filter by maximum price"
-              className="w-full bg-surface-container-low text-on-surface placeholder:text-on-surface-variant border border-outline-variant/40 rounded-lg pl-7 pr-3 py-2 text-xs font-mono focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low text-on-surface placeholder:text-on-surface-variant border border-outline-variant/40 rounded-lg pl-7 pr-3 py-2 text-xs font-sans focus:border-primary focus:outline-none"
             />
           </div>
           {optimisticMaxPrice && (
@@ -501,7 +501,7 @@ export function ShopCatalogLayout({
                 setPriceInput("");
                 updateFilter("maxPrice", null);
               }}
-              className="font-mono text-[11px] text-primary hover:underline flex items-center gap-1 pt-0.5 active:scale-95 cursor-pointer"
+              className="font-sans text-xs text-primary hover:underline flex items-center gap-1 pt-0.5 active:scale-95 cursor-pointer"
             >
               Reset price cap
             </button>
@@ -511,7 +511,7 @@ export function ShopCatalogLayout({
 
       {/* Size Filter */}
       <div className="pb-2">
-        <h3 className="font-mono text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
+        <h3 className="font-sans text-xs uppercase text-on-surface font-bold tracking-wider mb-3.5 flex justify-between items-center">
           <span>Garment Size</span>
           <Minus className="w-3.5 h-3.5 text-on-surface-variant" />
         </h3>
@@ -524,7 +524,7 @@ export function ShopCatalogLayout({
                 key={size}
                 type="button"
                 onClick={() => updateFilter("size", isSelected ? null : size)}
-                className={`relative w-10 h-10 flex items-center justify-center border rounded-md font-mono text-xs transition-all active:scale-95 cursor-pointer ${
+                className={`relative w-10 h-10 flex items-center justify-center border rounded-md font-sans text-xs transition-all active:scale-95 cursor-pointer ${
                   isSelected
                     ? "border-on-surface bg-on-surface text-white font-bold shadow-xs"
                     : "border-outline-variant/50 text-on-surface hover:border-on-surface bg-surface-container-lowest"
@@ -566,7 +566,7 @@ export function ShopCatalogLayout({
                     : "border border-outline-variant/60 group-hover:border-on-surface"
                 }`}
               >
-                <span className="font-mono text-xs sm:text-sm font-bold tracking-wider uppercase select-none">
+                <span className="font-sans text-xs sm:text-sm font-bold tracking-wider uppercase select-none">
                   ALL
                 </span>
                 {isAllPending && (
@@ -576,7 +576,7 @@ export function ShopCatalogLayout({
                 )}
               </span>
               <span
-                className={`w-full text-center font-mono text-[10px] sm:text-[11px] lg:text-xs uppercase tracking-wider leading-tight line-clamp-2 break-words transition-colors duration-150 ${
+                className={`w-full text-center font-sans text-xs uppercase tracking-wider leading-tight line-clamp-2 break-words transition-colors duration-150 ${
                   isAllSelected
                     ? "font-bold text-on-surface"
                     : "font-medium text-on-surface-variant group-hover:text-on-surface"
@@ -628,7 +628,7 @@ export function ShopCatalogLayout({
                     }
                   />
                 ) : (
-                  <span className="font-mono text-sm sm:text-base lg:text-lg font-bold uppercase text-on-surface-variant select-none">
+                  <span className="font-sans text-sm sm:text-base lg:text-lg font-bold uppercase text-on-surface-variant select-none">
                     {initials}
                   </span>
                 )}
@@ -639,7 +639,7 @@ export function ShopCatalogLayout({
                 )}
               </span>
               <span
-                className={`w-full text-center font-mono text-[10px] sm:text-[11px] lg:text-xs uppercase tracking-wider leading-tight line-clamp-2 break-words transition-colors duration-150 ${
+                className={`w-full text-center font-sans text-xs uppercase tracking-wider leading-tight line-clamp-2 break-words transition-colors duration-150 ${
                   isSelected
                     ? "font-bold text-on-surface"
                     : "font-medium text-on-surface-variant group-hover:text-on-surface"
@@ -673,7 +673,7 @@ export function ShopCatalogLayout({
             aria-label={isCollapsed ? "Expand filter sidebar" : "Collapse filter sidebar"}
             aria-expanded={!isCollapsed}
             aria-controls="shop-filter-sidebar"
-            className={`hidden lg:flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-lg font-mono text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] border shrink-0 active:scale-[0.97] cursor-pointer ${
+            className={`hidden lg:flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-lg font-sans text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] border shrink-0 active:scale-[0.97] cursor-pointer ${
               !isCollapsed || activeFiltersCount > 0
                 ? "bg-on-surface text-white border-on-surface shadow-xs"
                 : "bg-surface-container-low text-on-surface border-outline-variant hover:border-on-surface hover:bg-surface-container"
@@ -686,11 +686,11 @@ export function ShopCatalogLayout({
             )}
             <span>Filters</span>
             {isPending ? (
-              <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-brand text-white text-[10px] font-mono font-bold leading-none">
+              <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-brand text-white text-xs font-sans font-bold leading-none">
                 <Loader2 className="w-2.5 h-2.5 animate-spin" />
               </span>
             ) : activeFiltersCount > 0 ? (
-              <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-brand text-white text-[10px] font-mono font-bold tabular-nums leading-none">
+              <span className="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-brand text-white text-xs font-sans font-bold tabular-nums leading-none">
                 {activeFiltersCount}
               </span>
             ) : null}
@@ -703,7 +703,7 @@ export function ShopCatalogLayout({
                 {`Showing ${total} ${total === 1 ? "product" : "products"}${products.length > total ? ` (${products.length} colourways)` : ""}`}
               </span>
               {isPending && (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full font-bold shrink-0">
+                <span className="inline-flex items-center gap-1 font-sans text-xs text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full font-bold shrink-0">
                   <Loader2 className="w-2.5 h-2.5 animate-spin" />
                   <span>Updating...</span>
                 </span>
@@ -711,7 +711,7 @@ export function ShopCatalogLayout({
             </div>
 
             <div className="flex items-center gap-2 shrink-0" ref={sortMenuRef}>
-              <span className="font-mono text-xs text-on-surface-variant uppercase hidden sm:inline">Sort:</span>
+              <span className="font-sans text-xs text-on-surface-variant uppercase hidden sm:inline">Sort:</span>
               <div className="relative">
                 <button
                   type="button"
@@ -719,7 +719,7 @@ export function ShopCatalogLayout({
                   aria-haspopup="listbox"
                   aria-expanded={sortOpen}
                   aria-label="Sort products by"
-                  className="flex items-center gap-2 bg-surface-container-lowest border border-outline-variant/50 hover:border-on-surface/40 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-[44px] text-xs font-mono font-semibold text-on-surface transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer shadow-2xs"
+                  className="flex items-center gap-2 bg-surface-container-lowest border border-outline-variant/50 hover:border-on-surface/40 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-[44px] text-xs font-sans font-semibold text-on-surface transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer shadow-2xs"
                 >
                   <ArrowUpDown className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
                   <span className="truncate max-w-[125px] sm:max-w-none">
@@ -749,7 +749,7 @@ export function ShopCatalogLayout({
                           role="option"
                           aria-selected={isSelected}
                           onClick={() => handleSortChange(option.value)}
-                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-mono transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer text-left ${
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-sans transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer text-left ${
                             isSelected
                               ? "bg-on-surface text-white font-bold"
                               : "text-on-surface hover:bg-surface-container font-medium"
@@ -770,12 +770,12 @@ export function ShopCatalogLayout({
         {/* Active Filters Summary Strip */}
         {(activeFiltersCount > 0 || activeQuery) && (
           <div className="flex flex-wrap items-center gap-2 text-xs py-1">
-            <div className="flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant uppercase font-bold">
+            <div className="flex items-center gap-1.5 font-sans text-xs text-on-surface-variant uppercase font-bold">
               {isPending && <Loader2 className="w-3 h-3 text-primary animate-spin" />}
               <span>Active:</span>
             </div>
             {optimisticCategory && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-mono text-[11px] border border-outline-variant/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-sans text-xs border border-outline-variant/30">
                 <span>
                   Category: {categoryList.find(c => c.slug.toLowerCase() === (optimisticCategory || "").toLowerCase())?.name || optimisticCategory}
                 </span>
@@ -790,7 +790,7 @@ export function ShopCatalogLayout({
               </span>
             )}
             {optimisticTheme && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-mono text-[11px] border border-outline-variant/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-sans text-xs border border-outline-variant/30">
                 <span>
                   Drop: {themeList.find(t => t.slug.toLowerCase() === (optimisticTheme || "").toLowerCase())?.name || optimisticTheme}
                 </span>
@@ -805,7 +805,7 @@ export function ShopCatalogLayout({
               </span>
             )}
             {optimisticSize && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-mono text-[11px] border border-outline-variant/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-sans text-xs border border-outline-variant/30">
                 <span>Size: {optimisticSize}</span>
                 <button
                   type="button"
@@ -818,7 +818,7 @@ export function ShopCatalogLayout({
               </span>
             )}
             {optimisticMaxPrice && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-mono text-[11px] border border-outline-variant/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container-high text-on-surface font-sans text-xs border border-outline-variant/30">
                 <span>Max: ₹{optimisticMaxPrice}</span>
                 <button
                   type="button"
@@ -831,7 +831,7 @@ export function ShopCatalogLayout({
               </span>
             )}
             {activeQuery && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 font-sans text-xs">
                 <span>Query: &quot;{activeQuery}&quot;</span>
                 <button
                   type="button"
@@ -847,7 +847,7 @@ export function ShopCatalogLayout({
             <button
               type="button"
               onClick={handleClearAll}
-              className="inline-flex items-center gap-1 font-mono text-[11px] text-primary hover:underline font-bold ml-1 active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-1 font-sans text-xs text-primary hover:underline font-bold ml-1 active:scale-95 cursor-pointer"
             >
               <RotateCcw className={`w-3 h-3 ${isPending && pendingAction?.key === "all" ? "animate-spin" : ""}`} /> Clear All
             </button>
@@ -886,7 +886,7 @@ export function ShopCatalogLayout({
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  className="font-mono text-[11px] text-primary hover:underline font-bold active:scale-95 cursor-pointer"
+                  className="font-sans text-xs text-primary hover:underline font-bold active:scale-95 cursor-pointer"
                 >
                   Reset
                 </button>
@@ -914,7 +914,7 @@ export function ShopCatalogLayout({
           {/* Floating Pending Indicator */}
           {isPending && (
             <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all duration-150">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-on-surface/95 text-white shadow-xl border border-on-secondary-fixed-variant/60 backdrop-blur-md font-mono text-xs font-bold tracking-wider uppercase">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-on-surface/95 text-white shadow-xl border border-on-secondary-fixed-variant/60 backdrop-blur-md font-sans text-xs font-bold tracking-wider uppercase">
                 <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
                 <span>Updating drops...</span>
               </div>
@@ -949,7 +949,7 @@ export function ShopCatalogLayout({
               </div>
             ) : (
               <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/30 p-12 text-center space-y-4 my-4">
-                <p className="font-mono text-xs uppercase tracking-widest text-primary font-bold">
+                <p className="font-sans text-xs uppercase tracking-widest text-primary font-bold">
                   {optimisticCategory ? "COLLECTION COMING SOON" : "NO MATCHING PRODUCTS FOUND"}
                 </p>
                 <h3 className="font-headline-sm text-xl font-bold text-on-surface">
@@ -966,7 +966,7 @@ export function ShopCatalogLayout({
                   <button
                     type="button"
                     onClick={handleClearAll}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-on-surface text-white font-mono text-xs uppercase tracking-wider rounded-md font-bold hover:bg-secondary active:scale-95 transition-all cursor-pointer shadow-sm"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-on-surface text-white font-sans text-xs uppercase tracking-wider rounded-md font-bold hover:bg-secondary active:scale-95 transition-all cursor-pointer shadow-sm"
                   >
                     {isPending && pendingAction?.key === "all" ? (
                       <>
@@ -984,7 +984,7 @@ export function ShopCatalogLayout({
             {/* Pagination / Progress Indicator */}
             {!children && products.length > 0 && products.length < total && (
               <div className="mt-16 flex flex-col items-center justify-center border-t border-outline-variant/20 pt-8">
-                <p className="font-mono text-xs text-on-surface-variant mb-3 uppercase tracking-wider">
+                <p className="font-sans text-xs text-on-surface-variant mb-3 uppercase tracking-wider">
                   VIEWING {products.length} OF {total} PRODUCTS
                 </p>
                 <div className="w-48 h-1 bg-surface-container-high rounded-full overflow-hidden">
@@ -1017,7 +1017,7 @@ export function ShopCatalogLayout({
             <Loader2 className="w-3 h-3 animate-spin" />
           </span>
         ) : activeFiltersCount > 0 ? (
-          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-brand text-white ring-2 ring-surface font-mono text-[10px] font-bold tabular-nums leading-none flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-brand text-white ring-2 ring-surface font-sans text-xs font-bold tabular-nums leading-none flex items-center justify-center">
             {activeFiltersCount}
           </span>
         ) : null}

@@ -211,7 +211,7 @@ export function AppDialogHost() {
           <button
             type="button"
             onClick={handleCancel}
-            className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/60 bg-surface text-on-surface font-mono text-xs font-bold uppercase tracking-wider hover:bg-surface-container active:scale-[0.97] transition-[transform,background-color] duration-150 cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl border border-outline-variant/60 bg-surface text-on-surface font-sans text-xs font-bold uppercase tracking-wider hover:bg-surface-container active:scale-[0.97] transition-[transform,background-color] duration-150 cursor-pointer"
           >
             {active.options.cancelLabel ?? "Cancel"}
           </button>
@@ -219,7 +219,7 @@ export function AppDialogHost() {
             ref={confirmBtnRef}
             type="button"
             onClick={handleConfirm}
-            className={`w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl font-mono text-xs font-bold uppercase tracking-wider active:scale-[0.97] transition-[transform,background-color] duration-150 cursor-pointer shadow-xs ${
+            className={`w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl font-sans text-xs font-bold uppercase tracking-wider active:scale-[0.97] transition-[transform,background-color] duration-150 cursor-pointer shadow-xs ${
               isDanger
                 ? "bg-red-600 hover:bg-red-700 text-white"
                 : "bg-on-surface hover:bg-secondary text-white"

@@ -106,7 +106,7 @@ export function TabbedDropsSection({
 
           <Link
             href={catalogHref}
-            className="font-mono text-xs text-on-surface hover:text-brand font-bold transition-colors flex items-center gap-1.5 uppercase tracking-wider self-start md:self-auto"
+            className="font-sans text-xs text-on-surface hover:text-brand font-bold transition-colors flex items-center gap-1.5 uppercase tracking-wider self-start md:self-auto"
           >
             <span>
               {activeTab === "trending"

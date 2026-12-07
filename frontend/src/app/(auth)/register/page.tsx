@@ -175,11 +175,11 @@ function RegisterForm() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB</p>
+            <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               CREATE ACCOUNT
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
+            <p className="text-xs font-sans text-on-surface-variant">
               JOIN VIRASAT CLUB FOR FAST CHECKOUT &amp; MEMBER OFFERS
             </p>
           </div>
@@ -196,7 +196,7 @@ function RegisterForm() {
               <span className="w-full border-t border-outline-variant/40" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-surface-container-lowest px-2 text-muted-foreground font-mono">
+              <span className="bg-surface-container-lowest px-2 text-on-surface-variant font-sans">
                 or continue with email
               </span>
             </div>
@@ -239,7 +239,7 @@ function RegisterForm() {
 
             <div className="space-y-1.5">
               <label className="text-sm font-medium" htmlFor="phone">
-                Phone Number <span className="text-muted-foreground font-normal">(Optional)</span>
+                Phone Number <span className="text-on-surface-variant font-normal">(Optional)</span>
               </label>
               <input
                 id="phone"
@@ -267,7 +267,7 @@ function RegisterForm() {
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-foreground"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -322,13 +322,13 @@ function RegisterForm() {
               onError={(message) => setApiError(message)}
             />
 
-            <Button type="submit" variant="cobalt" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs mt-1" disabled={isLoading}>
+            <Button type="submit" variant="cobalt" className="w-full h-11 font-sans uppercase tracking-wider font-bold text-xs mt-1" disabled={isLoading}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Create Account
             </Button>
           </form>
 
-          <div className="mt-4 text-center text-sm text-muted-foreground">
+          <div className="mt-4 text-center text-sm text-on-surface-variant">
             Already have an account?{" "}
             <Link
               href={loginHref}

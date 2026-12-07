@@ -328,7 +328,7 @@ export function GoogleAuthButton({
                 <GoogleIcon />
                 <h3 className="text-base font-bold text-on-surface">Continue with Google</h3>
               </div>
-              <p className="text-xs text-on-surface-variant font-mono">
+              <p className="text-xs text-on-surface-variant font-sans">
                 {googleClientId ? "Google Sign-In test bypass" : "Local Development Mode (NEXT_PUBLIC_GOOGLE_CLIENT_ID not set)"}
               </p>
             </div>

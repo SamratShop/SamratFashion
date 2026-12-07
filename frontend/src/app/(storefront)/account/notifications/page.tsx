@@ -271,7 +271,7 @@ export default function CustomerNotificationsPage() {
                     <h3 className={`text-sm ${!item.read ? "font-bold text-on-surface" : "font-medium text-on-surface"}`}>
                       {item.title || "Order Notification"}
                     </h3>
-                    <span className="text-xs text-on-surface-variant font-mono shrink-0">
+                    <span className="text-xs text-on-surface-variant font-sans shrink-0">
                       {new Date(item.createdAt).toLocaleDateString("en-IN", {
                         month: "short",
                         day: "numeric",

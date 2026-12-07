@@ -218,7 +218,7 @@ export function ProductShareModal({
               >
                 Share this product
               </h2>
-              <p className="font-mono text-xs text-on-surface-variant font-bold truncate">
+              <p className="font-sans text-xs text-on-surface-variant font-bold truncate">
                 {productName}
               </p>
             </div>
@@ -226,7 +226,7 @@ export function ProductShareModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-tertiary hover:text-on-surface hover:bg-surface-container-low transition-colors shrink-0"
+            className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors shrink-0"
             aria-label="Close share options"
           >
             <X className="w-5 h-5" />
@@ -249,7 +249,7 @@ export function ProductShareModal({
               <p className="text-xs font-bold text-on-surface line-clamp-2 leading-snug">
                 {productName}
               </p>
-              <p className="font-mono text-sm font-bold text-on-surface mt-0.5">
+              <p className="font-price-lg text-sm font-bold text-on-surface mt-0.5">
                 ₹{formattedPrice}
               </p>
             </div>
@@ -270,7 +270,7 @@ export function ProductShareModal({
               >
                 {target.icon}
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-wider font-bold text-on-surface-variant text-center leading-none">
+              <span className="font-sans text-xs uppercase tracking-wider font-bold text-on-surface-variant text-center leading-none">
                 {target.label}
               </span>
             </button>
@@ -279,7 +279,7 @@ export function ProductShareModal({
 
         {/* Link Preview + Copy */}
         <div className="space-y-1.5">
-          <label className="block font-mono text-[10px] text-neutral-500 uppercase tracking-wider font-bold">
+          <label className="block font-sans text-xs text-on-surface-variant uppercase tracking-wider font-bold">
             Product link
           </label>
           <div className="flex items-center gap-2">
@@ -289,12 +289,12 @@ export function ProductShareModal({
               value={productUrl}
               onFocus={(event) => event.currentTarget.select()}
               aria-label="Product share link"
-              className="flex-1 min-w-0 bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-xs font-mono text-on-surface select-all focus:outline-none focus:border-on-surface"
+              className="flex-1 min-w-0 bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-xs font-sans text-on-surface select-all focus:outline-none focus:border-on-surface"
             />
             <button
               type="button"
               onClick={copyLink}
-              className={`px-3.5 py-2 rounded-lg font-mono text-xs uppercase font-bold flex items-center gap-1.5 transition-colors shrink-0 ${
+              className={`px-3.5 py-2 rounded-lg font-sans text-xs uppercase font-bold flex items-center gap-1.5 transition-colors shrink-0 ${
                 isCopied
                   ? "bg-emerald-600 text-white"
                   : "bg-on-surface hover:bg-secondary text-white"
@@ -311,7 +311,7 @@ export function ProductShareModal({
           <button
             type="button"
             onClick={handleNativeShare}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-surface-container border border-outline-variant/60 hover:bg-surface-container-high text-on-surface rounded-xl font-mono text-xs uppercase tracking-wider font-bold transition-all"
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-surface-container border border-outline-variant/60 hover:bg-surface-container-high text-on-surface rounded-xl font-sans text-xs uppercase tracking-wider font-bold transition-all"
           >
             <Share2 className="w-4 h-4" />
             <span>More sharing options</span>

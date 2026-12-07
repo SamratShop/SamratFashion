@@ -147,7 +147,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
         <h1 className="font-headline-sm text-xl font-bold uppercase tracking-tight text-on-surface">
           Verifying Tracking Link...
         </h1>
-        <p className="font-body-md text-xs sm:text-sm text-tertiary mt-1">
+        <p className="font-body-md text-xs sm:text-sm text-on-surface-variant mt-1">
           Retrieving real-time dispatch and delivery status from courier network.
         </p>
       </main>
@@ -199,13 +199,13 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Link
               href="/login"
-              className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 bg-brand text-white rounded-lg font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand-hover transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 bg-brand text-white rounded-lg font-sans text-xs uppercase tracking-wider font-bold hover:bg-brand-hover transition-colors"
             >
               Log In to Account
             </Link>
             <Link
               href="/shop"
-              className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 border border-outline-variant/80 text-on-surface rounded-lg font-mono text-xs uppercase tracking-wider font-bold hover:bg-surface-container-low transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 border border-outline-variant/80 text-on-surface rounded-lg font-sans text-xs uppercase tracking-wider font-bold hover:bg-surface-container-low transition-colors"
             >
               Continue Shopping
             </Link>
@@ -228,7 +228,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
       <section className="bg-surface border border-outline-variant/30 rounded-2xl p-6 sm:p-8 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
           <div>
-            <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-widest text-neutral-500 font-bold block mb-1">
+            <span className="font-sans text-xs uppercase tracking-widest text-on-surface-variant font-bold block mb-1">
               Live Order Tracking
             </span>
             <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold uppercase tracking-tight text-on-surface">
@@ -238,7 +238,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
 
           <div className="flex items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-mono text-xs uppercase tracking-wider font-bold ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-sans text-xs uppercase tracking-wider font-bold ${
                 isDelivered
                   ? "bg-emerald-100 text-emerald-800"
                   : isCancelled
@@ -253,9 +253,9 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
         </div>
 
         {/* Destination & Privacy Mask */}
-        <div className="flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-4 text-xs font-sans">
           <div className="flex items-center gap-2 text-on-surface-variant">
-            <MapPin className="w-4 h-4 text-tertiary" />
+            <MapPin className="w-4 h-4 text-on-surface-variant" />
             <span>
               Destination:{" "}
               <strong className="text-on-surface">
@@ -263,7 +263,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
               </strong>
             </span>
           </div>
-          <span className="text-tertiary">
+          <span className="text-on-surface-variant">
             Ordered on: {new Date(data.createdAt).toLocaleDateString()}
           </span>
         </div>
@@ -295,19 +295,19 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
                     className={`w-11 h-11 rounded-full flex items-center justify-center transition-all ${
                       step.completed
                         ? "bg-on-surface text-white shadow-sm ring-4 ring-on-surface/10"
-                        : "bg-surface-container-high text-tertiary border border-outline-variant/60"
+                        : "bg-surface-container-high text-on-surface-variant border border-outline-variant/60"
                     }`}
                   >
                     <Icon className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className={`font-mono text-xs uppercase font-bold tracking-wider ${
-                      step.completed ? "text-on-surface" : "text-tertiary"
+                    <h3 className={`font-sans text-xs uppercase font-bold tracking-wider ${
+                      step.completed ? "text-on-surface" : "text-on-surface-variant"
                     }`}>
                       {step.label}
                     </h3>
                     {step.timestamp && (
-                      <p className="font-mono text-[10px] text-tertiary mt-0.5">
+                      <p className="font-sans text-xs text-on-surface-variant mt-0.5">
                         {new Date(step.timestamp).toLocaleDateString()}
                       </p>
                     )}
@@ -324,14 +324,14 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
         <section className="bg-surface border border-outline-variant/30 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant/20 pb-5">
             <div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold block mb-1">
+              <span className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold block mb-1">
                 Logistics Partner
               </span>
               <h3 className="font-headline-sm text-lg font-bold uppercase text-on-surface">
                 {data.shipment.carrier}
               </h3>
-              <p className="font-mono text-xs text-on-surface-variant mt-0.5">
-                AWB / Tracking No: <span className="font-bold text-on-surface">{data.shipment.awbNumber}</span>
+              <p className="font-sans text-xs text-on-surface-variant mt-0.5">
+                AWB / Tracking No: <span className="font-mono font-bold text-on-surface">{data.shipment.awbNumber}</span>
               </p>
             </div>
 
@@ -341,7 +341,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
                 target="_blank"
                 rel="noopener noreferrer"
                 referrerPolicy="no-referrer"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-on-surface hover:bg-secondary text-white rounded-lg font-mono text-xs uppercase tracking-wider font-bold transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-on-surface hover:bg-secondary text-white rounded-lg font-sans text-xs uppercase tracking-wider font-bold transition-colors"
               >
                 <span>Track on Carrier Website</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -352,20 +352,20 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
           {/* Scanned Tracking Events (if available) */}
           {data.shipment.trackingHistory && data.shipment.trackingHistory.length > 0 && (
             <div className="space-y-3">
-              <h4 className="font-mono text-xs uppercase tracking-wider font-bold text-tertiary">
+              <h4 className="font-sans text-xs uppercase tracking-wider font-bold text-on-surface-variant">
                 Carrier Checkpoint Updates
               </h4>
               <div className="space-y-3 border-l-2 border-outline-variant pl-4">
                 {data.shipment.trackingHistory.slice(-5).reverse().map((evt, idx) => (
                   <div key={idx} className="relative pb-1">
-                    <div className="flex items-center gap-2 font-mono text-xs font-bold text-on-surface">
+                    <div className="flex items-center gap-2 font-sans text-xs font-bold text-on-surface">
                       <span>{evt.status.replace(/_/g, " ")}</span>
-                      {evt.location && <span className="text-tertiary font-normal">({evt.location})</span>}
+                      {evt.location && <span className="text-on-surface-variant font-normal">({evt.location})</span>}
                     </div>
                     {evt.description && (
                       <p className="text-xs text-on-surface-variant mt-0.5">{evt.description}</p>
                     )}
-                    <span className="text-[10px] font-mono text-tertiary">
+                    <span className="text-xs font-sans text-on-surface-variant">
                       {new Date(evt.timestamp).toLocaleString()}
                     </span>
                   </div>
@@ -384,7 +384,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
               <h3 className="font-headline-sm text-base font-bold uppercase tracking-tight">
                 Courier &amp; Tracking Details
               </h3>
-              <p className="font-mono text-xs text-tertiary">
+              <p className="font-sans text-xs text-on-surface-variant">
                 Current Stage: <span className="font-bold text-on-surface uppercase">{data.status.replace(/_/g, " ")}</span>
               </p>
             </div>
@@ -418,7 +418,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
                 <h3 className="font-headline-sm text-sm sm:text-base font-bold text-on-surface truncate">
                   {item.productName}
                 </h3>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs font-mono text-on-surface-variant">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs font-sans text-on-surface-variant">
                   <span>Size: <strong className="text-on-surface">{item.selectedSize}</strong></span>
                   <span>Color: <strong className="text-on-surface">{item.selectedColor}</strong></span>
                   <span>Qty: <strong className="text-on-surface">{item.quantity}</strong></span>
@@ -435,13 +435,13 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
           <h4 className="font-headline-sm text-sm font-bold text-on-surface">
             Have questions about this delivery?
           </h4>
-          <p className="font-body-md text-xs text-tertiary mt-0.5">
+          <p className="font-body-md text-xs text-on-surface-variant mt-0.5">
             Our customer concierge team is available to assist with logistics inquiries.
           </p>
         </div>
         <Link
           href="/support"
-          className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-primary hover:underline shrink-0"
+          className="inline-flex items-center gap-1.5 font-sans text-xs font-bold uppercase tracking-wider text-primary hover:underline shrink-0"
         >
           <span>Contact Support</span>
           <ArrowRight className="w-3.5 h-3.5" />

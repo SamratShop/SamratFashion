@@ -70,7 +70,7 @@ export default function OffersClient({
       {/* Header Banner */}
       <section className="w-full bg-on-surface text-white py-14 sm:py-20 border-b border-on-secondary-fixed-variant/60">
         <div className="max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop text-center space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/90 border border-white/20 font-mono text-[11px] uppercase font-bold">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/90 border border-white/20 font-sans text-xs uppercase font-bold">
             <Sparkles className="w-3.5 h-3.5" />
             OFFICIAL VIRASAT CLUB PROMOTIONS
           </div>
@@ -92,7 +92,7 @@ export default function OffersClient({
                 ACTIVE DISCOUNT CAMPAIGNS
               </h2>
             </div>
-            <span className="font-mono text-xs text-on-surface-variant uppercase">
+            <span className="font-sans text-xs text-on-surface-variant uppercase">
               {campaigns.length > 0 ? `${campaigns.length} Active Offers` : "Special Promo Active"}
             </span>
           </div>
@@ -111,15 +111,15 @@ export default function OffersClient({
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         {camp.discountTag ? (
-                          <span className="px-3 py-1 rounded-full bg-primary/10 text-primary font-mono text-xs font-bold uppercase tracking-wider">
+                          <span className="px-3 py-1 rounded-full bg-primary/10 text-primary font-sans text-xs font-bold uppercase tracking-wider">
                             {camp.discountTag}
                           </span>
                         ) : (
-                          <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-mono text-xs font-bold uppercase tracking-wider">
+                          <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-sans text-xs font-bold uppercase tracking-wider">
                             SPECIAL SAVINGS
                           </span>
                         )}
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-on-surface-variant font-bold uppercase">
+                        <span className="inline-flex items-center gap-1 font-sans text-xs text-on-surface-variant font-bold uppercase">
                           <Tag className="w-3 h-3 text-primary" /> Verified
                         </span>
                       </div>
@@ -135,7 +135,7 @@ export default function OffersClient({
                       )}
 
                       {camp.couponId && (
-                        <div className="pt-2 text-xs font-mono text-on-surface-variant space-y-1">
+                        <div className="pt-2 text-xs font-sans text-on-surface-variant space-y-1">
                           {camp.couponId.discountValue && (
                             <p className="text-primary font-bold">
                               Discount: {camp.couponId.discountType === "PERCENTAGE" ? `${camp.couponId.discountValue}% OFF` : `₹${camp.couponId.discountValue} OFF`}
@@ -163,14 +163,14 @@ export default function OffersClient({
                           <span>{isCopied ? "CODE COPIED!" : `CODE: ${code}`}</span>
                         </button>
                       ) : (
-                        <span className="font-mono text-xs text-on-surface-variant uppercase font-semibold">
+                        <span className="font-sans text-xs text-on-surface-variant uppercase font-semibold">
                           Automatic Discount
                         </span>
                       )}
 
                       <Link
                         href="/shop"
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors shadow-sm"
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand text-white font-sans text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors shadow-sm"
                       >
                         <span>SHOP NOW</span>
                         <ArrowRight className="w-3.5 h-3.5" />
@@ -196,7 +196,7 @@ export default function OffersClient({
               </p>
               <Link
                 href="/shop"
-                className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-sans text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors"
               >
                 <span>EXPLORE ALL MENSWEAR</span>
                 <ArrowRight className="w-4 h-4" />
@@ -210,7 +210,7 @@ export default function OffersClient({
           <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-outline-variant/30 pb-4">
               <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">FEATURED DROPS</p>
+                <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">FEATURED DROPS</p>
                 <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                   PROMOTIONAL SHOWCASE
                 </h2>
@@ -233,7 +233,7 @@ export default function OffersClient({
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-brand-border font-bold">
+                    <span className="font-sans text-xs uppercase tracking-[0.2em] text-brand-border font-bold">
                       {b.position || "CURATED DROP"}
                     </span>
                     <h3 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
@@ -244,7 +244,7 @@ export default function OffersClient({
                     )}
                     <Link
                       href={b.ctaUrl || "/shop"}
-                      className="inline-flex items-center gap-1 font-mono text-xs text-primary group-hover:text-white transition-colors uppercase pt-2 font-bold"
+                      className="inline-flex items-center gap-1 font-sans text-xs text-primary group-hover:text-white transition-colors uppercase pt-2 font-bold"
                     >
                       {b.ctaLabel || "EXPLORE COLLECTION"} &rarr;
                     </Link>
@@ -263,21 +263,21 @@ export default function OffersClient({
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
-                <span className="font-mono text-2xl font-bold text-primary">01</span>
+                <span className="font-headline-lg text-2xl font-bold text-primary">01</span>
                 <h3 className="font-bold text-sm uppercase text-on-surface">Copy Voucher Code</h3>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Click on the voucher badge above to copy the active discount coupon to your clipboard.
                 </p>
               </div>
               <div className="space-y-2">
-                <span className="font-mono text-2xl font-bold text-primary">02</span>
+                <span className="font-headline-lg text-2xl font-bold text-primary">02</span>
                 <h3 className="font-bold text-sm uppercase text-on-surface">Curate Your Bag</h3>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Add tailored Nehru jackets, coti, or menswear pieces meeting the minimum order threshold.
                 </p>
               </div>
               <div className="space-y-2">
-                <span className="font-mono text-2xl font-bold text-primary">03</span>
+                <span className="font-headline-lg text-2xl font-bold text-primary">03</span>
                 <h3 className="font-bold text-sm uppercase text-on-surface">Apply at Checkout</h3>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Paste the promo code into the coupon field in your cart or checkout summary for instant deduction.
@@ -292,12 +292,12 @@ export default function OffersClient({
           <section className="space-y-6">
             <div className="flex justify-between items-end border-b border-outline-variant/30 pb-4">
               <div>
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">ELIGIBLE DROPS</p>
+                <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">ELIGIBLE DROPS</p>
                 <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
                   SHOP BY CAPSULE
                 </h2>
               </div>
-              <Link href="/shop" className="font-mono text-xs text-primary hover:underline uppercase font-bold">
+              <Link href="/shop" className="font-sans text-xs text-primary hover:underline uppercase font-bold">
                 View All &rarr;
               </Link>
             </div>
@@ -310,14 +310,14 @@ export default function OffersClient({
                   className="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 hover:border-primary/50 transition-all flex flex-col justify-between group shadow-sm"
                 >
                   <div>
-                    <span className="font-mono text-[10px] text-primary uppercase font-bold tracking-wider">
+                    <span className="font-sans text-xs text-primary uppercase font-bold tracking-wider">
                       CAPSULE
                     </span>
                     <h3 className="font-headline-sm text-base font-bold text-on-surface group-hover:text-primary transition-colors mt-1">
                       {cat.name}
                     </h3>
                   </div>
-                  <span className="font-mono text-xs text-on-surface-variant group-hover:text-primary transition-colors mt-4 flex items-center gap-1">
+                  <span className="font-sans text-xs text-on-surface-variant group-hover:text-primary transition-colors mt-4 flex items-center gap-1">
                     Explore &rarr;
                   </span>
                 </Link>

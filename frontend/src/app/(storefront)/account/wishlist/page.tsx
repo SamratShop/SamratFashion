@@ -84,7 +84,7 @@ export default function WishlistPage() {
                 {isLoading ? (
                   <span className="h-5 w-12 rounded-md bg-surface-container-high animate-pulse" />
                 ) : items.length > 0 ? (
-                  <span className="bg-surface-container-high text-on-surface font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-md">
+                  <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2.5 py-0.5 rounded-md">
                     {items.length} {items.length === 1 ? "Item" : "Items"}
                   </span>
                 ) : null}
@@ -136,7 +136,7 @@ export default function WishlistPage() {
             </p>
             <Link
               href="/shop"
-              className="px-8 py-3.5 bg-brand text-white rounded-lg font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover transition-colors shadow-xs"
+              className="px-8 py-3.5 bg-brand text-white rounded-lg font-sans text-xs font-bold uppercase tracking-wider hover:bg-brand-hover transition-colors shadow-xs"
             >
               EXPLORE COLLECTION
             </Link>

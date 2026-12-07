@@ -163,11 +163,11 @@ function VerifyEmailForm() {
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
         <div className="p-8 space-y-6">
           <div className="text-center space-y-2">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
+            <p className="font-sans text-xs uppercase tracking-[0.2em] text-primary font-bold">VIRASAT CLUB // SECURITY</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               VERIFY EMAIL
             </h1>
-            <p className="text-xs font-mono text-on-surface-variant">
+            <p className="text-xs font-sans text-on-surface-variant">
               CONFIRM YOUR EMAIL ADDRESS TO SECURE YOUR ACCOUNT
             </p>
           </div>
@@ -203,7 +203,7 @@ function VerifyEmailForm() {
               <div className="p-3 bg-surface-container rounded-lg border border-outline-variant/30 flex items-center gap-3">
                 <Mail className="h-5 w-5 text-primary shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs text-on-surface-variant uppercase font-mono font-semibold">
+                  <div className="text-xs text-on-surface-variant uppercase font-sans font-semibold">
                     Verification Sent To
                   </div>
                   <div className="text-sm font-semibold truncate text-on-surface">
@@ -234,7 +234,7 @@ function VerifyEmailForm() {
                   <label className="text-sm font-medium" htmlFor="otp">
                     6-Digit Verification Code
                   </label>
-                  <span className="text-xs text-muted-foreground font-mono">15 min expiry</span>
+                  <span className="text-xs text-on-surface-variant font-sans">15 min expiry</span>
                 </div>
                 <input
                   id="otp"
@@ -246,7 +246,7 @@ function VerifyEmailForm() {
                   className="flex h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-center text-2xl font-mono tracking-[0.5em] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   autoFocus
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-on-surface-variant">
                   Check your inbox (or spam folder) for the 6-digit code or click the link in the email.
                 </p>
               </div>
@@ -265,12 +265,12 @@ function VerifyEmailForm() {
               </Button>
 
               <div className="pt-2 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Didn&apos;t receive the email?</span>
+                <span className="text-on-surface-variant">Didn&apos;t receive the email?</span>
                 <button
                   type="button"
                   onClick={handleResendOtp}
                   disabled={resendCooldown > 0 || isResending || !email}
-                  className="font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline flex items-center gap-1"
+                  className="font-medium text-primary hover:underline disabled:text-on-surface-variant disabled:no-underline flex items-center gap-1"
                 >
                   {isResending ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -283,7 +283,7 @@ function VerifyEmailForm() {
             </form>
           )}
 
-          <div className="mt-8 text-center text-sm text-muted-foreground border-t border-outline-variant/30 pt-4">
+          <div className="mt-8 text-center text-sm text-on-surface-variant border-t border-outline-variant/30 pt-4">
             Already verified or have questions?{" "}
             <Link href="/login" className="font-medium text-primary underline-offset-4 hover:underline">
               Sign In

@@ -26,7 +26,7 @@ export default function Error({
       </p>
       <button
         onClick={() => reset()}
-        className="px-8 py-3 bg-primary text-on-primary rounded font-label-caps font-bold transition-transform hover:scale-105 active:scale-95 shadow-md"
+        className="px-8 py-3 bg-primary text-on-primary rounded font-sans font-bold transition-transform hover:scale-105 active:scale-95 shadow-md"
       >
         Try Again
       </button>

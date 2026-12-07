@@ -30,7 +30,7 @@ export function AuthPageShell({
           <div className="w-full max-w-md mb-4">
             <Link
               href={backHref}
-              className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider font-bold text-on-surface-variant hover:text-on-surface transition-colors"
+              className="inline-flex items-center gap-1.5 font-sans text-xs uppercase tracking-wider font-bold text-on-surface-variant hover:text-on-surface transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{backLabel}</span>

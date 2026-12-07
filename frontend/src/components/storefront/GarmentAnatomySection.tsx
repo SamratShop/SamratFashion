@@ -73,7 +73,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
         {/* Section Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between mb-12 sm:mb-16 gap-6">
           <div className="max-w-2xl space-y-3">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
+            <div className="inline-flex items-center gap-2 font-sans text-xs uppercase tracking-[0.2em] text-secondary-fixed-dim font-semibold">
               <span className="w-1.5 h-1.5 rounded-full bg-primary-fixed-dim"></span>
               <span>VIRASAT CLUB // GARMENT CRAFT</span>
             </div>
@@ -87,7 +87,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
 
           <Link
             href="/shop"
-            className="inline-flex items-center gap-2 font-mono text-xs uppercase font-bold tracking-wider text-white hover:text-surface-dim transition-colors border-b border-white pb-1 self-start lg:self-auto"
+            className="inline-flex items-center gap-2 font-sans text-xs uppercase font-bold tracking-wider text-white hover:text-surface-dim transition-colors border-b border-white pb-1 self-start lg:self-auto"
           >
             <span>Explore Collection</span>
             <ArrowRight className="w-4 h-4" />
@@ -113,7 +113,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
                 {/* Card Top: Spec & Icon */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-secondary-fixed-dim font-bold">
+                    <span className="font-sans text-xs uppercase tracking-[0.2em] text-secondary-fixed-dim font-bold">
                       {feature.badge}
                     </span>
                     <div
@@ -131,7 +131,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
                     <h3 className="font-headline-sm text-lg font-bold uppercase tracking-tight text-white">
                       {feature.title}
                     </h3>
-                    <p className="font-mono text-xs text-secondary-fixed-dim font-semibold">
+                    <p className="font-sans text-xs text-secondary-fixed-dim font-semibold">
                       {feature.spec}
                     </p>
                   </div>
@@ -143,10 +143,10 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
 
                 {/* Card Bottom: Metric Box */}
                 <div className="pt-6 mt-6 border-t border-on-secondary-fixed-variant/60 flex items-baseline justify-between">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-secondary-fixed-dim font-semibold">
+                  <span className="font-sans text-xs uppercase tracking-wider text-secondary-fixed-dim font-semibold">
                     {feature.metricLabel}
                   </span>
-                  <span className="font-mono text-2xl font-bold text-white">
+                  <span className="font-headline-lg text-2xl font-bold text-white">
                     {feature.metric}
                   </span>
                 </div>
@@ -156,7 +156,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
         </div>
 
         {/* Technical Guarantee Blueprint Strip */}
-        <div className="mt-8 sm:mt-12 p-4 sm:p-6 rounded-xl bg-secondary border border-on-secondary-fixed-variant/60 flex flex-wrap items-center justify-between gap-4 font-mono text-[11px] sm:text-xs uppercase text-surface-dim">
+        <div className="mt-8 sm:mt-12 p-4 sm:p-6 rounded-xl bg-secondary border border-on-secondary-fixed-variant/60 flex flex-wrap items-center justify-between gap-4 font-sans text-xs uppercase text-surface-dim">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span className="text-white font-bold">50+ WASH ZERO-FADE TESTED</span>
