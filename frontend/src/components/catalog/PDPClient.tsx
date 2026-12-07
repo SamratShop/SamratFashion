@@ -14,6 +14,7 @@ import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { stripProductDescriptionTags } from "@/lib/sanitizeHtml";
 import { FlyToTarget, createFlyFlight, type FlyFlightData } from "@/components/catalog/FlyToTarget";
+import { MobileBackButton } from "@/components/ui/MobileBackButton";
 
 const ProductReviewsSection = dynamic(
   () => import("@/components/catalog/ProductReviewsSection"),
@@ -684,6 +685,10 @@ export function PDPClient({
           productName={product.name}
         />
       )}
+
+      <div className="lg:hidden max-w-container-max mx-auto w-full mb-1">
+        <MobileBackButton fallbackHref="/shop" label="Back" />
+      </div>
 
     <div className="flex flex-col lg:flex-row gap-8 lg:gap-10 max-w-container-max mx-auto w-full pb-6 sm:pb-8 lg:pb-10 items-start">
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MobileBackButton } from "@/components/ui/MobileBackButton";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Trash2, ShoppingBag, ShieldCheck, Heart } from "lucide-react";
@@ -226,6 +227,9 @@ export default function CartPage() {
       tabIndex={-1}
       className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 outline-none"
     >
+      <div className="lg:hidden mb-1">
+        <MobileBackButton fallbackHref="/shop" label="Back" />
+      </div>
       <div className="flex items-baseline justify-between mb-5 sm:mb-8 border-b border-outline-variant/30 pb-3 sm:pb-4">
         <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
         <span className="font-mono text-xs text-neutral-500 font-bold uppercase tabular-nums">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
