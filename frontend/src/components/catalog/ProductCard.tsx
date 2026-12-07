@@ -6,9 +6,10 @@ import dynamic from "next/dynamic";
 import { Star, Heart, Share2, Loader2, X } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { toast } from "sonner";
+import { FlyToTarget, createFlyFlight, type FlyFlightData } from "@/components/catalog/FlyToTarget";
 
 const ProductShareModal = dynamic(
   () => import("@/components/catalog/ProductShareModal").then((m) => m.ProductShareModal),
@@ -130,6 +131,11 @@ export function ProductCard({
   const [showGuestWishlistHint, setShowGuestWishlistHint] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
+  const cardImageRef = useRef<HTMLDivElement>(null);
+  const [flyFlight, setFlyFlight] = useState<FlyFlightData | null>(null);
+  const handleFlyComplete = useCallback((flightId: string) => {
+    setFlyFlight((prev) => (prev?.id === flightId ? null : prev));
+  }, []);
 
   // Colour swatches / CTA on a card are navigations to the PDP. Remember which one
   // was tapped so the card can acknowledge the tap while the route resolves.
@@ -147,9 +153,25 @@ export function ProductCard({
       setShowGuestWishlistHint((prev) => !prev);
       return;
     }
+    const wasWishlisted = isWishlisted;
+    const clickedButton = e.currentTarget as HTMLElement;
     setIsWishlistLoading(true);
     try {
       await toggleWishlist(actualProductId, variantId, selectedColor);
+      if (!wasWishlisted) {
+        const currentCardImageSrc =
+          (colorSlides.length > 1
+            ? colorSlides[activeSlideIdx % colorSlides.length]?.image
+            : activeSlide?.image) || primaryImage;
+        const flight = createFlyFlight({
+          target: "wishlist-heart",
+          imageSrc: currentCardImageSrc,
+          sourceImageEl: cardImageRef.current,
+          fallbackButtonEl: clickedButton,
+          borderRadius: "6px",
+        });
+        if (flight) setFlyFlight(flight);
+      }
     } catch (error: unknown) {
       console.error("Failed to toggle wishlist", error);
       const errMsg =
@@ -192,7 +214,7 @@ export function ProductCard({
       className="group relative flex flex-col h-full bg-surface-container-lowest rounded-md overflow-hidden border border-outline-variant/25 transition-[border-color,box-shadow] duration-200 ease-out hover:border-outline-variant/60 hover:shadow-md"
     >
       {/* Image Container */}
-      <div className="relative aspect-[3/4] bg-surface-container-low overflow-hidden">
+      <div ref={cardImageRef} className="relative aspect-[3/4] bg-surface-container-low overflow-hidden">
         <Link href={targetUrl} prefetch={false} onClick={() => markNavigating(targetUrl)} aria-label={`View details for ${name}`} className="block w-full h-full relative">
           {colorSlides.length > 1 ? (
             <div
@@ -456,6 +478,7 @@ export function ProductCard({
           image={primaryImage}
         />
       )}
+      <FlyToTarget flight={flyFlight} onComplete={handleFlyComplete} />
     </div>
   );
 }

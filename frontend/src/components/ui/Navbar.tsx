@@ -25,6 +25,7 @@ import { useStoreSettings } from "@/lib/useStoreSettings";
 import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { motion, AnimatePresence } from "motion/react";
+import { FLY_LANDED_EVENT, type FlyLandedDetail } from "@/components/catalog/FlyToTarget";
 
 export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   const { isAuthenticated, isLoading: authLoading } = useAuthStore();
@@ -50,6 +51,39 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   const [announcementBanner, setAnnouncementBanner] = useState<{ title: string; subtitle?: string; ctaUrl?: string } | null>(null);
   const [isHeaderHidden, setIsHeaderHidden] = useState(false);
   const lastScrollYRef = useRef(0);
+  const [bagPulse, setBagPulse] = useState<{ active: boolean; reducedMotion: boolean }>({ active: false, reducedMotion: false });
+  const [wishlistPulse, setWishlistPulse] = useState<{ active: boolean; reducedMotion: boolean }>({ active: false, reducedMotion: false });
+
+  useEffect(() => {
+    let bagTimer: number | undefined;
+    let wishlistTimer: number | undefined;
+
+    const handleFlyLanded = (event: Event) => {
+      const detail = (event as CustomEvent<FlyLandedDetail>).detail;
+      if (!detail) return;
+
+      if (detail.target === "cart-bag") {
+        window.clearTimeout(bagTimer);
+        setBagPulse({ active: true, reducedMotion: Boolean(detail.reducedMotion) });
+        bagTimer = window.setTimeout(() => {
+          setBagPulse((prev) => ({ ...prev, active: false }));
+        }, 320);
+      } else if (detail.target === "wishlist-heart") {
+        window.clearTimeout(wishlistTimer);
+        setWishlistPulse({ active: true, reducedMotion: Boolean(detail.reducedMotion) });
+        wishlistTimer = window.setTimeout(() => {
+          setWishlistPulse((prev) => ({ ...prev, active: false }));
+        }, 320);
+      }
+    };
+
+    window.addEventListener(FLY_LANDED_EVENT, handleFlyLanded);
+    return () => {
+      window.removeEventListener(FLY_LANDED_EVENT, handleFlyLanded);
+      window.clearTimeout(bagTimer);
+      window.clearTimeout(wishlistTimer);
+    };
+  }, []);
 
   const toggleMobileCategory = (catId: string) => {
     setOpenMobileCategories((prev) =>
@@ -369,28 +403,70 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             <NotificationBell />
             <Link
               href="/account/wishlist"
+              data-fly-target="wishlist-heart"
               aria-label={isGuest ? "Wishlist (sign in required)" : "Saved Wishlist"}
               title={isGuest ? "Sign in to view wishlist" : "Saved Wishlist"}
               className="w-12 h-12 items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-lg transition-colors active:scale-95 relative hidden sm:flex"
             >
-              <Heart className="w-5 h-5" />
+              <motion.span
+                className="inline-flex items-center justify-center"
+                animate={
+                  wishlistPulse.active && !wishlistPulse.reducedMotion
+                    ? { scale: [1, 1.25, 1] }
+                    : { scale: 1 }
+                }
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <Heart className="w-5 h-5" />
+              </motion.span>
               {wishlistCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 bg-neutral-900 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold tabular-nums">
+                <motion.span
+                  animate={
+                    wishlistPulse.active
+                      ? wishlistPulse.reducedMotion
+                        ? { opacity: [0.65, 1] }
+                        : { scale: [1, 1.3, 1] }
+                      : { scale: 1, opacity: 1 }
+                  }
+                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute top-1.5 right-1.5 bg-neutral-900 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold tabular-nums"
+                >
                   {wishlistCount > 99 ? "99+" : wishlistCount}
-                </span>
+                </motion.span>
               )}
             </Link>
             <Link
               href="/cart"
+              data-fly-target="cart-bag"
               aria-label={isGuest ? "Shopping Bag (sign in required)" : "Shopping Bag"}
               title={isGuest ? "Sign in to view bag" : "Shopping Bag"}
               className="w-12 h-12 items-center justify-center text-on-surface hover:bg-surface-container rounded-lg transition-colors active:scale-95 relative flex"
             >
-              <ShoppingBag className="w-5 h-5" />
+              <motion.span
+                className="inline-flex items-center justify-center"
+                animate={
+                  bagPulse.active && !bagPulse.reducedMotion
+                    ? { scale: [1, 1.25, 1] }
+                    : { scale: 1 }
+                }
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <ShoppingBag className="w-5 h-5" />
+              </motion.span>
               {cartCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 bg-brand text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[10px] font-bold tabular-nums">
+                <motion.span
+                  animate={
+                    bagPulse.active
+                      ? bagPulse.reducedMotion
+                        ? { opacity: [0.65, 1] }
+                        : { scale: [1, 1.3, 1] }
+                      : { scale: 1, opacity: 1 }
+                  }
+                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute top-1.5 right-1.5 bg-brand text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[10px] font-bold tabular-nums"
+                >
                   {cartCount > 99 ? "99+" : cartCount}
-                </span>
+                </motion.span>
               )}
             </Link>
           </div>
@@ -740,15 +816,36 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
           </Link>
           <Link
             href="/account/wishlist"
+            data-fly-target="wishlist-heart"
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all relative ${
               pathname === "/account/wishlist" ? "text-primary font-bold" : "text-neutral-500 hover:text-neutral-900"
             }`}
           >
-            <Heart className="w-5 h-5" />
+            <motion.span
+              className="inline-flex items-center justify-center"
+              animate={
+                wishlistPulse.active && !wishlistPulse.reducedMotion
+                  ? { scale: [1, 1.25, 1] }
+                  : { scale: 1 }
+              }
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <Heart className="w-5 h-5" />
+            </motion.span>
             {wishlistCount > 0 && (
-              <span className="absolute top-1 right-3 bg-neutral-900 text-white min-w-3.5 h-3.5 px-0.5 rounded-full flex items-center justify-center font-mono text-[8px] font-bold">
+              <motion.span
+                animate={
+                  wishlistPulse.active
+                    ? wishlistPulse.reducedMotion
+                      ? { opacity: [0.65, 1] }
+                      : { scale: [1, 1.3, 1] }
+                    : { scale: 1, opacity: 1 }
+                }
+                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute top-1 right-3 bg-neutral-900 text-white min-w-3.5 h-3.5 px-0.5 rounded-full flex items-center justify-center font-mono text-[8px] font-bold tabular-nums"
+              >
                 {wishlistCount > 99 ? "99+" : wishlistCount}
-              </span>
+              </motion.span>
             )}
             <span className="font-mono text-[10px] uppercase mt-0.5">Wishlist</span>
           </Link>

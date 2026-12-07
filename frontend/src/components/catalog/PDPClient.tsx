@@ -13,6 +13,7 @@ import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { stripProductDescriptionTags } from "@/lib/sanitizeHtml";
+import { FlyToTarget, createFlyFlight, type FlyFlightData } from "@/components/catalog/FlyToTarget";
 
 const ProductReviewsSection = dynamic(
   () => import("@/components/catalog/ProductReviewsSection"),
@@ -364,6 +365,11 @@ export function PDPClient({
   const [, startBackgroundNav] = useTransition();
 
   const heroImageSrc = currentGalleryImages[selectedImage] || currentGalleryImages[0] || "";
+  const heroImageRef = useRef<HTMLDivElement>(null);
+  const [flyFlight, setFlyFlight] = useState<FlyFlightData | null>(null);
+  const handleFlyComplete = useCallback((flightId: string) => {
+    setFlyFlight((prev) => (prev?.id === flightId ? null : prev));
+  }, []);
   const [loadedHeroSrc, setLoadedHeroSrc] = useState<string | null>(null);
   const isHeroImageLoading = Boolean(heroImageSrc) && loadedHeroSrc !== heroImageSrc;
 
@@ -511,7 +517,7 @@ export function PDPClient({
     return `/shop/${product.slug}${qs ? `?${qs}` : ""}`;
   }, [product.slug, selectedColor, selectedSize]);
 
-  const handleAddToCart = async () => {
+  const handleAddToCart = async (e?: React.MouseEvent<HTMLButtonElement>) => {
     if (!isAuthenticated) {
       router.push(`/login?redirect=${encodeURIComponent(currentProductPath)}&reason=product`);
       return;
@@ -529,9 +535,20 @@ export function PDPClient({
       return;
     }
 
+    const clickedButton = e?.currentTarget ?? null;
+
     try {
       const variantIdToUse = selectedVariant._id ? selectedVariant._id.toString() : selectedVariant.sku;
       await addItem(product._id, variantIdToUse, quantity);
+
+      const flight = createFlyFlight({
+        target: "cart-bag",
+        imageSrc: heroImageSrc,
+        sourceImageEl: heroImageRef.current,
+        fallbackButtonEl: clickedButton,
+        borderRadius: "12px",
+      });
+      if (flight) setFlyFlight(flight);
 
       // Analytics event: add_to_cart
       import("@/lib/analytics").then(({ trackAddToCart }) => {
@@ -604,10 +621,22 @@ export function PDPClient({
       setShowGuestWishlistPrompt(true);
       return;
     }
+    const wasWishlisted = isWishlisted;
+    const clickedButton = e.currentTarget as HTMLElement;
     // Always use the CURRENT variant — currentVariantId updates whenever the user
     // switches color or size, so there is no stale-closure risk here.
     try {
       await toggleWishlist(product._id, currentVariantId);
+      if (!wasWishlisted) {
+        const flight = createFlyFlight({
+          target: "wishlist-heart",
+          imageSrc: heroImageSrc,
+          sourceImageEl: heroImageRef.current,
+          fallbackButtonEl: clickedButton,
+          borderRadius: "12px",
+        });
+        if (flight) setFlyFlight(flight);
+      }
     } catch (error: unknown) {
       console.error(error);
       const errMsg =
@@ -729,6 +758,7 @@ export function PDPClient({
             }}
           >
             <div
+              ref={heroImageRef}
               key={currentGalleryImages[selectedImage] || selectedImage}
               className="relative w-full h-full transition-opacity duration-150 ease-out"
             >
@@ -1433,7 +1463,10 @@ export function PDPClient({
     />
 
     {/* ─── Sticky Mobile Action Bar (<1024px) ─── */}
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant/30 p-2.5 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe [transform:translate3d(0,0,0)] will-change-transform">
+    <div
+      data-pdp-sticky-bar="true"
+      className="fixed bottom-0 left-0 right-0 z-50 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant/30 p-2.5 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe [transform:translate3d(0,0,0)] will-change-transform"
+    >
       {showGuestWishlistPrompt && isGuest && (
         <div
           role="status"
@@ -1530,6 +1563,11 @@ export function PDPClient({
         productUrl={shareUrl}
         price={currentPrice}
         image={currentGalleryImages[0] || product.images?.[0]}
+      />
+      <FlyToTarget
+        flight={flyFlight}
+        onComplete={handleFlyComplete}
+        onBagClick={() => router.push("/cart")}
       />
     </>
   );
