@@ -1014,12 +1014,9 @@ export function PDPClient({
         {/* Color Selection - Dedicated Visual Tiles */}
         {colors.length > 0 && (
           <div className="space-y-3 pt-2">
-            <div className="flex justify-between items-center text-xs font-sans">
+            <div className="flex items-center text-xs font-sans">
               <span className="font-semibold uppercase tracking-wider text-on-surface flex items-center gap-1.5">
                 Color: <span className="text-primary font-semibold normal-case tracking-normal">{formatColorLabel(selectedColor)}</span>
-              </span>
-              <span className="text-on-surface-variant text-xs font-sans">
-                {colors.length} {colors.length === 1 ? "Colorway" : "Colorways"}
               </span>
             </div>
 
@@ -1365,7 +1362,7 @@ export function PDPClient({
                 PRODUCT HELP &amp; ADVICE
               </span>
             </div>
-            <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
+            <h2 className="font-headline-lg text-2xl sm:text-3xl font-semibold text-on-surface tracking-normal">
               Frequently Asked Questions
             </h2>
             <p className="font-body-md text-xs sm:text-sm text-on-surface-variant mt-2 leading-relaxed">

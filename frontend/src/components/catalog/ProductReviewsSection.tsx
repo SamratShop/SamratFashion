@@ -101,7 +101,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
               VERIFIED BUYER FEEDBACK
             </span>
           </div>
-          <h2 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">
+          <h2 className="font-headline-lg text-2xl sm:text-3xl font-semibold text-on-surface tracking-normal">
             Customer Reviews &amp; Ratings
           </h2>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl mt-1">
