@@ -751,7 +751,7 @@ export function PDPClient({
         </div>
 
         {/* ── Main Image ── */}
-        <div className="relative flex-1 group">
+        <div className="relative w-full md:flex-1 group">
           {/* Image container */}
           <div
             onTouchStart={onTouchStart}
@@ -950,18 +950,23 @@ export function PDPClient({
 
             {/* ── Image counter dot indicators ── */}
             {currentGalleryImages.length > 1 && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5 md:hidden">
+              <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-0.5 md:hidden">
                 {currentGalleryImages.map((_, i) => (
                   <button
                     key={i}
+                    type="button"
                     onClick={(e) => { e.stopPropagation(); setSelectedImage(i); }}
-                    className={`w-1.5 h-1.5 rounded-full transition-[background-color,transform] duration-200 ${
-                      i === selectedImage
-                        ? "bg-on-surface scale-125"
-                        : "bg-on-surface/30 hover:bg-on-surface/60"
-                    }`}
+                    className="min-w-6 min-h-6 flex items-center justify-center cursor-pointer"
                     aria-label={`Image ${i + 1}`}
-                  />
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full transition-[background-color,transform] duration-200 ${
+                        i === selectedImage
+                          ? "bg-on-surface scale-125"
+                          : "bg-on-surface/30 hover:bg-on-surface/60"
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
             )}

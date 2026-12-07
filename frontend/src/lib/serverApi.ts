@@ -15,6 +15,7 @@ export interface ServerFetchOptions {
   params?: Record<string, string | number | boolean | undefined | null | Array<string | number>>;
   revalidate?: number;
   tags?: string[];
+  timeoutMs?: number;
 }
 
 /**
@@ -49,6 +50,7 @@ export async function serverFetch<T>(
       headers: {
         "Content-Type": "application/json",
       },
+      ...(options?.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
     });
 
     if (!res.ok) {

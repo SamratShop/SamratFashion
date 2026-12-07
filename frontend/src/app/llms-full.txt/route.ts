@@ -114,6 +114,7 @@ async function getLiveProducts(): Promise<CatalogProduct[]> {
   try {
     const cached = await serverFetch<CatalogApiResponse>("/catalog/products?limit=100", {
       revalidate: 3600,
+      timeoutMs: 1500,
     });
     const items = cached?.data?.items || cached?.data?.products;
     if (Array.isArray(items) && items.length > 0) {
