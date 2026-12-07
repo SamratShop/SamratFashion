@@ -168,7 +168,7 @@ export const validateProductionEnv = (): void => {
 
     const imageProvider = (process.env.IMAGE_PROVIDER || '').trim().toLowerCase();
     if (!imageProvider || imageProvider === 'local') {
-      missing.push("IMAGE_PROVIDER (must be 'cloudinary' in production/staging; local disk storage is ephemeral)");
+      missing.push("IMAGE_PROVIDER (must be 'cloudinary' or 'r2' in production/staging; local disk storage is ephemeral)");
     } else if (imageProvider === 'cloudinary') {
       if (!process.env.CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME.includes('your_')) {
         missing.push("CLOUDINARY_CLOUD_NAME");
@@ -179,8 +179,36 @@ export const validateProductionEnv = (): void => {
       if (!process.env.CLOUDINARY_API_SECRET || process.env.CLOUDINARY_API_SECRET.includes('your_')) {
         missing.push("CLOUDINARY_API_SECRET");
       }
+    } else if (imageProvider === 'r2') {
+      const r2AccountId = (process.env.R2_ACCOUNT_ID || '').trim();
+      const r2AccessKey = (process.env.R2_ACCESS_KEY_ID || '').trim();
+      const r2SecretKey = (process.env.R2_SECRET_ACCESS_KEY || '').trim();
+      const r2Bucket = (process.env.R2_BUCKET_NAME || '').trim();
+      const r2PublicUrl = (process.env.R2_PUBLIC_URL || '').trim();
+
+      if (!r2AccountId || r2AccountId.toLowerCase().includes('your_') || r2AccountId.toLowerCase().includes('example')) {
+        missing.push("R2_ACCOUNT_ID");
+      }
+      if (!r2AccessKey || r2AccessKey.toLowerCase().includes('your_') || r2AccessKey.toLowerCase().includes('example')) {
+        missing.push("R2_ACCESS_KEY_ID");
+      }
+      if (!r2SecretKey || r2SecretKey.toLowerCase().includes('your_') || r2SecretKey.toLowerCase().includes('example')) {
+        missing.push("R2_SECRET_ACCESS_KEY");
+      }
+      if (!r2Bucket || r2Bucket.toLowerCase().includes('your_') || r2Bucket.toLowerCase().includes('example')) {
+        missing.push("R2_BUCKET_NAME");
+      }
+      if (
+        !r2PublicUrl ||
+        !r2PublicUrl.startsWith('https://') ||
+        r2PublicUrl.endsWith('/') ||
+        r2PublicUrl.toLowerCase().includes('your_') ||
+        r2PublicUrl.toLowerCase().includes('example')
+      ) {
+        missing.push("R2_PUBLIC_URL (must be https:// with no trailing slash)");
+      }
     } else {
-      missing.push(`IMAGE_PROVIDER '${imageProvider}' is unsupported in production (must be 'cloudinary')`);
+      missing.push(`IMAGE_PROVIDER '${imageProvider}' is unsupported in production (must be 'cloudinary' or 'r2')`);
     }
 
     const revalSecret = process.env.FRONTEND_REVALIDATE_SECRET?.trim();

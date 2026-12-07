@@ -1,17 +1,25 @@
 import path from 'path';
+import sharp from 'sharp';
 import { IImageStorageProvider, ImageUploadResult, ImageTransformationOptions } from './IImageStorageProvider';
 import { CloudinaryImageStorageProvider } from './CloudinaryImageStorageProvider';
+import { CloudflareR2StorageProvider } from './CloudflareR2StorageProvider';
 import { LocalImageStorageProvider } from './LocalImageStorageProvider';
 import { isPrivateUploadId, normalizeUploadRelativePath } from '../../utils/uploadPathSecurity';
 import { isStrictProductionOrStaging } from '../../config/env';
 
+const CLOUDINARY_SAMRAT_URL_REGEX =
+  /^https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:(?:[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+|[a-zA-Z]_[^/]+),?\/)*(?:v\d+\/)?(samrat-fashion\/.+)$/i;
+
 export class ImageService {
   private static providerInstance: IImageStorageProvider | null = null;
+  private static hasInjectedProvider = false;
 
   public static getProvider(): IImageStorageProvider {
     if (!this.providerInstance) {
-      const providerType = process.env.IMAGE_PROVIDER || 'local';
-      if (providerType === 'cloudinary') {
+      const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
+      if (providerType === 'r2') {
+        this.providerInstance = new CloudflareR2StorageProvider();
+      } else if (providerType === 'cloudinary') {
         this.providerInstance = new CloudinaryImageStorageProvider();
       } else {
         this.providerInstance = new LocalImageStorageProvider();
@@ -23,32 +31,60 @@ export class ImageService {
   // Allow custom provider injection for automated testing
   public static setProvider(provider: IImageStorageProvider): void {
     this.providerInstance = provider;
+    this.hasInjectedProvider = true;
   }
 
   public static resetProvider(): void {
     this.providerInstance = null;
+    this.hasInjectedProvider = false;
+  }
+
+  /**
+   * Resizes and compresses admin product/banner uploads before storing on R2 or Cloudinary.
+   * Max dimension 1600px, WebP quality 80 (JPEG fallback if WebP encode fails).
+   * Falls back to original buffer if sharp cannot decode (e.g. minimal synthetic test buffers).
+   */
+  private static async optimizeAdminUpload(file: string | Buffer): Promise<string | Buffer> {
+    if (!Buffer.isBuffer(file)) {
+      return file;
+    }
+
+    try {
+      const pipeline = sharp(file)
+        .rotate()
+        .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true });
+
+      try {
+        return await pipeline.clone().webp({ quality: 80 }).toBuffer();
+      } catch {
+        return await pipeline.clone().jpeg({ quality: 80 }).toBuffer();
+      }
+    } catch {
+      return file;
+    }
   }
 
   public static async uploadProductImage(
     file: string | Buffer,
     productId?: string
   ): Promise<ImageUploadResult> {
+    const optimizedFile = await this.optimizeAdminUpload(file);
     try {
       const provider = this.getProvider();
-      return await provider.upload(file, {
+      return await provider.upload(optimizedFile, {
         folder: 'samrat-fashion/products',
         tags: ['product', productId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
       const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
-      if (isStrict || providerType === 'cloudinary') {
+      if (isStrict || providerType === 'cloudinary' || providerType === 'r2') {
         throw err;
       }
       const errMessage = err instanceof Error ? err.message : String(err);
       console.warn(`[ImageService] Primary provider failed (${errMessage}), falling back to LocalImageStorageProvider.`);
       const fallback = new LocalImageStorageProvider();
-      return await fallback.upload(file, {
+      return await fallback.upload(optimizedFile, {
         folder: 'samrat-fashion/products',
         tags: ['product', productId || 'general'].filter(Boolean),
       });
@@ -59,15 +95,25 @@ export class ImageService {
     file: string | Buffer,
     userId: string
   ): Promise<ImageUploadResult> {
+    // Custom artwork is private customer media and MUST NOT be uploaded to the public R2 bucket.
+    // Keep it on the existing Cloudinary/Local provider path until a private R2 bucket + presigned URL flow is built.
+    const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
     try {
-      const provider = this.getProvider();
+      let provider: IImageStorageProvider;
+      if (this.hasInjectedProvider && this.providerInstance && !(this.providerInstance instanceof CloudflareR2StorageProvider)) {
+        provider = this.providerInstance;
+      } else if (providerType === 'cloudinary') {
+        provider = new CloudinaryImageStorageProvider();
+      } else {
+        provider = new LocalImageStorageProvider();
+      }
+
       return await provider.upload(file, {
         folder: 'samrat-fashion/custom-designs',
         tags: ['custom-artwork', `user_${userId}`],
       });
     } catch (err: unknown) {
       const isStrict = isStrictProductionOrStaging();
-      const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
       if (isStrict || providerType === 'cloudinary') {
         throw err;
       }
@@ -85,6 +131,7 @@ export class ImageService {
     file: string | Buffer,
     reviewId?: string
   ): Promise<ImageUploadResult> {
+    // Review photos are already compressed client-side (1200px / 0.78 / WebP) — do not re-compress on server.
     try {
       const provider = this.getProvider();
       return await provider.upload(file, {
@@ -94,7 +141,7 @@ export class ImageService {
     } catch (err: unknown) {
       const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
-      if (isStrict || providerType === 'cloudinary') {
+      if (isStrict || providerType === 'cloudinary' || providerType === 'r2') {
         throw err;
       }
       const errMessage = err instanceof Error ? err.message : String(err);
@@ -111,22 +158,23 @@ export class ImageService {
     file: string | Buffer,
     bannerId?: string
   ): Promise<ImageUploadResult> {
+    const optimizedFile = await this.optimizeAdminUpload(file);
     try {
       const provider = this.getProvider();
-      return await provider.upload(file, {
+      return await provider.upload(optimizedFile, {
         folder: 'samrat-fashion/banners',
         tags: ['cms', 'banner', bannerId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
       const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
-      if (isStrict || providerType === 'cloudinary') {
+      if (isStrict || providerType === 'cloudinary' || providerType === 'r2') {
         throw err;
       }
       const errMessage = err instanceof Error ? err.message : String(err);
       console.warn(`[ImageService] Primary provider failed (${errMessage}), falling back to LocalImageStorageProvider.`);
       const fallback = new LocalImageStorageProvider();
-      return await fallback.upload(file, {
+      return await fallback.upload(optimizedFile, {
         folder: 'samrat-fashion/banners',
         tags: ['cms', 'banner', bannerId || 'general'].filter(Boolean),
       });
@@ -151,13 +199,57 @@ export class ImageService {
     return absolutePath;
   }
 
+  private static getNormalizedR2PublicUrl(): string {
+    return (process.env.R2_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  }
+
   /**
-   * Extracts storage publicId from an image URL or identifier.
-   * Handles full Cloudinary URLs, transformed URLs, and local upload paths.
+   * Maps a stored Cloudinary URL (under samrat-fashion/*) to its R2 public URL,
+   * stripping any Cloudinary transformation and version segments.
+   * Returns non-Cloudinary URLs unchanged; returns original/null if unparseable.
+   */
+  public static translateCloudinaryUrlToR2(url?: string | null): string | null {
+    if (!url || typeof url !== 'string') return url ?? null;
+    const trimmed = url.trim();
+    if (!trimmed) return trimmed;
+
+    const r2PublicUrl = this.getNormalizedR2PublicUrl();
+    if (!r2PublicUrl) {
+      return trimmed;
+    }
+
+    if (trimmed.startsWith(`${r2PublicUrl}/`)) {
+      return trimmed;
+    }
+
+    if (!trimmed.includes('res.cloudinary.com')) {
+      return trimmed;
+    }
+
+    const match = trimmed.match(CLOUDINARY_SAMRAT_URL_REGEX);
+    if (!match || !match[1]) {
+      return trimmed;
+    }
+
+    const cleanKey = match[1].replace(/^\/+/, '');
+    return `${r2PublicUrl}/${cleanKey}`;
+  }
+
+  /**
+   * Extracts storage publicId/key from an image URL or identifier.
+   * Handles R2 public URLs, full/transformed Cloudinary URLs, samrat-fashion/* keys, and local upload paths.
    */
   public static extractPublicId(urlOrId?: string): string | null {
     if (!urlOrId || typeof urlOrId !== 'string') return null;
     const trimmed = urlOrId.trim();
+    if (!trimmed) return null;
+
+    // 0. Cloudflare R2 public URL
+    const r2PublicUrl = this.getNormalizedR2PublicUrl();
+    if (r2PublicUrl && trimmed.startsWith(`${r2PublicUrl}/`)) {
+      const key = trimmed.slice(r2PublicUrl.length + 1).replace(/^\/+/, '');
+      return key || null;
+    }
 
     // 1. Cloudinary full or transformed URL
     if (trimmed.includes('res.cloudinary.com')) {
@@ -185,13 +277,36 @@ export class ImageService {
     return null;
   }
 
+  private static getDeleteProviderForTarget(urlOrId: string): IImageStorageProvider | null {
+    if (this.hasInjectedProvider && this.providerInstance) {
+      return this.providerInstance;
+    }
+
+    const trimmed = urlOrId.trim();
+    const r2PublicUrl = this.getNormalizedR2PublicUrl();
+    if (r2PublicUrl && trimmed.startsWith(`${r2PublicUrl}/`)) {
+      return new CloudflareR2StorageProvider();
+    }
+    if (trimmed.includes('res.cloudinary.com')) {
+      return new CloudinaryImageStorageProvider();
+    }
+    if (trimmed.includes('/uploads/')) {
+      return new LocalImageStorageProvider();
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return null;
+    }
+    return this.getProvider();
+  }
+
   /**
-   * Deletes an asset by its publicId or URL.
+   * Deletes an asset by its publicId or URL, routing by URL host when a URL is provided.
    */
   public static async deleteAsset(publicIdOrUrl: string): Promise<boolean> {
     if (!publicIdOrUrl) return true;
+    const provider = this.getDeleteProviderForTarget(publicIdOrUrl);
+    if (!provider) return false;
     const publicId = this.extractPublicId(publicIdOrUrl) || publicIdOrUrl;
-    const provider = this.getProvider();
     return provider.delete(publicId);
   }
 
@@ -200,31 +315,33 @@ export class ImageService {
    */
   public static async deleteAssetByUrl(urlOrId?: string): Promise<boolean> {
     const publicId = this.extractPublicId(urlOrId);
-    if (!publicId) return false;
-    return this.deleteAsset(publicId);
+    if (!publicId || !urlOrId) return false;
+    return this.deleteAsset(urlOrId);
   }
 
   /**
    * Deletes multiple assets by their URLs or publicIds.
-   * Deduplicates identifiers and ignores external non-Cloudinary/non-local URLs.
+   * Deduplicates identifiers and ignores external non-storage URLs.
    */
   public static async deleteAssetsByUrls(urlsOrIds: (string | undefined | null)[]): Promise<number> {
-    const publicIds = Array.from(
-      new Set(
-        urlsOrIds
-          .map((u) => (u ? this.extractPublicId(u) : null))
-          .filter((id): id is string => Boolean(id))
-      )
-    );
+    const uniqueTargets = new Map<string, string>();
+    for (const item of urlsOrIds) {
+      if (!item) continue;
+      const extracted = this.extractPublicId(item);
+      if (!extracted) continue;
+      if (!uniqueTargets.has(extracted)) {
+        uniqueTargets.set(extracted, item);
+      }
+    }
 
     let deletedCount = 0;
     await Promise.allSettled(
-      publicIds.map(async (id) => {
+      Array.from(uniqueTargets.values()).map(async (target) => {
         try {
-          const deleted = await this.deleteAsset(id);
+          const deleted = await this.deleteAsset(target);
           if (deleted) deletedCount++;
         } catch (err) {
-          console.error(`[ImageService] Failed to delete asset ${id}:`, err);
+          console.error(`[ImageService] Failed to delete asset ${target}:`, err);
         }
       })
     );
