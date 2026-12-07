@@ -997,25 +997,18 @@ export function PDPClient({
             {product.name}
           </h1>
 
-          {(product.averageRating > 0 || (product.gsm && product.gsm > 0)) && (
+          {product.averageRating > 0 && (
             <div className="flex flex-wrap items-center gap-4 text-xs font-sans">
-              {product.averageRating > 0 && (
-                <button
-                  type="button"
-                  onClick={() => document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth" })}
-                  className="flex items-center gap-1.5 text-on-surface-variant bg-surface-container hover:bg-surface-container-high transition-colors px-2.5 py-1 rounded-sm cursor-pointer"
-                  aria-label="View customer reviews"
-                >
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <span className="font-semibold text-on-surface">{product.averageRating.toFixed(1)}</span>
-                  <span className="text-on-surface-variant">({product.reviewCount || 0} reviews)</span>
-                </button>
-              )}
-              {product.gsm && product.gsm > 0 && (
-                <span className="text-on-surface-variant font-sans text-xs">
-                  {product.gsm} GSM
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={() => document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth" })}
+                className="flex items-center gap-1.5 text-on-surface-variant bg-surface-container hover:bg-surface-container-high transition-colors px-2.5 py-1 rounded-sm cursor-pointer"
+                aria-label="View customer reviews"
+              >
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                <span className="font-semibold text-on-surface">{product.averageRating.toFixed(1)}</span>
+                <span className="text-on-surface-variant">({product.reviewCount || 0} reviews)</span>
+              </button>
             </div>
           )}
         </div>
@@ -1302,6 +1295,12 @@ export function PDPClient({
                       <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold w-1/3 sm:w-1/4">Fabric</td>
                       <td className="py-2.5 text-on-surface font-semibold">{product.fabric || "Textured Woven Cotton Blend"}</td>
                     </tr>
+                    {product.gsm && product.gsm > 0 && (
+                      <tr>
+                        <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Fabric Weight</td>
+                        <td className="py-2.5 text-on-surface font-semibold">{product.gsm} GSM</td>
+                      </tr>
+                    )}
                     <tr>
                       <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Origin</td>
                       <td className="py-2.5 text-on-surface font-semibold">Crafted in India</td>
