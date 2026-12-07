@@ -64,15 +64,24 @@ export class ImageService {
     }
   }
 
+  private static getAssetFolder(category: 'products' | 'banners' | 'reviews' | 'custom-designs'): string {
+    const isDev = (process.env.NODE_ENV || '').trim().toLowerCase() === 'development';
+    if (isDev && category !== 'custom-designs') {
+      return `samrat-fashion/dev/${category}`;
+    }
+    return `samrat-fashion/${category}`;
+  }
+
   public static async uploadProductImage(
     file: string | Buffer,
     productId?: string
   ): Promise<ImageUploadResult> {
     const optimizedFile = await this.optimizeAdminUpload(file);
+    const folder = this.getAssetFolder('products');
     try {
       const provider = this.getProvider();
       return await provider.upload(optimizedFile, {
-        folder: 'samrat-fashion/products',
+        folder,
         tags: ['product', productId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
@@ -85,7 +94,7 @@ export class ImageService {
       console.warn(`[ImageService] Primary provider failed (${errMessage}), falling back to LocalImageStorageProvider.`);
       const fallback = new LocalImageStorageProvider();
       return await fallback.upload(optimizedFile, {
-        folder: 'samrat-fashion/products',
+        folder,
         tags: ['product', productId || 'general'].filter(Boolean),
       });
     }
@@ -132,10 +141,11 @@ export class ImageService {
     reviewId?: string
   ): Promise<ImageUploadResult> {
     // Review photos are already compressed client-side (1200px / 0.78 / WebP) — do not re-compress on server.
+    const folder = this.getAssetFolder('reviews');
     try {
       const provider = this.getProvider();
       return await provider.upload(file, {
-        folder: 'samrat-fashion/reviews',
+        folder,
         tags: ['review', reviewId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
@@ -148,7 +158,7 @@ export class ImageService {
       console.warn(`[ImageService] Primary provider failed (${errMessage}), falling back to LocalImageStorageProvider.`);
       const fallback = new LocalImageStorageProvider();
       return await fallback.upload(file, {
-        folder: 'samrat-fashion/reviews',
+        folder,
         tags: ['review', reviewId || 'general'].filter(Boolean),
       });
     }
@@ -159,10 +169,11 @@ export class ImageService {
     bannerId?: string
   ): Promise<ImageUploadResult> {
     const optimizedFile = await this.optimizeAdminUpload(file);
+    const folder = this.getAssetFolder('banners');
     try {
       const provider = this.getProvider();
       return await provider.upload(optimizedFile, {
-        folder: 'samrat-fashion/banners',
+        folder,
         tags: ['cms', 'banner', bannerId || 'general'].filter(Boolean),
       });
     } catch (err: unknown) {
@@ -175,7 +186,7 @@ export class ImageService {
       console.warn(`[ImageService] Primary provider failed (${errMessage}), falling back to LocalImageStorageProvider.`);
       const fallback = new LocalImageStorageProvider();
       return await fallback.upload(optimizedFile, {
-        folder: 'samrat-fashion/banners',
+        folder,
         tags: ['cms', 'banner', bannerId || 'general'].filter(Boolean),
       });
     }

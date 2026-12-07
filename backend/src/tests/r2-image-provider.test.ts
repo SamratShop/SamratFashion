@@ -30,6 +30,7 @@ async function runR2ProviderTests(): Promise<void> {
   console.log('╚════════════════════════════════════════════════════════════════╝\n');
 
   const origEnv = {
+    NODE_ENV: process.env.NODE_ENV,
     IMAGE_PROVIDER: process.env.IMAGE_PROVIDER,
     R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
@@ -71,6 +72,7 @@ async function runR2ProviderTests(): Promise<void> {
       },
     } as unknown as S3Client;
 
+    process.env.NODE_ENV = 'test';
     process.env.IMAGE_PROVIDER = 'r2';
     process.env.R2_ACCOUNT_ID = 'acct_test_123';
     process.env.R2_ACCESS_KEY_ID = 'key_test_123';
@@ -115,6 +117,24 @@ async function runR2ProviderTests(): Promise<void> {
       artworkRes.provider !== 'r2' && !artworkRes.url.includes('test-r2.invalid'),
       '1.6 uploadCustomArtwork does NOT route to public R2 bucket'
     );
+
+    // Development mode uses samrat-fashion/dev/* subfolders
+    const origNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      const devProdRes = await ImageService.uploadProductImage(pngBuffer);
+      const devBannerRes = await ImageService.uploadCMSBanner(pngBuffer);
+      const devReviewRes = await ImageService.uploadReviewPhoto(pngBuffer);
+      check(
+        devProdRes.url.startsWith('https://img.test-r2.invalid/samrat-fashion/dev/products/') &&
+          devBannerRes.url.startsWith('https://img.test-r2.invalid/samrat-fashion/dev/banners/') &&
+          devReviewRes.url.startsWith('https://img.test-r2.invalid/samrat-fashion/dev/reviews/'),
+        '1.7 NODE_ENV=development routes uploads to samrat-fashion/dev/{products,banners,reviews}/'
+      );
+    } finally {
+      if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = origNodeEnv;
+    }
 
     // (b) IMAGE_PROVIDER=cloudinary still routes to CloudinaryImageStorageProvider
     ImageService.resetProvider();
