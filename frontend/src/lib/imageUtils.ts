@@ -1,6 +1,45 @@
 /**
+ * Translates a stored Cloudinary URL (under samrat-fashion/*) to the configured
+ * Cloudflare R2 public URL, stripping any Cloudinary transformation and version segments.
+ * Returns non-Cloudinary URLs (Unsplash, local, R2) or unparseable URLs unchanged.
+ */
+export function translateCloudinaryUrlToR2(
+  url?: string,
+  r2PublicUrlOverride?: string
+): string {
+  if (!url || typeof url !== "string") return url || "";
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+
+  const r2PublicUrl = (r2PublicUrlOverride ?? process.env.NEXT_PUBLIC_R2_PUBLIC_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!r2PublicUrl) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith(`${r2PublicUrl}/`)) {
+    return trimmed;
+  }
+
+  if (!trimmed.includes("res.cloudinary.com")) {
+    return trimmed;
+  }
+
+  const match = trimmed.match(
+    /^https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:(?:[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+|[a-zA-Z]_[^/]+),?\/)*(?:v\d+\/)?(samrat-fashion\/.+)$/i
+  );
+  if (!match || !match[1]) {
+    return trimmed;
+  }
+
+  return `${r2PublicUrl}/${match[1].replace(/^\/+/, "")}`;
+}
+
+/**
  * Injects automatic format, quality, and width capping into raw Cloudinary and Unsplash image URLs.
- * Prevents Vercel and mobile clients from downloading multi-megabyte unoptimized camera uploads.
+ * When NEXT_PUBLIC_R2_PUBLIC_URL is configured, Cloudinary URLs are translated to R2 and returned
+ * without Cloudinary transformation parameters (Next/Image handles delivery sizing).
  */
 export function optimizeCloudinaryUrl(url?: string, width = 600): string {
   if (!url || typeof url !== "string") return url || "";
@@ -16,6 +55,13 @@ export function optimizeCloudinaryUrl(url?: string, width = 600): string {
     } catch {
       // ignore
     }
+  }
+
+  // Translate Cloudinary -> R2 when R2 public URL is configured, and return R2 URLs unchanged
+  const translated = translateCloudinaryUrlToR2(url);
+  const r2PublicUrl = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  if (r2PublicUrl && translated.startsWith(`${r2PublicUrl}/`)) {
+    return translated;
   }
 
   // Cloudinary optimization

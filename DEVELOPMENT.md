@@ -91,6 +91,21 @@ Only example/placeholder values — never commit real credentials.
 |----------|----------|---------|-------------|
 | `NEXT_PUBLIC_API_URL` | No | `http://localhost:5000/api` | Backend API base URL |
 
+### Image Storage (Cloudinary / Cloudflare R2)
+
+- `IMAGE_PROVIDER=cloudinary`: Routes public image uploads (`product`, `banner`, `campaign`, `review`) and `custom-artwork` to Cloudinary.
+- `IMAGE_PROVIDER=r2`: Routes public image uploads (`product`, `banner`, `campaign`, `review`) to Cloudflare R2 (`CloudflareR2StorageProvider`); `custom-artwork` remains on the Cloudinary/Local path.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `IMAGE_PROVIDER` | Yes (prod) | `local` | `'r2'`, `'cloudinary'`, or `'local'` (dev/test only) |
+| `R2_ACCOUNT_ID` | Yes (if `r2`) | — | Cloudflare account ID for R2 S3 endpoint |
+| `R2_ACCESS_KEY_ID` | Yes (if `r2`) | — | R2 API token access key ID (scoped to bucket) |
+| `R2_SECRET_ACCESS_KEY` | Yes (if `r2`) | — | R2 API token secret access key |
+| `R2_BUCKET_NAME` | Yes (if `r2`) | — | Cloudflare R2 bucket name |
+| `R2_PUBLIC_URL` | Yes (if `r2`) | — | Public R2 base URL (`https://<public-host>`, no trailing slash) |
+| `NEXT_PUBLIC_R2_PUBLIC_URL` | No | — | Frontend public R2 base URL (`https://<public-host>`, no trailing slash) for Next/Image, CSP, and Cloudinary→R2 URL translation |
+
 ---
 
 ## Scripts Reference

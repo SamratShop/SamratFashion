@@ -128,8 +128,22 @@ export function isValidCategoryImageUrl(src?: string | null): boolean {
   }
 }
 
+function getR2PublicHostname(): string | null {
+  const configured = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.trim();
+  if (!configured) return null;
+  try {
+    const parsed = new URL(configured);
+    return parsed.protocol === "https:" ? parsed.hostname.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+const r2Host = getR2PublicHostname();
+
 const CONFIGURED_NEXT_IMAGE_HOSTS = [
   "res.cloudinary.com",
+  ...(r2Host ? [r2Host] : []),
   "images.unsplash.com",
   "encrypted-tbn0.gstatic.com",
   "virasatclub.com",

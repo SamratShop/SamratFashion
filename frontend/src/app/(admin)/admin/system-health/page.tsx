@@ -150,7 +150,7 @@ export default function AdminSystemHealthPage() {
             System Health &amp; Diagnostics
           </h1>
           <p className="font-body-sm text-xs text-on-surface-variant mt-1">
-            Live operational status &amp; usage across MongoDB, Razorpay, NimbusPost, Brevo, and Cloudinary.
+            Live operational status &amp; usage across MongoDB, Razorpay, NimbusPost, Brevo, and {data?.mediaProvider?.provider === "R2" ? "Cloudflare R2" : "Cloudinary"}.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
@@ -346,10 +346,11 @@ export default function AdminSystemHealthPage() {
           );
         })()}
 
-        {/* Cloudinary Media Provider */}
+        {/* Media Provider (R2 or Cloudinary) */}
         {(() => {
           const badge = getServiceBadge(data?.mediaProvider?.status);
           const Icon = badge.icon;
+          const isR2 = data?.mediaProvider?.provider === "R2";
           const storageUsed = data?.mediaProvider?.storageUsedMb;
           const creditsUsed = data?.mediaProvider?.creditsUsed;
           const creditsLimit = data?.mediaProvider?.creditsLimit;
@@ -365,7 +366,9 @@ export default function AdminSystemHealthPage() {
                 </span>
               </div>
               <div className="space-y-1">
-                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">Cloudinary Media</h2>
+                <h2 className="font-headline-sm text-xs font-bold text-on-surface uppercase">
+                  {isR2 ? "R2 Media" : "Cloudinary Media"}
+                </h2>
                 {storageUsed != null ? (
                   <div className="font-mono text-xs tabular-nums">
                     <p className="font-bold text-on-surface">
@@ -380,7 +383,7 @@ export default function AdminSystemHealthPage() {
                   </div>
                 ) : (
                   <p className="text-[11px] text-neutral-400 font-body-sm">
-                    CDN image hosting &amp; optimization.
+                    {isR2 ? "Cloudflare R2 object storage." : "CDN image hosting & optimization."}
                   </p>
                 )}
               </div>

@@ -21,6 +21,19 @@ function getApiOrigin(): string {
  * 'unsafe-inline' is required for those two directives until a nonce-based
  * setup is introduced.
  */
+function getR2PublicHostname(): string | null {
+  const configured = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.trim();
+  if (!configured) return null;
+
+  try {
+    const parsed = new URL(configured);
+    return parsed.protocol === "https:" ? parsed.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+const r2Hostname = getR2PublicHostname();
 const apiOrigin = getApiOrigin();
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -52,6 +65,7 @@ const contentSecurityPolicy = [
   [
     "img-src 'self' data: blob:",
     "https://res.cloudinary.com",
+    ...(r2Hostname ? [`https://${r2Hostname}`] : []),
     "https://images.unsplash.com",
     "https://encrypted-tbn0.gstatic.com",
     "https://*.googleusercontent.com",
@@ -136,6 +150,14 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "res.cloudinary.com",
       },
+      ...(r2Hostname
+        ? [
+            {
+              protocol: "https" as const,
+              hostname: r2Hostname,
+            },
+          ]
+        : []),
       {
         protocol: "https",
         hostname: "images.unsplash.com",

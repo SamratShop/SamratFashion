@@ -1,3 +1,5 @@
+import { translateCloudinaryUrlToR2 } from "./imageUtils.ts";
+
 export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") || "https://virasatclub.com";
 
@@ -219,7 +221,10 @@ export function getProductJsonLd(product: ProductJsonLdParams) {
     "@type": "Product",
     "@id": `${productUrl}#product`,
     name: product.name,
-    image: product.images && product.images.length > 0 ? product.images : [`${SITE_URL}/og-image.jpg`],
+    image:
+      product.images && product.images.length > 0
+        ? product.images.map((img) => translateCloudinaryUrlToR2(img))
+        : [`${SITE_URL}/og-image.jpg`],
     description: cleanDescription,
     sku: product.sku || product.slug,
     mpn: product.sku || product.slug,

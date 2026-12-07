@@ -1,5 +1,7 @@
 # SAMRAT FASHION — IMAGE STORAGE MIGRATION PLAN (CLOUDINARY → CLOUDFLARE R2)
 
+> **Status Note:** The `feat/migrate-images-to-r2` branch implements RFC Phase 1 (`CloudflareR2StorageProvider` + provider switch + URL translation) and the Phase 2 sync script (dry-run only). It does **not** execute Phase 3 cutover or Cloudinary decommission.
+
 ---
 
 ## 1. MIGRATION ARCHITECTURE OVERVIEW

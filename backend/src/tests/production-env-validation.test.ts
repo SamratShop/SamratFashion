@@ -55,6 +55,11 @@ const MANAGED_ENV = [
   "CLOUDINARY_CLOUD_NAME",
   "CLOUDINARY_API_KEY",
   "CLOUDINARY_API_SECRET",
+  "R2_ACCOUNT_ID",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "R2_BUCKET_NAME",
+  "R2_PUBLIC_URL",
   "TURNSTILE_ENABLED",
   "TURNSTILE_SECRET_KEY",
   "TURNSTILE_FAIL_OPEN",
@@ -280,6 +285,61 @@ async function runProductionEnvValidationSuite(): Promise<void> {
       errCloudinary !== null && errCloudinary.message.includes("CLOUDINARY_API_KEY"),
       "2.3 Missing CLOUDINARY_API_KEY when IMAGE_PROVIDER=cloudinary fails startup",
       errCloudinary?.message
+    );
+
+    // 2.3a IMAGE_PROVIDER=r2 without R2 vars fails startup
+    setValidBaseProductionEnv();
+    process.env.IMAGE_PROVIDER = "r2";
+    delete process.env.R2_ACCOUNT_ID;
+    delete process.env.R2_ACCESS_KEY_ID;
+    delete process.env.R2_SECRET_ACCESS_KEY;
+    delete process.env.R2_BUCKET_NAME;
+    delete process.env.R2_PUBLIC_URL;
+    let errMissingR2: Error | null = null;
+    try {
+      validateProductionEnv();
+    } catch (e) {
+      if (e instanceof Error) errMissingR2 = e;
+    }
+    check(
+      errMissingR2 !== null &&
+        errMissingR2.message.includes("R2_ACCOUNT_ID") &&
+        errMissingR2.message.includes("R2_BUCKET_NAME") &&
+        errMissingR2.message.includes("R2_PUBLIC_URL"),
+      "2.3a IMAGE_PROVIDER=r2 without R2 vars fails startup",
+      errMissingR2?.message
+    );
+
+    // 2.3b IMAGE_PROVIDER=r2 with all valid R2 vars passes startup
+    setValidBaseProductionEnv();
+    process.env.IMAGE_PROVIDER = "r2";
+    process.env.R2_ACCOUNT_ID = "real_r2_account_123";
+    process.env.R2_ACCESS_KEY_ID = "real_r2_access_key";
+    process.env.R2_SECRET_ACCESS_KEY = "real_r2_secret_key";
+    process.env.R2_BUCKET_NAME = "real-r2-bucket";
+    process.env.R2_PUBLIC_URL = "https://img.virasatclub.com";
+    let r2Pass = true;
+    try {
+      validateProductionEnv();
+    } catch (e) {
+      r2Pass = false;
+      console.error("Unexpected R2 validation failure:", e);
+    }
+    check(r2Pass, "2.3b IMAGE_PROVIDER=r2 with all R2 vars passes startup");
+
+    // 2.3c IMAGE_PROVIDER=banana fails startup
+    setValidBaseProductionEnv();
+    process.env.IMAGE_PROVIDER = "banana";
+    let errBananaImage: Error | null = null;
+    try {
+      validateProductionEnv();
+    } catch (e) {
+      if (e instanceof Error) errBananaImage = e;
+    }
+    check(
+      errBananaImage !== null && errBananaImage.message.includes("unsupported in production"),
+      "2.3c IMAGE_PROVIDER=banana fails startup",
+      errBananaImage?.message
     );
 
     // 2.4 Turnstile bot protection required in production

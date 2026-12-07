@@ -151,6 +151,35 @@ async function runCloudinaryCleanupTests(): Promise<void> {
 
     check(ImageService.extractPublicId("") === null, "1.6 Empty string returns null");
 
+    const origR2Url = process.env.R2_PUBLIC_URL;
+    process.env.R2_PUBLIC_URL = "https://r2-test.virasatclub.test/";
+    try {
+      check(
+        ImageService.extractPublicId(
+          "https://r2-test.virasatclub.test/samrat-fashion/products/nehru_vest.webp"
+        ) === "samrat-fashion/products/nehru_vest.webp",
+        "1.7 Extracts R2 key from R2 public URL (stripping trailing slash from R2_PUBLIC_URL)"
+      );
+
+      deletedPublicIds.length = 0;
+      const r2BatchUrls = [
+        "https://r2-test.virasatclub.test/samrat-fashion/products/r2_one.webp",
+        "https://r2-test.virasatclub.test/samrat-fashion/banners/r2_two.jpg",
+        "https://images.unsplash.com/photo-ignored",
+        "https://r2-test.virasatclub.test/samrat-fashion/products/r2_one.webp",
+      ];
+      const r2DeletedCount = await ImageService.deleteAssetsByUrls(r2BatchUrls);
+      check(r2DeletedCount === 2, "2.5 R2 batch deletion deletes unique R2 keys and ignores Unsplash");
+      check(
+        deletedPublicIds.includes("samrat-fashion/products/r2_one.webp") &&
+          deletedPublicIds.includes("samrat-fashion/banners/r2_two.jpg"),
+        "2.6 R2 batch deletion targets exact R2 object keys"
+      );
+    } finally {
+      if (origR2Url === undefined) delete process.env.R2_PUBLIC_URL;
+      else process.env.R2_PUBLIC_URL = origR2Url;
+    }
+
     // ─────────────────────────────────────────────────────────────────────────────
     // 2. Batch Deletion Logic
     // ─────────────────────────────────────────────────────────────────────────────

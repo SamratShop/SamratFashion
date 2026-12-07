@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { translateCloudinaryUrlToR2 } from "@/lib/imageUtils";
 import {
   Star,
   Camera,
@@ -187,7 +188,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={item.url}
+                  src={translateCloudinaryUrlToR2(item.url)}
                   alt="Customer styling photo"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
@@ -289,7 +290,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
                       className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-outline-variant/40 bg-surface-container-low"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={p} alt="Customer styling photo" className="w-full h-full object-cover" />
+                      <img src={translateCloudinaryUrlToR2(p)} alt="Customer styling photo" className="w-full h-full object-cover" />
                     </div>
                   ))}
                 </div>

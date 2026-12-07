@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import mongoose from "mongoose";
 import axios from "axios";
 import { v2 as cloudinary } from "cloudinary";
+import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { ObservableRequest } from "../middleware/observability";
 import { isBulkOrderEnabled, isCustomDesignEnabled } from "../config/features";
 import { isStrictProductionOrStaging } from "../config/env";
@@ -83,6 +84,17 @@ export const getAdminDiagnostics = async (req: Request, res: Response) => {
           ? true
           : false;
 
+  const activeImageProvider = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
+  const isR2Active = activeImageProvider === 'r2';
+
+  const hasR2Config = Boolean(
+    process.env.R2_ACCOUNT_ID?.trim() &&
+    process.env.R2_ACCESS_KEY_ID?.trim() &&
+    process.env.R2_SECRET_ACCESS_KEY?.trim() &&
+    process.env.R2_BUCKET_NAME?.trim() &&
+    process.env.R2_PUBLIC_URL?.trim()?.startsWith('https://')
+  );
+
   const hasCloudinaryConfig = Boolean(
     process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
     process.env.CLOUDINARY_API_KEY?.trim() &&
@@ -90,7 +102,7 @@ export const getAdminDiagnostics = async (req: Request, res: Response) => {
   );
 
   // Fetch live non-blocking metrics in parallel
-  const [dbStatsRes, rzpSettlementsRes, paymentAggRes, nimbusWalletRes, brevoAccountRes, cloudinaryUsageRes] =
+  const [dbStatsRes, rzpSettlementsRes, paymentAggRes, nimbusWalletRes, brevoAccountRes, mediaUsageRes] =
     await Promise.allSettled([
       isDbConnected && mongoose.connection.db
         ? mongoose.connection.db.stats()
@@ -113,16 +125,54 @@ export const getAdminDiagnostics = async (req: Request, res: Response) => {
             timeout: 4000,
           })
         : Promise.resolve(null),
-      hasCloudinaryConfig
-        ? (() => {
-            cloudinary.config({
-              cloud_name: process.env.CLOUDINARY_CLOUD_NAME!.trim(),
-              api_key: process.env.CLOUDINARY_API_KEY!.trim(),
-              api_secret: process.env.CLOUDINARY_API_SECRET!.trim(),
-            });
-            return cloudinary.api.usage();
-          })()
-        : Promise.resolve(null),
+      isR2Active
+        ? (hasR2Config
+            ? (async () => {
+                const client = new S3Client({
+                  endpoint: `https://${process.env.R2_ACCOUNT_ID!.trim()}.r2.cloudflarestorage.com`,
+                  region: 'auto',
+                  credentials: {
+                    accessKeyId: process.env.R2_ACCESS_KEY_ID!.trim(),
+                    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!.trim(),
+                  },
+                  forcePathStyle: false,
+                });
+                const bucket = process.env.R2_BUCKET_NAME!.trim();
+                let totalBytes = 0;
+                let totalObjects = 0;
+                let continuationToken: string | undefined;
+                let page = 0;
+                do {
+                  const res = await client.send(
+                    new ListObjectsV2Command({
+                      Bucket: bucket,
+                      ContinuationToken: continuationToken,
+                    }),
+                    { abortSignal: AbortSignal.timeout(4000) }
+                  );
+                  for (const obj of res.Contents || []) {
+                    totalObjects += 1;
+                    totalBytes += Number(obj.Size) || 0;
+                  }
+                  continuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;
+                  page += 1;
+                } while (continuationToken && page < 20);
+                return {
+                  storageUsedMb: Math.round((totalBytes / (1024 * 1024)) * 100) / 100,
+                  resources: totalObjects,
+                };
+              })()
+            : Promise.resolve(null))
+        : (hasCloudinaryConfig
+            ? (() => {
+                cloudinary.config({
+                  cloud_name: process.env.CLOUDINARY_CLOUD_NAME!.trim(),
+                  api_key: process.env.CLOUDINARY_API_KEY!.trim(),
+                  api_secret: process.env.CLOUDINARY_API_SECRET!.trim(),
+                });
+                return cloudinary.api.usage();
+              })()
+            : Promise.resolve(null)),
     ]);
 
   // 1. MongoDB storage stats
@@ -144,8 +194,8 @@ export const getAdminDiagnostics = async (req: Request, res: Response) => {
     ? brevoData.plan.find((p: any) => p.type === 'free' || p.creditsType === 'sendLimit') || brevoData.plan[0]
     : null;
 
-  // 5. Cloudinary usage
-  const cldData = cloudinaryUsageRes.status === 'fulfilled' ? (cloudinaryUsageRes.value as any) : null;
+  // 5. Media provider usage (R2 or Cloudinary)
+  const mediaData = mediaUsageRes.status === 'fulfilled' ? (mediaUsageRes.value as any) : null;
 
   const overallSystemStatus = isDbConnected && hasRazorpayConfig ? 'HEALTHY' : isDbConnected ? 'DEGRADED' : 'UNAVAILABLE';
 
@@ -182,17 +232,29 @@ export const getAdminDiagnostics = async (req: Request, res: Response) => {
       planType: brevoPlan?.type ? String(brevoPlan.type).toUpperCase() : null,
       isSmtpOnly: isBrevoSmtpKey,
     },
-    mediaProvider: {
-      provider: 'CLOUDINARY',
-      status: hasCloudinaryConfig ? 'CONFIGURED' : 'NOT_CONFIGURED',
-      verificationType: cldData ? 'LIVE_READ' : 'CONFIGURATION_ONLY',
-      plan: cldData?.plan || null,
-      storageUsedMb: cldData?.storage?.usage != null ? Math.round((Number(cldData.storage.usage) / (1024 * 1024)) * 100) / 100 : null,
-      storageLimitMb: cldData?.storage?.limit != null ? Math.round((Number(cldData.storage.limit) / (1024 * 1024)) * 100) / 100 : null,
-      creditsUsed: cldData?.credits?.usage != null ? Number(cldData.credits.usage) : null,
-      creditsLimit: cldData?.credits?.limit != null ? Number(cldData.credits.limit) : null,
-      resources: cldData?.resources != null ? Number(cldData.resources) : null,
-    },
+    mediaProvider: isR2Active
+      ? {
+          provider: 'R2',
+          status: hasR2Config ? 'CONFIGURED' : 'NOT_CONFIGURED',
+          verificationType: mediaData ? 'LIVE_READ' : 'CONFIGURATION_ONLY',
+          plan: null,
+          storageUsedMb: mediaData?.storageUsedMb != null ? Number(mediaData.storageUsedMb) : null,
+          storageLimitMb: null,
+          creditsUsed: null,
+          creditsLimit: null,
+          resources: mediaData?.resources != null ? Number(mediaData.resources) : null,
+        }
+      : {
+          provider: 'CLOUDINARY',
+          status: hasCloudinaryConfig ? 'CONFIGURED' : 'NOT_CONFIGURED',
+          verificationType: mediaData ? 'LIVE_READ' : 'CONFIGURATION_ONLY',
+          plan: mediaData?.plan || null,
+          storageUsedMb: mediaData?.storage?.usage != null ? Math.round((Number(mediaData.storage.usage) / (1024 * 1024)) * 100) / 100 : null,
+          storageLimitMb: mediaData?.storage?.limit != null ? Math.round((Number(mediaData.storage.limit) / (1024 * 1024)) * 100) / 100 : null,
+          creditsUsed: mediaData?.credits?.usage != null ? Number(mediaData.credits.usage) : null,
+          creditsLimit: mediaData?.credits?.limit != null ? Number(mediaData.credits.limit) : null,
+          resources: mediaData?.resources != null ? Number(mediaData.resources) : null,
+        },
     features: {
       customDesign: isCustomDesignEnabled(),
       bulkOrders: isBulkOrderEnabled()

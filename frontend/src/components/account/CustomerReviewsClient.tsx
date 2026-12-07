@@ -105,7 +105,7 @@ export default function CustomerReviewsClient() {
         });
         const formData = new FormData();
         formData.append("file", compressed);
-        formData.append("category", "review-photo");
+        formData.append("category", "review");
 
         const res = await api.post("/upload/image", formData, {
           headers: { "Content-Type": "multipart/form-data" },

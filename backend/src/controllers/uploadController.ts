@@ -74,7 +74,8 @@ function detectFileKind(buffer: Buffer): 'jpeg' | 'png' | 'webp' | 'svg' | 'pdf'
 
 export async function uploadImage(req: Request, res: Response): Promise<void> {
   try {
-    const category = (req.body.category || 'product').toLowerCase().trim();
+    const rawCategory = (req.body.category || 'product').toLowerCase().trim();
+    const category = rawCategory === 'review-photo' ? 'review' : rawCategory;
     const user = (req as any).user;
     const userId = user?.id || 'anonymous';
     const userRole = user?.role;
@@ -336,8 +337,32 @@ export async function deleteImage(req: Request, res: Response): Promise<void> {
     }
 
     // Safety guard: if this image URL is actively referenced by an existing Product, Banner, or Order, do not delete it!
+    // Check both the literal target and its translated/equivalent Cloudinary <-> R2 forms.
+    const matchValues: Array<string | RegExp> = [target];
+    const translatedToR2 = ImageService.translateCloudinaryUrlToR2(target);
+    if (translatedToR2 && translatedToR2 !== target) {
+      matchValues.push(translatedToR2);
+    }
+    const extractedKey = ImageService.extractPublicId(target);
+    if (extractedKey && extractedKey.startsWith('samrat-fashion/')) {
+      const keyWithoutExt = extractedKey.replace(/\.[a-zA-Z0-9]+$/, '');
+      const escapedKey = keyWithoutExt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      matchValues.push(
+        new RegExp(
+          `^https?://res\\.cloudinary\\.com/[^/]+/image/upload/(?:[^/]+/)*${escapedKey}(?:\\.[a-zA-Z0-9]+)?$`,
+          'i'
+        )
+      );
+      const r2PublicUrl = (process.env.R2_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+      if (r2PublicUrl) {
+        matchValues.push(
+          new RegExp(`^${r2PublicUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/${escapedKey}(?:\\.[a-zA-Z0-9]+)?$`, 'i')
+        );
+      }
+    }
+
     const isReferencedInProduct = await Product.exists({
-      $or: [{ images: target }, { 'variants.images': target }],
+      $or: [{ images: { $in: matchValues } }, { 'variants.images': { $in: matchValues } }],
     });
     if (isReferencedInProduct) {
       res.status(400).json({
@@ -348,7 +373,7 @@ export async function deleteImage(req: Request, res: Response): Promise<void> {
     }
 
     const isReferencedInBanner = await ContentBanner.exists({
-      $or: [{ image: target }, { mobileImage: target }],
+      $or: [{ image: { $in: matchValues } }, { mobileImage: { $in: matchValues } }],
     });
     if (isReferencedInBanner) {
       res.status(400).json({
@@ -359,7 +384,7 @@ export async function deleteImage(req: Request, res: Response): Promise<void> {
     }
 
     const isReferencedInOrder = await Order.exists({
-      'items.productImage': target,
+      'items.productImage': { $in: matchValues },
     });
     if (isReferencedInOrder) {
       res.status(400).json({

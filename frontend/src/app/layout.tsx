@@ -126,11 +126,24 @@ export default async function RootLayout({
     ).catch(() => null),
   ]);
   const catalogProducts = Array.isArray(catalogRes?.data?.items) ? catalogRes.data.items : [];
+  let r2Origin: string | null = null;
+  const rawR2Url = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.trim();
+  if (rawR2Url) {
+    try {
+      const parsed = new URL(rawR2Url);
+      if (parsed.protocol === "https:") {
+        r2Origin = parsed.origin;
+      }
+    } catch {
+      r2Origin = null;
+    }
+  }
 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+        {r2Origin && <link rel="dns-prefetch" href={r2Origin} />}
         <link rel="preconnect" href="https://samratfashion-tbec.onrender.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://samratfashion-tbec.onrender.com" />
         <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
