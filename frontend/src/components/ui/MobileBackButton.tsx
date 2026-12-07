@@ -29,7 +29,7 @@ export function MobileBackButton({
       type="button"
       onClick={handleBack}
       aria-label={label}
-      className={`lg:hidden inline-flex items-center gap-1.5 min-h-[44px] px-2.5 -ml-2.5 py-1.5 rounded-lg font-mono text-[11px] uppercase tracking-wider font-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-container/60 active:scale-[0.97] transition-[color,background-color,transform] duration-150 ease-out cursor-pointer ${className}`}
+      className={`lg:hidden inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/70 font-mono text-[11px] uppercase tracking-wider font-bold text-on-surface shadow-2xs hover:bg-surface-container hover:border-on-surface/30 active:scale-[0.97] transition-[color,background-color,border-color,transform] duration-150 ease-out cursor-pointer ${className}`}
     >
       <ArrowLeft className="w-4 h-4 shrink-0" />
       <span>{label}</span>
