@@ -780,7 +780,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
         )}
       </AnimatePresence>
       {!hideBottomNav && (
-        <nav className="fixed bottom-0 left-0 right-0 w-full z-40 flex justify-around items-center px-2 py-1.5 pb-safe lg:hidden bg-surface/95 border-t border-outline-variant/30 backdrop-blur-lg shadow-[0_-8px_24px_rgba(0,0,0,0.06)] gap-1 [transform:translate3d(0,0,0)] will-change-transform">
+        <nav className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-40 flex justify-around items-center px-2 py-1.5 rounded-full lg:hidden bg-surface/95 border border-outline-variant/40 backdrop-blur-lg shadow-[0_10px_28px_rgba(28,25,23,0.12)] gap-0.5 sm:gap-1 [transform:translate3d(0,0,0)] will-change-transform">
           <Link
             href="/"
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
