@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { compressImageFile } from "@/lib/imageUtils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { AccountNav } from "@/components/account/AccountNav";
-import { Star, Edit3, X, FileText } from "lucide-react";
+import { Star, Edit3, X, FileText, Upload, Loader2 } from "lucide-react";
 
 interface ReviewedItem {
   _id: string;
@@ -49,8 +50,10 @@ export default function CustomerReviewsClient() {
   const [hoverRating, setHoverRating] = useState(0);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [photoUrl, setPhotoUrl] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
@@ -75,10 +78,56 @@ export default function CustomerReviewsClient() {
     fetchReviews();
   }, [authLoading, isAuthenticated]);
 
-  const handleAddPhoto = () => {
-    if (!photoUrl.trim() || photos.length >= 4) return;
-    setPhotos([...photos, photoUrl.trim()]);
-    setPhotoUrl("");
+  const handlePhotoFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (selected.length === 0) return;
+
+    const remainingSlots = 4 - photos.length;
+    if (remainingSlots <= 0) {
+      setPhotoUploadError("You can attach up to 4 photos per review.");
+      return;
+    }
+
+    const filesToUpload = selected.slice(0, remainingSlots);
+    setPhotoUploadError(null);
+    setIsUploadingPhotos(true);
+
+    try {
+      const uploadedUrls: string[] = [];
+      for (const rawFile of filesToUpload) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) {
+          throw new Error("Only JPG, PNG, or WebP images are supported.");
+        }
+        const compressed = await compressImageFile(rawFile, {
+          maxDimension: 1200,
+          quality: 0.78,
+        });
+        const formData = new FormData();
+        formData.append("file", compressed);
+        formData.append("category", "review-photo");
+
+        const res = await api.post("/upload/image", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+          timeout: 120000,
+        });
+
+        if (res.data?.success && res.data.data?.url) {
+          uploadedUrls.push(res.data.data.url);
+        } else {
+          throw new Error(res.data?.message || "Failed to upload photo.");
+        }
+      }
+      if (uploadedUrls.length > 0) {
+        setPhotos((prev) => [...prev, ...uploadedUrls].slice(0, 4));
+      }
+    } catch (err: any) {
+      setPhotoUploadError(
+        err?.response?.data?.message || err?.message || "Failed to upload photo."
+      );
+    } finally {
+      setIsUploadingPhotos(false);
+    }
   };
 
   const handleRemovePhoto = (idx: number) => {
@@ -457,36 +506,62 @@ export default function CustomerReviewsClient() {
                 />
               </div>
 
-              {/* Photo Attachments */}
+              {/* Photo Attachments (Optional) */}
               <div>
-                <label className="block text-xs font-sans uppercase text-on-surface mb-1">Attach Customer Photos (Max 4)</label>
-                <div className="flex gap-2 mb-3">
-                  <input
-                    type="text"
-                    value={photoUrl}
-                    onChange={(e) => setPhotoUrl(e.target.value)}
-                    className="flex-1 bg-surface-container-low border border-outline-variant rounded-xl px-3 py-2 text-xs outline-none focus:border-primary"
-                    placeholder="Paste Image URL or Base64 data..."
-                  />
-                  <button
-                    onClick={handleAddPhoto}
-                    disabled={photos.length >= 4 || !photoUrl.trim()}
-                    className="px-4 py-2 bg-surface-container-high font-sans text-xs font-bold rounded-xl hover:bg-surface-variant disabled:opacity-50"
-                  >
-                    Add
-                  </button>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-sans uppercase text-on-surface">
+                    Upload Photos <span className="normal-case text-on-surface-variant font-normal">(Optional · Max 4)</span>
+                  </label>
+                  <span className="text-xs text-on-surface-variant">{photos.length}/4</span>
                 </div>
 
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={handlePhotoFilesChange}
+                  className="hidden"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={photos.length >= 4 || isUploadingPhotos}
+                  className="w-full py-3 px-4 border border-dashed border-outline-variant rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex items-center justify-center gap-2 text-xs font-sans font-semibold text-on-surface disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isUploadingPhotos ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Compressing &amp; uploading…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4 text-on-surface-variant" />
+                      <span>{photos.length >= 4 ? "Maximum 4 photos attached" : "Choose photos from device"}</span>
+                    </>
+                  )}
+                </button>
+                <p className="text-xs text-on-surface-variant mt-1.5">
+                  JPG, PNG, or WebP. Photos are automatically compressed before upload.
+                </p>
+
+                {photoUploadError && (
+                  <p className="text-xs text-red-600 mt-1.5">{photoUploadError}</p>
+                )}
+
                 {photos.length > 0 && (
-                  <div className="flex gap-3">
+                  <div className="flex flex-wrap gap-3 mt-3">
                     {photos.map((url, i) => (
                       <div key={i} className="w-16 h-16 rounded-lg border border-outline-variant overflow-hidden relative">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={url} alt="Preview" className="w-full h-full object-cover" />
+                        <img src={url} alt={`Review photo ${i + 1}`} className="w-full h-full object-cover" />
                         <button
+                          type="button"
                           onClick={() => handleRemovePhoto(i)}
-                          className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full p-0.5"
+                          className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full p-0.5 cursor-pointer"
                           title="Remove photo"
+                          aria-label="Remove photo"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -499,14 +574,19 @@ export default function CustomerReviewsClient() {
 
             <div className="p-6 border-t border-outline-variant/10 bg-surface-container-low flex justify-end gap-3">
               <button
-                onClick={() => setSelectedItem(null)}
+                type="button"
+                onClick={() => {
+                  setSelectedItem(null);
+                  setPhotoUploadError(null);
+                }}
                 className="px-5 py-2.5 border border-outline-variant font-sans text-xs font-bold rounded-xl text-on-surface-variant hover:bg-surface-container transition-colors"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleSubmitReview}
-                disabled={isSubmitting || body.trim().length < 10}
+                disabled={isSubmitting || isUploadingPhotos || body.trim().length < 10}
                 className="px-6 py-2.5 bg-primary text-on-primary font-sans text-xs font-bold rounded-xl hover:bg-primary-container transition-colors shadow-md disabled:opacity-50"
               >
                 {isSubmitting ? "Submitting..." : "Submit Review"}
