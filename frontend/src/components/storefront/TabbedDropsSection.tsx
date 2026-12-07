@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Flame, Sparkles } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { ProductCard, ProductCardProps } from "@/components/catalog/ProductCard";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -58,16 +58,15 @@ export function TabbedDropsSection({
                   role="tab"
                   aria-selected={activeTab === "trending"}
                   onClick={() => setActiveTab("trending")}
-                  className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-md font-mono text-xs uppercase tracking-wider font-bold transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-md text-xs uppercase tracking-[0.12em] font-semibold transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
                     activeTab === "trending"
                       ? "bg-neutral-950 text-white shadow-xs"
                       : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40"
                   }`}
                 >
-                  <Flame className="w-3.5 h-3.5" />
                   <span>Trending</span>
                   <span
-                    className={`ml-1 text-[10px] px-1.5 py-0.2 rounded-xs font-mono ${
+                    className={`ml-0.5 text-[10px] px-1.5 py-0.2 rounded-xs tabular-nums ${
                       activeTab === "trending"
                         ? "bg-white/20 text-white"
                         : "bg-surface-container-high text-on-surface-variant"
@@ -84,16 +83,15 @@ export function TabbedDropsSection({
                   role="tab"
                   aria-selected={activeTab === "newArrivals"}
                   onClick={() => setActiveTab("newArrivals")}
-                  className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-md font-mono text-xs uppercase tracking-wider font-bold transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-md text-xs uppercase tracking-[0.12em] font-semibold transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer ${
                     activeTab === "newArrivals"
                       ? "bg-neutral-950 text-white shadow-xs"
                       : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40"
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
                   <span>New Arrivals</span>
                   <span
-                    className={`ml-1 text-[10px] px-1.5 py-0.2 rounded-xs font-mono ${
+                    className={`ml-0.5 text-[10px] px-1.5 py-0.2 rounded-xs tabular-nums ${
                       activeTab === "newArrivals"
                         ? "bg-white/20 text-white"
                         : "bg-surface-container-high text-on-surface-variant"

@@ -109,7 +109,6 @@ export function ProductCard({
 
   const activeSlide = colorSlides.length > 0 ? colorSlides[activeSlideIdx % colorSlides.length] : undefined;
   const effectiveSelectedColor = selectedColor || activeSlide?.color;
-  const effectiveSelectedColorHex = selectedColorHex || activeSlide?.hexCode;
 
   const rawPrimaryImage =
     images && images.length > 0
@@ -190,10 +189,10 @@ export function ProductCard({
       onMouseEnter={() => setIsCardHovered(true)}
       onMouseLeave={() => setIsCardHovered(false)}
       style={belowFold ? { contentVisibility: "auto", containIntrinsicSize: "auto 420px" } : undefined}
-      className="group relative flex flex-col justify-between h-full bg-surface-container-lowest rounded-lg overflow-hidden border border-outline-variant/40 streetwear-card transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-lg"
+      className="group relative flex flex-col h-full bg-surface-container-lowest rounded-md overflow-hidden border border-outline-variant/25 transition-[border-color,box-shadow] duration-200 ease-out hover:border-outline-variant/60 hover:shadow-md"
     >
-      {/* Image Container with Streetwear Aspect Ratio */}
-      <div className="relative aspect-[3/4] bg-neutral-900 overflow-hidden">
+      {/* Image Container */}
+      <div className="relative aspect-[3/4] bg-surface-container-low overflow-hidden">
         <Link href={targetUrl} prefetch={false} onClick={() => markNavigating(targetUrl)} aria-label={`View details for ${name}`} className="block w-full h-full relative">
           {colorSlides.length > 1 ? (
             <div
@@ -241,30 +240,30 @@ export function ProductCard({
           )}
         </Link>
 
-        {/* Badges */}
-        <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
-          {isNewArrival && (
-            <span className="bg-neutral-950 text-white font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-xs font-bold border border-neutral-700">
-              NEW DROP
-            </span>
-          )}
-          {isBestSeller && !isNewArrival && (
-            <span className="bg-primary text-white font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-xs font-bold">
-              BESTSELLER
-            </span>
-          )}
-          {freeDelivery && (
-            <span className="bg-emerald-600 text-white font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-xs font-bold">
-              FREE DELIVERY
-            </span>
-          )}
-        </div>
+        {/* Editorial Badge (max 1 understated tag to keep photography clean) */}
+        {(isNewArrival || isBestSeller || freeDelivery) && (
+          <div className="absolute top-2 left-2 z-10 pointer-events-none">
+            {isNewArrival ? (
+              <span className="inline-block bg-white/90 text-neutral-900 backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-black/10">
+                New In
+              </span>
+            ) : isBestSeller ? (
+              <span className="inline-block bg-white/90 text-neutral-900 backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-black/10">
+                Bestseller
+              </span>
+            ) : (
+              <span className="inline-block bg-white/90 text-emerald-800 backdrop-blur-xs text-[9px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-xs font-semibold border border-black/10">
+                Free Ship
+              </span>
+            )}
+          </div>
+        )}
 
-        {/* Quick Actions — wishlist with share directly below */}
-        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col items-end gap-2">
+        {/* Quick Actions — single clean wishlist button on mobile; share revealed on desktop hover */}
+        <div className="absolute top-2 right-2 z-10 flex flex-col items-end gap-1.5">
           <div className="relative group/wish flex items-center">
             {isGuest && (
-              <span className="pointer-events-none mr-1.5 hidden sm:inline-block whitespace-nowrap rounded bg-neutral-950/90 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/wish:opacity-100">
+              <span className="pointer-events-none mr-1.5 hidden sm:inline-block whitespace-nowrap rounded bg-neutral-950/90 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/wish:opacity-100">
                 Sign in to save
               </span>
             )}
@@ -274,9 +273,9 @@ export function ProductCard({
               aria-label={isGuest ? "Sign in to save to wishlist" : isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
               disabled={isWishlistLoading}
               onClick={handleWishlistToggle}
-              className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center bg-surface/90 backdrop-blur-md rounded-full text-on-surface shadow-sm border border-outline-variant/40 disabled:opacity-50 touch-target-base cursor-pointer transition-transform duration-200 active:scale-90 hover:scale-110"
+              className="w-8 h-8 flex items-center justify-center bg-white/85 backdrop-blur-xs rounded-full text-neutral-800 shadow-xs border border-black/10 disabled:opacity-50 touch-target-base cursor-pointer transition-[transform,background-color] duration-150 ease-out active:scale-90 hover:bg-white"
             >
-              <Heart className={`w-4 h-4 transition-colors ${isWishlisted ? "fill-red-600 text-red-600" : "text-neutral-700 hover:text-red-600"}`} />
+              <Heart className={`w-3.5 h-3.5 transition-colors ${isWishlisted ? "fill-red-600 text-red-600" : "text-neutral-700 hover:text-red-600"}`} />
             </button>
           </div>
 
@@ -285,9 +284,9 @@ export function ProductCard({
             aria-label="Share this product"
             title="Share this product"
             onClick={handleOpenShare}
-            className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center bg-surface/90 backdrop-blur-md rounded-full text-on-surface shadow-sm border border-outline-variant/40 touch-target-base cursor-pointer transition-transform duration-200 active:scale-90 hover:scale-110"
+            className="hidden md:flex w-8 h-8 items-center justify-center bg-white/85 backdrop-blur-xs rounded-full text-neutral-800 shadow-xs border border-black/10 cursor-pointer opacity-0 group-hover:opacity-100 transition-[opacity,transform,background-color] duration-150 ease-out active:scale-90 hover:bg-white"
           >
-            <Share2 className="w-4 h-4 text-neutral-700" />
+            <Share2 className="w-3.5 h-3.5 text-neutral-700" />
           </button>
         </div>
 
@@ -325,49 +324,28 @@ export function ProductCard({
       </div>
 
       {/* Product Details */}
-      <div className="flex flex-col flex-grow p-3 sm:p-4 space-y-1.5 sm:space-y-2">
-        <div className="space-y-0.5 sm:space-y-1">
+      <div className="flex flex-col flex-grow p-2.5 sm:p-3.5 space-y-1.5">
+        <div className="space-y-1">
           <div className="flex justify-between items-start gap-1.5">
             <Link href={targetUrl} prefetch={false} onClick={() => markNavigating(targetUrl)} className="flex-1 min-w-0">
-              <h3 className="font-headline-sm text-xs sm:text-sm md:text-base font-bold text-on-surface line-clamp-2 group-hover:text-primary transition-colors tracking-tight leading-snug">
+              <h3 className="text-[13px] sm:text-sm font-medium text-on-surface line-clamp-2 group-hover:text-primary transition-colors tracking-tight leading-snug">
                 {name}
               </h3>
             </Link>
             {/* Rating rendered strictly when genuine review data exists */}
             {reviewCount !== undefined && reviewCount > 0 && averageRating !== undefined && averageRating > 0 && (
-              <div className="flex items-center gap-0.5 text-neutral-600 shrink-0 font-mono text-[11px] pt-0.5">
+              <div className="flex items-center gap-0.5 text-neutral-600 shrink-0 text-[11px] tabular-nums pt-0.5">
                 <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                 <span>{averageRating.toFixed(1)}</span>
               </div>
             )}
           </div>
 
-          {/* Garment Tag or Color Spec */}
-          {(effectiveSelectedColor || (tags && tags.length > 0)) && (
-            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider line-clamp-1">
-              {effectiveSelectedColor ? (
-                <>
-                  <span
-                    className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0 inline-block"
-                    style={{
-                      backgroundColor:
-                        effectiveSelectedColorHex ||
-                        variants?.find((v) => v.color?.toLowerCase() === effectiveSelectedColor.toLowerCase())?.hexCode ||
-                        "#18181B",
-                    }}
-                  />
-                  <span className="font-bold text-on-surface truncate">{effectiveSelectedColor}</span>
-                  {tags && tags.length > 0 && (
-                    <>
-                      <span className="text-neutral-400">·</span>
-                      <span className="text-on-surface-variant truncate">{tags[0]}</span>
-                    </>
-                  )}
-                </>
-              ) : tags && tags.length > 0 ? (
-                <span className="text-on-surface-variant">{tags.slice(0, 2).join(" · ")}</span>
-              ) : null}
-            </div>
+          {/* Clean Color Label (no truncated category suffix) */}
+          {effectiveSelectedColor && (
+            <p className="text-[11px] text-on-surface-variant capitalize truncate">
+              {effectiveSelectedColor}
+            </p>
           )}
         </div>
 
@@ -394,14 +372,14 @@ export function ProductCard({
               ? Math.round(((displayMrp - displayPrice) / displayMrp) * 100)
               : discount || 0;
           return (
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-0.5 sm:pt-1 font-mono">
-              <span className="font-bold text-on-surface text-sm sm:text-base md:text-lg">₹{displayPrice.toLocaleString('en-IN')}</span>
+            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 pt-0.5 tabular-nums">
+              <span className="font-semibold text-on-surface text-sm sm:text-[15px]">₹{displayPrice.toLocaleString('en-IN')}</span>
               {displayMrp && displayMrp > displayPrice && (
                 <>
-                  <span className="text-on-surface-variant text-[11px] sm:text-xs line-through">₹{displayMrp.toLocaleString('en-IN')}</span>
+                  <span className="text-on-surface-variant/70 text-[11px] line-through">₹{displayMrp.toLocaleString('en-IN')}</span>
                   {discountPct > 0 && (
-                    <span className="text-emerald-700 text-[10px] sm:text-xs font-bold font-mono">
-                      {discountPct}% OFF
+                    <span className="text-emerald-700 text-[11px] font-medium">
+                      {discountPct}% off
                     </span>
                   )}
                 </>
@@ -411,7 +389,7 @@ export function ProductCard({
         })()}
         {/* Color Swatches */}
         {uniqueColorData.length > 1 && (
-          <div className="flex items-center gap-1.5 pt-1" role="group" aria-label="Available colours">
+          <div className="flex items-center gap-1 pt-0.5 mt-auto" role="group" aria-label="Available colours">
             {uniqueColorData.map(([color, hex], idx) => {
               const isCurrent = effectiveSelectedColor?.toLowerCase() === color?.toLowerCase();
               const slideIndex = colorSlides.findIndex((s) => s.color.toLowerCase() === color?.toLowerCase());
@@ -436,15 +414,15 @@ export function ProductCard({
                   title={color}
                   aria-label={`Color: ${color}${isCurrent ? " (selected)" : ""}`}
                   aria-busy={pendingHref === swatchHref}
-                  className="relative min-w-[44px] min-h-[44px] -m-2 p-2 flex items-center justify-center cursor-pointer group/swatch"
+                  className="relative min-w-[44px] min-h-[44px] -m-2.5 p-2.5 flex items-center justify-center cursor-pointer group/swatch"
                 >
                   <span
-                    className={`block w-3.5 h-3.5 rounded-full border transition-transform group-hover/swatch:scale-125 ${
+                    className={`block w-3 h-3 rounded-full border transition-transform duration-150 ease-out group-hover/swatch:scale-125 ${
                       pendingHref === swatchHref ? "animate-pulse ring-2 ring-primary ring-offset-1" : ""
                     } ${
                       isCurrent
-                        ? "ring-2 ring-primary ring-offset-1 scale-115 border-white shadow-xs"
-                        : "border-neutral-300 ring-1 ring-black/10 opacity-70 group-hover/swatch:opacity-100"
+                        ? "ring-1 ring-neutral-900 ring-offset-1 border-white"
+                        : "border-neutral-300 opacity-75 group-hover/swatch:opacity-100"
                     }`}
                     style={{ backgroundColor: hex }}
                   />
@@ -454,25 +432,6 @@ export function ProductCard({
             })}
           </div>
         )}
-
-        {/* CTA Button */}
-        <div className="pt-2 mt-auto">
-          <Link
-            href={targetUrl}
-            prefetch={false}
-            onClick={() => markNavigating(targetUrl)}
-            className="w-full flex items-center justify-center gap-1.5 py-2 sm:py-2.5 px-2 sm:px-3 border border-outline-variant text-on-surface font-mono text-[10px] sm:text-[11px] uppercase tracking-wider font-bold rounded-md hover:bg-neutral-900 hover:text-white hover:border-neutral-900 active:scale-[0.97] transition-[background-color,border-color,color,transform] duration-150 ease-out min-h-[38px]"
-          >
-            {pendingHref === targetUrl ? (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin" />
-                <span>OPENING…</span>
-              </>
-            ) : (
-              <span>VIEW PRODUCT →</span>
-            )}
-          </Link>
-        </div>
       </div>
 
       {/* Navigation veil – delayed slightly so prefetched/fast routes don't flash */}
