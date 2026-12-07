@@ -41,7 +41,7 @@ export function TrustPillarsBar({ className = "" }: { className?: string }) {
   return (
     <section
       aria-label="Customer Guarantees and Shipping Promises"
-      className={`w-full py-10 sm:py-14 bg-surface border-y border-outline-variant/40 flex justify-center ${className}`}
+      className={`w-full py-10 sm:py-14 bg-surface-container-low border-y border-outline-variant/40 flex justify-center ${className}`}
     >
       <div className="w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
@@ -52,7 +52,7 @@ export function TrustPillarsBar({ className = "" }: { className?: string }) {
                 key={idx}
                 className="flex items-start gap-4 group"
               >
-                <div className="w-10 h-10 rounded-md bg-surface-container-high/60 border border-outline-variant/60 flex items-center justify-center shrink-0 group-hover:bg-neutral-950 group-hover:text-white transition-colors duration-300">
+                <div className="w-10 h-10 rounded-md bg-surface-container-high/60 border border-outline-variant/60 flex items-center justify-center shrink-0 group-hover:bg-on-surface group-hover:text-white transition-colors duration-300">
                   <Icon className="w-4 h-4 text-on-surface group-hover:text-white transition-colors" />
                 </div>
                 <div className="space-y-1">

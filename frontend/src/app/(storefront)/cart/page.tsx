@@ -125,7 +125,7 @@ export default function CartPage() {
         <p className="text-on-surface-variant mb-8 text-center max-w-md font-body-sm text-sm">
           Looks like you haven&apos;t added any pieces to your bag yet. Discover our tailored Nehru jackets and core menswear collection.
         </p>
-        <Link href="/shop" className="px-8 py-3.5 bg-neutral-900 text-white rounded-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors shadow-sm">
+        <Link href="/shop" className="px-8 py-3.5 bg-brand text-white rounded-md font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover transition-colors shadow-sm">
           EXPLORE COLLECTION
         </Link>
       </main>
@@ -228,7 +228,7 @@ export default function CartPage() {
     >
       <div className="flex items-baseline justify-between mb-5 sm:mb-8 border-b border-outline-variant/30 pb-3 sm:pb-4">
         <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
-        <span className="font-mono text-xs text-neutral-500 font-bold uppercase tabular-nums">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
+        <span className="font-mono text-xs text-tertiary font-bold uppercase tabular-nums">{items.length} ITEM{items.length !== 1 ? 'S' : ''}</span>
       </div>
       
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-12">
@@ -420,7 +420,7 @@ export default function CartPage() {
                   ₹{Math.round(summary.total).toLocaleString("en-IN")}
                 </span>
               </div>
-              <p className="text-xs text-neutral-600 text-right">(Inclusive of all taxes)</p>
+              <p className="text-xs text-on-surface-variant text-right">(Inclusive of all taxes)</p>
             </div>
 
             {estimatedEarnPoints > 0 && (
@@ -441,12 +441,12 @@ export default function CartPage() {
             <button 
               onClick={() => router.push('/checkout')}
               disabled={isLoading || items.some(i => !i.isAvailable)}
-              className="w-full h-12 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-md shadow-sm hover:bg-neutral-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed mb-4 flex items-center justify-center"
+              className="w-full h-12 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-md shadow-sm hover:bg-brand-hover transition-all disabled:opacity-50 disabled:cursor-not-allowed mb-4 flex items-center justify-center"
             >
               PROCEED TO CHECKOUT &rarr;
             </button>
 
-            <div className="flex items-center gap-2 text-xs text-neutral-600 justify-center">
+            <div className="flex items-center gap-2 text-xs text-on-surface-variant justify-center">
               <ShieldCheck className="w-4 h-4" />
               <span>100% Secure Checkout</span>
             </div>
@@ -458,7 +458,7 @@ export default function CartPage() {
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe">
         <div className="flex items-center justify-between gap-4 max-w-md mx-auto">
           <div>
-            <p className="font-mono text-[10px] text-neutral-500 uppercase">Subtotal</p>
+            <p className="font-mono text-[10px] text-tertiary uppercase">Subtotal</p>
             <p className="font-price-lg text-lg font-bold text-on-surface">
               ₹{Math.round(summary.total).toLocaleString("en-IN")}
             </p>
@@ -466,7 +466,7 @@ export default function CartPage() {
           <button
             onClick={() => router.push('/checkout')}
             disabled={isLoading || items.some((i) => !i.isAvailable)}
-            className="flex-1 max-w-[220px] h-11 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-neutral-800 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+            className="flex-1 max-w-[220px] h-11 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             <span>CHECKOUT</span>
             <span>&rarr;</span>

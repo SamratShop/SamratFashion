@@ -600,7 +600,7 @@ export function CheckoutClient() {
     return (
       <main id="main-content" tabIndex={-1} className="min-h-dvh flex flex-col items-center justify-center outline-none">
         <h1 className="font-headline-lg text-headline-lg mb-4">Your cart is empty</h1>
-        <button onClick={() => router.push('/shop')} className="bg-neutral-900 text-white font-mono text-xs uppercase font-bold px-6 py-3 rounded hover:bg-neutral-800 transition-colors">
+        <button onClick={() => router.push('/shop')} className="bg-brand text-white font-mono text-xs uppercase font-bold px-6 py-3 rounded hover:bg-brand-hover transition-colors">
           Continue Shopping
         </button>
       </main>
@@ -622,7 +622,7 @@ export function CheckoutClient() {
         <section className="bg-surface-container-lowest p-6 md:p-8 border border-outline-variant/20 rounded-lg shadow-sm">
           <div className="flex items-center justify-between mb-6 border-b border-outline-variant/20 pb-4">
             <h2 className="font-headline-sm text-headline-sm flex items-center gap-2">
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-primary text-on-primary text-sm font-bold">1</span>
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-secondary text-white text-sm font-bold">1</span>
               Delivery Address
             </h2>
             <CheckCircle2 className="text-primary w-6 h-6" />
@@ -635,11 +635,11 @@ export function CheckoutClient() {
             </div>
           ) : addresses.length === 0 ? (
             <div className="text-center py-6">
-              <p className="mb-4 text-sm text-neutral-600">You have no saved delivery addresses.</p>
+              <p className="mb-4 text-sm text-on-surface-variant">You have no saved delivery addresses.</p>
               <button
                 type="button"
                 onClick={() => setIsAddAddressOpen(true)}
-                className="bg-neutral-950 text-white font-mono text-xs uppercase font-bold px-6 py-2.5 rounded-lg hover:bg-neutral-800 transition-colors"
+                className="bg-brand text-white font-mono text-xs uppercase font-bold px-6 py-2.5 rounded-lg hover:bg-brand-hover transition-colors"
               >
                 + Add Delivery Address
               </button>
@@ -670,7 +670,7 @@ export function CheckoutClient() {
                       {address.alternatePhone && (
                         <>
                           <br />
-                          <span className="text-xs text-neutral-500 font-mono">Alt: +91 {address.alternatePhone}</span>
+                          <span className="text-xs text-tertiary font-mono">Alt: +91 {address.alternatePhone}</span>
                         </>
                       )}
                     </p>
@@ -711,7 +711,7 @@ export function CheckoutClient() {
             <button
               type="button"
               onClick={() => setIsAddAddressOpen(true)}
-              className="inline-flex items-center gap-2 bg-neutral-950 hover:bg-neutral-800 text-white font-mono text-xs uppercase tracking-wider font-bold px-4 py-2.5 rounded-lg transition-all shadow-sm"
+              className="inline-flex items-center gap-2 bg-on-surface hover:bg-secondary text-white font-mono text-xs uppercase tracking-wider font-bold px-4 py-2.5 rounded-lg transition-all shadow-sm"
             >
               <Plus className="w-4 h-4" />
               ADD NEW ADDRESS
@@ -730,7 +730,7 @@ export function CheckoutClient() {
         <section className="bg-surface-container-lowest p-6 md:p-8 border border-outline-variant/30 rounded-lg">
           <div className="flex items-center justify-between mb-4 border-b border-outline-variant/20 pb-4">
             <h2 className="font-headline-sm text-base md:text-lg font-bold flex items-center gap-2 text-on-surface">
-              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-neutral-900 text-white text-xs font-bold font-mono">2</span>
+              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-secondary text-white text-xs font-bold font-mono">2</span>
               Delivery Method
             </h2>
             <span className="font-mono text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-bold uppercase">
@@ -741,7 +741,7 @@ export function CheckoutClient() {
             <Truck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-bold text-on-surface">Express Courier Delivery (Trusted Logistics Partners)</p>
-              <p className="text-neutral-500">Orders are processed and dispatched from our primary studio within 24-48 business hours.</p>
+              <p className="text-tertiary">Orders are processed and dispatched from our primary studio within 24-48 business hours.</p>
             </div>
           </div>
         </section>
@@ -750,7 +750,7 @@ export function CheckoutClient() {
         <section className="bg-surface-container-lowest p-6 md:p-8 border border-outline-variant/30 rounded-lg">
           <div className="flex items-center justify-between mb-4 border-b border-outline-variant/20 pb-4">
             <h2 className="font-headline-sm text-base md:text-lg font-bold flex items-center gap-2 text-on-surface">
-              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-neutral-900 text-white text-xs font-bold font-mono">3</span>
+              <span className="flex items-center justify-center w-7 h-7 rounded-full bg-secondary text-white text-xs font-bold font-mono">3</span>
               Payment Method
             </h2>
             <span className="font-mono text-[11px] text-primary bg-primary/10 px-2 py-0.5 rounded font-bold uppercase">
@@ -762,12 +762,12 @@ export function CheckoutClient() {
               <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" />
               <div className="space-y-1.5">
                 <p className="font-bold text-on-surface">Online Prepaid Payment (Razorpay)</p>
-                <p className="text-neutral-600">
+                <p className="text-on-surface-variant">
                   Pay securely with UPI (Google Pay, PhonePe, Paytm, BHIM), Debit/Credit Cards (Visa, MasterCard, RuPay), NetBanking, or Wallets. You will choose your exact method inside the Razorpay checkout popup.
                 </p>
               </div>
             </div>
-            <p className="text-[11px] font-mono text-neutral-500 px-1">
+            <p className="text-[11px] font-mono text-tertiary px-1">
               Note: Cash on Delivery (COD) is currently unavailable — all orders are prepaid online.
             </p>
           </div>
@@ -925,12 +925,12 @@ export function CheckoutClient() {
             <button 
               onClick={handlePlaceOrder}
               disabled={!selectedAddressId || isUnserviceable || isLoadingOrder || isPaymentProcessing}
-              className="w-full bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold py-4 rounded-md hover:bg-neutral-800 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
+              className="w-full bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold py-4 rounded-md hover:bg-brand-hover transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
             >
               {isLoadingOrder || isPaymentProcessing ? "PROCESSING ORDER..." : "PLACE ORDER & PAY →"}
             </button>
             
-            <div className="mt-4 flex items-center justify-center gap-1.5 font-mono text-[11px] text-neutral-500">
+            <div className="mt-4 flex items-center justify-center gap-1.5 font-mono text-[11px] text-tertiary">
               <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>100% Encrypted Payment via Razorpay</span>
             </div>
@@ -942,7 +942,7 @@ export function CheckoutClient() {
       <div className="fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-outline-variant/30 p-3 px-4 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden pb-safe [transform:translate3d(0,0,0)] will-change-transform">
         <div className="flex items-center justify-between gap-4 max-w-md mx-auto">
           <div>
-            <p className="font-mono text-[10px] text-neutral-500 uppercase">
+            <p className="font-mono text-[10px] text-tertiary uppercase">
               {selectedAddressId ? "Total to Pay" : "Select Address"}
             </p>
             <p className="font-price-lg text-lg font-bold text-on-surface tabular-nums">
@@ -952,7 +952,7 @@ export function CheckoutClient() {
           <button
             onClick={handlePlaceOrder}
             disabled={!selectedAddressId || isUnserviceable || isLoadingOrder || isPaymentProcessing}
-            className="flex-1 max-w-[220px] h-12 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-neutral-800 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+            className="flex-1 max-w-[220px] h-12 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             <span>{isPaymentProcessing ? "PROCESSING..." : "PAY & ORDER"}</span>
             <span>&rarr;</span>
@@ -971,7 +971,7 @@ export function CheckoutClient() {
               <button
                 type="button"
                 onClick={() => setIsAddAddressOpen(false)}
-                className="p-1.5 text-neutral-400 hover:text-neutral-900 rounded-lg hover:bg-neutral-100 transition-colors"
+                className="p-1.5 text-tertiary hover:text-on-surface rounded-lg hover:bg-surface-container-low transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -985,7 +985,7 @@ export function CheckoutClient() {
 
             <form onSubmit={handleSaveNewAddress} className="space-y-4">
               <div>
-                <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                   Full Name *
                 </label>
                 <input
@@ -993,7 +993,7 @@ export function CheckoutClient() {
                   required
                   value={newAddrForm.fullName}
                   onChange={(e) => setNewAddrForm({ ...newAddrForm, fullName: e.target.value })}
-                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-neutral-950"
+                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-on-surface"
                   placeholder="e.g. Arun Kumar"
                 />
                 {newAddrErrors.fullName && <p className="text-xs text-red-600 mt-1 font-mono">{newAddrErrors.fullName}</p>}
@@ -1001,7 +1001,7 @@ export function CheckoutClient() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                  <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                     Primary Mobile (10 Digits) *
                   </label>
                   <div className="flex">
@@ -1012,7 +1012,7 @@ export function CheckoutClient() {
                       maxLength={10}
                       value={newAddrForm.phone}
                       onChange={(e) => setNewAddrForm({ ...newAddrForm, phone: e.target.value.replace(/\D/g, "") })}
-                      className="w-full bg-surface-container-low border border-outline-variant/60 rounded-r-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-neutral-950"
+                      className="w-full bg-surface-container-low border border-outline-variant/60 rounded-r-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-on-surface"
                       placeholder="9876543210"
                     />
                   </div>
@@ -1020,7 +1020,7 @@ export function CheckoutClient() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                  <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                     Alternate Mobile (Optional)
                   </label>
                   <div className="flex">
@@ -1030,7 +1030,7 @@ export function CheckoutClient() {
                       maxLength={10}
                       value={newAddrForm.alternatePhone}
                       onChange={(e) => setNewAddrForm({ ...newAddrForm, alternatePhone: e.target.value.replace(/\D/g, "") })}
-                      className="w-full bg-surface-container-low border border-outline-variant/60 rounded-r-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-neutral-950"
+                      className="w-full bg-surface-container-low border border-outline-variant/60 rounded-r-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-on-surface"
                       placeholder="Optional second number"
                     />
                   </div>
@@ -1039,7 +1039,7 @@ export function CheckoutClient() {
               </div>
 
               <div>
-                <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                   House / Flat / Building *
                 </label>
                 <input
@@ -1047,28 +1047,28 @@ export function CheckoutClient() {
                   required
                   value={newAddrForm.addressLine1}
                   onChange={(e) => setNewAddrForm({ ...newAddrForm, addressLine1: e.target.value })}
-                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-neutral-950"
+                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-on-surface"
                   placeholder="e.g. Flat 302, Green Valley Apartments"
                 />
                 {newAddrErrors.addressLine1 && <p className="text-xs text-red-600 mt-1 font-mono">{newAddrErrors.addressLine1}</p>}
               </div>
 
               <div>
-                <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                   Street / Area / Locality
                 </label>
                 <input
                   type="text"
                   value={newAddrForm.addressLine2}
                   onChange={(e) => setNewAddrForm({ ...newAddrForm, addressLine2: e.target.value })}
-                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-neutral-950"
+                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-on-surface"
                   placeholder="e.g. 5th Main, Near City Mall"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                  <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                     PIN Code *
                   </label>
                   <input
@@ -1077,14 +1077,14 @@ export function CheckoutClient() {
                     maxLength={6}
                     value={newAddrForm.postalCode}
                     onChange={(e) => setNewAddrForm({ ...newAddrForm, postalCode: e.target.value.replace(/\D/g, "") })}
-                    className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-neutral-950"
+                    className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-on-surface"
                     placeholder="560001"
                   />
                   {newAddrErrors.postalCode && <p className="text-xs text-red-600 mt-1 font-mono">{newAddrErrors.postalCode}</p>}
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                  <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                     City *
                   </label>
                   <input
@@ -1092,14 +1092,14 @@ export function CheckoutClient() {
                     required
                     value={newAddrForm.city}
                     onChange={(e) => setNewAddrForm({ ...newAddrForm, city: e.target.value })}
-                    className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-neutral-950"
+                    className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-on-surface"
                     placeholder="Bengaluru"
                   />
                   {newAddrErrors.city && <p className="text-xs text-red-600 mt-1 font-mono">{newAddrErrors.city}</p>}
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[10px] text-neutral-600 uppercase font-bold mb-1">
+                  <label className="block font-mono text-[10px] text-on-surface-variant uppercase font-bold mb-1">
                     State *
                   </label>
                   <input
@@ -1107,7 +1107,7 @@ export function CheckoutClient() {
                     required
                     value={newAddrForm.state}
                     onChange={(e) => setNewAddrForm({ ...newAddrForm, state: e.target.value })}
-                    className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-neutral-950"
+                    className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-on-surface"
                     placeholder="Karnataka"
                   />
                   {newAddrErrors.state && <p className="text-xs text-red-600 mt-1 font-mono">{newAddrErrors.state}</p>}
@@ -1118,14 +1118,14 @@ export function CheckoutClient() {
                 <button
                   type="button"
                   onClick={() => setIsAddAddressOpen(false)}
-                  className="px-4 py-2 text-xs font-mono font-bold text-neutral-600 hover:text-neutral-950"
+                  className="px-4 py-2 text-xs font-mono font-bold text-on-surface-variant hover:text-on-surface"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingAddr}
-                  className="px-6 py-2.5 bg-neutral-950 hover:bg-neutral-800 text-white font-mono text-xs uppercase font-bold rounded-lg transition-colors shadow-sm disabled:opacity-50"
+                  className="px-6 py-2.5 bg-brand hover:bg-brand-hover text-white font-mono text-xs uppercase font-bold rounded-lg transition-colors shadow-sm disabled:opacity-50"
                 >
                   {isSavingAddr ? "Saving..." : "Save & Deliver Here"}
                 </button>

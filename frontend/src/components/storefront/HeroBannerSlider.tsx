@@ -145,11 +145,11 @@ export function HeroBannerSlider({
 
     switch (currentBanner.overlayStrength) {
       case "LIGHT":
-        return "bg-gradient-to-t from-neutral-950/85 via-neutral-950/45 to-transparent";
+        return "bg-gradient-to-t from-on-surface/85 via-on-surface/45 to-transparent";
       case "HEAVY":
-        return "bg-gradient-to-t from-neutral-950/98 via-neutral-950/80 to-neutral-950/40";
+        return "bg-gradient-to-t from-on-surface/98 via-on-surface/80 to-on-surface/40";
       default: // MEDIUM
-        return "bg-gradient-to-t from-neutral-950/95 via-neutral-950/65 to-neutral-950/25";
+        return "bg-gradient-to-t from-on-surface/95 via-on-surface/65 to-on-surface/25";
     }
   };
 
@@ -163,7 +163,7 @@ export function HeroBannerSlider({
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      className={`relative w-full min-h-[500px] sm:min-h-[560px] md:min-h-[600px] lg:h-[700px] bg-neutral-950 overflow-hidden group ${className}`}
+      className={`relative w-full min-h-[500px] sm:min-h-[560px] md:min-h-[600px] lg:h-[700px] bg-on-surface overflow-hidden group ${className}`}
     >
       {/* Animated Slide Canvas */}
       {slideCount > 1 ? (
@@ -235,8 +235,8 @@ export function HeroBannerSlider({
                       <div
                         className={`inline-flex items-center gap-2 px-3 py-1 rounded-full backdrop-blur-md ${
                           isDarkText
-                            ? "bg-neutral-900/10 border border-neutral-900/20 text-neutral-900"
-                            : "bg-neutral-950/70 border border-neutral-700/60 text-white shadow-xs"
+                            ? "bg-on-surface/10 border border-on-surface/20 text-on-surface"
+                            : "bg-on-surface/70 border border-on-secondary-fixed-variant/60 text-white shadow-xs"
                         }`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -250,7 +250,7 @@ export function HeroBannerSlider({
                     {currentBanner.title && (
                       <h1
                         className={`font-headline-lg text-3xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-[-0.03em] leading-[1.02] drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${
-                          isDarkText ? "text-neutral-950 drop-shadow-none" : "text-white"
+                          isDarkText ? "text-on-surface drop-shadow-none" : "text-white"
                         }`}
                       >
                         {currentBanner.title.replace(/\s*\/\/\s*/g, " · ")}
@@ -261,7 +261,7 @@ export function HeroBannerSlider({
                     {currentBanner.subtitle && (
                       <p
                         className={`font-body-md text-sm sm:text-base md:text-lg max-w-xl line-clamp-2 leading-relaxed drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] ${
-                          isDarkText ? "text-neutral-800 drop-shadow-none" : "text-neutral-100"
+                          isDarkText ? "text-on-surface-variant drop-shadow-none" : "text-inverse-on-surface"
                         }`}
                       >
                         {currentBanner.subtitle}
@@ -275,8 +275,8 @@ export function HeroBannerSlider({
                         onClick={() => handleBannerClick(currentBanner._id)}
                         className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all shadow-lg min-h-[44px] ${
                           isDarkText
-                            ? "bg-neutral-950 text-white hover:bg-neutral-800"
-                            : "bg-white text-neutral-950 hover:bg-neutral-200"
+                            ? "bg-brand text-white hover:bg-brand-hover"
+                            : "bg-surface text-on-surface hover:bg-surface-container"
                         }`}
                       >
                         <span>{currentBanner.ctaLabel || "SHOP NOW"}</span>
@@ -286,8 +286,8 @@ export function HeroBannerSlider({
                         href="/offers"
                         className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all backdrop-blur-md min-h-[44px] border ${
                           isDarkText
-                            ? "bg-neutral-950/10 border-neutral-950/20 text-neutral-950 hover:bg-neutral-950/20"
-                            : "bg-white/10 border-white/25 text-white hover:bg-white hover:text-neutral-950"
+                            ? "bg-on-surface/10 border-on-surface/20 text-on-surface hover:bg-on-surface/20"
+                            : "bg-white/10 border-white/25 text-white hover:bg-surface hover:text-on-surface"
                         }`}
                       >
                         <span>VIEW SPECIAL OFFERS</span>
@@ -340,8 +340,8 @@ export function HeroBannerSlider({
                     <div
                       className={`inline-flex items-center gap-2 px-3 py-1 rounded-full backdrop-blur-md ${
                         isDarkText
-                          ? "bg-neutral-900/10 border border-neutral-900/20 text-neutral-900"
-                          : "bg-neutral-950/70 border border-neutral-700/60 text-white shadow-xs"
+                          ? "bg-on-surface/10 border border-on-surface/20 text-on-surface"
+                          : "bg-on-surface/70 border border-on-secondary-fixed-variant/60 text-white shadow-xs"
                       }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -355,7 +355,7 @@ export function HeroBannerSlider({
                   {currentBanner.title && (
                     <h1
                       className={`font-headline-lg text-3xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-[-0.03em] leading-[1.02] drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${
-                        isDarkText ? "text-neutral-950 drop-shadow-none" : "text-white"
+                        isDarkText ? "text-on-surface drop-shadow-none" : "text-white"
                       }`}
                     >
                       {currentBanner.title.replace(/\s*\/\/\s*/g, " · ")}
@@ -366,7 +366,7 @@ export function HeroBannerSlider({
                   {currentBanner.subtitle && (
                     <p
                       className={`font-body-md text-sm sm:text-base md:text-lg max-w-xl line-clamp-2 leading-relaxed drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] ${
-                        isDarkText ? "text-neutral-800 drop-shadow-none" : "text-neutral-100"
+                        isDarkText ? "text-on-surface-variant drop-shadow-none" : "text-inverse-on-surface"
                       }`}
                     >
                       {currentBanner.subtitle}
@@ -380,8 +380,8 @@ export function HeroBannerSlider({
                       onClick={() => handleBannerClick(currentBanner._id)}
                       className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all shadow-lg min-h-[44px] ${
                         isDarkText
-                          ? "bg-neutral-950 text-white hover:bg-neutral-800"
-                          : "bg-white text-neutral-950 hover:bg-neutral-200"
+                          ? "bg-brand text-white hover:bg-brand-hover"
+                          : "bg-surface text-on-surface hover:bg-surface-container"
                       }`}
                     >
                       <span>{currentBanner.ctaLabel || "SHOP NOW"}</span>
@@ -391,8 +391,8 @@ export function HeroBannerSlider({
                       href="/offers"
                       className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 sm:py-4 rounded-md font-mono text-xs uppercase tracking-[0.15em] font-bold transition-all backdrop-blur-md min-h-[44px] border ${
                         isDarkText
-                          ? "bg-neutral-950/10 border-neutral-950/20 text-neutral-950 hover:bg-neutral-950/20"
-                          : "bg-white/10 border-white/25 text-white hover:bg-white hover:text-neutral-950"
+                          ? "bg-on-surface/10 border-on-surface/20 text-on-surface hover:bg-on-surface/20"
+                          : "bg-white/10 border-white/25 text-white hover:bg-surface hover:text-on-surface"
                       }`}
                     >
                       <span>VIEW SPECIAL OFFERS</span>
@@ -412,7 +412,7 @@ export function HeroBannerSlider({
             type="button"
             onClick={handlePrev}
             aria-label="Previous Slide"
-            className="hidden md:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 items-center justify-center rounded-full bg-neutral-950/40 hover:bg-neutral-950/80 text-white/80 hover:text-white border border-white/15 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-lg focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-white/50"
+            className="hidden md:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 items-center justify-center rounded-full bg-on-surface/40 hover:bg-on-surface/80 text-white/80 hover:text-white border border-white/15 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-lg focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-white/50"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -420,7 +420,7 @@ export function HeroBannerSlider({
             type="button"
             onClick={handleNext}
             aria-label="Next Slide"
-            className="hidden md:flex absolute right-4 lg:left-auto lg:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 items-center justify-center rounded-full bg-neutral-950/40 hover:bg-neutral-950/80 text-white/80 hover:text-white border border-white/15 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-lg focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-white/50"
+            className="hidden md:flex absolute right-4 lg:left-auto lg:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 items-center justify-center rounded-full bg-on-surface/40 hover:bg-on-surface/80 text-white/80 hover:text-white border border-white/15 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-lg focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-white/50"
           >
             <ChevronRight className="w-5 h-5" />
           </button>

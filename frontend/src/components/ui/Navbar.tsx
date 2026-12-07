@@ -218,32 +218,32 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   return (
     <>
       {/* Announcement Bar */}
-      <div className="bg-neutral-950 text-neutral-300 py-2 px-4 text-center font-mono text-[11px] tracking-[0.2em] uppercase border-b border-neutral-800">
+      <div className="bg-on-surface text-surface-dim py-2 px-4 text-center font-mono text-[11px] tracking-[0.2em] uppercase border-b border-on-secondary-fixed-variant/60">
         <div className="max-w-container-max mx-auto flex justify-between items-center px-margin-mobile md:px-margin-desktop">
-          <span className="hidden md:inline text-neutral-400">RAEBARELI, LUCKNOW // IN</span>
+          <span className="hidden md:inline text-secondary-fixed-dim">RAEBARELI, LUCKNOW // IN</span>
           {announcementBanner ? (
             <Link
               href={announcementBanner.ctaUrl || "/offers"}
-              className="font-semibold text-neutral-100 mx-auto md:mx-0 hover:text-primary transition-colors inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center"
+              className="font-semibold text-inverse-on-surface mx-auto md:mx-0 hover:text-brand-border transition-colors inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center"
             >
               <span className="whitespace-nowrap">{announcementBanner.title}</span>
               {announcementBanner.subtitle && (
                 <>
-                  <span className="text-neutral-500 font-normal hidden sm:inline select-none" aria-hidden="true">&bull;</span>
-                  <span className="text-neutral-400 font-normal hidden sm:inline whitespace-nowrap">{announcementBanner.subtitle}</span>
+                  <span className="text-secondary-fixed-dim/60 font-normal hidden sm:inline select-none" aria-hidden="true">&bull;</span>
+                  <span className="text-secondary-fixed-dim font-normal hidden sm:inline whitespace-nowrap">{announcementBanner.subtitle}</span>
                 </>
               )}
             </Link>
           ) : (
-            <span className="font-semibold text-neutral-100 mx-auto md:mx-0 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center leading-normal">
+            <span className="font-semibold text-inverse-on-surface mx-auto md:mx-0 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center leading-normal">
               <span className="whitespace-nowrap">
                 {formatFreeShippingRule(freeShippingThreshold, { uppercase: true })}
               </span>
-              <span className="text-neutral-500 font-normal select-none" aria-hidden="true">&bull;</span>
+              <span className="text-secondary-fixed-dim/60 font-normal select-none" aria-hidden="true">&bull;</span>
               <span className="whitespace-nowrap">PAN-INDIA EXPRESS DISPATCH</span>
             </span>
           )}
-          <span className="hidden md:inline text-neutral-400">DISPATCH IN 24–48 HRS</span>
+          <span className="hidden md:inline text-secondary-fixed-dim">DISPATCH IN 24–48 HRS</span>
         </div>
       </div>
 
@@ -429,7 +429,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                       : { scale: 1, opacity: 1 }
                   }
                   transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                  className="absolute top-1.5 right-1.5 bg-neutral-900 text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold tabular-nums"
+                  className="absolute top-1.5 right-1.5 bg-secondary text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-mono text-[9px] font-bold tabular-nums"
                 >
                   {wishlistCount > 99 ? "99+" : wishlistCount}
                 </motion.span>
@@ -495,7 +495,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   data-tooldescription="Quick search catalog for garments and styles"
                 >
                   <div className="relative flex-1">
-                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-tertiary" />
                     <input
                       id="navbar-search-input"
                       name="q"
@@ -507,17 +507,17 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                       toolparamdescription="Garment style, color or category to search"
                       data-toolparamdescription="Garment style, color or category to search"
                       autoFocus
-                      className="w-full bg-surface-container-lowest border border-outline-variant/60 rounded-lg py-2.5 pl-10 pr-4 font-body-sm text-sm outline-none focus:border-primary text-on-surface placeholder:text-neutral-400"
+                      className="w-full bg-surface-container-lowest border border-outline-variant/60 rounded-lg py-2.5 pl-10 pr-4 font-body-sm text-sm outline-none focus:border-primary text-on-surface placeholder:text-tertiary"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="px-6 py-2.5 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-800 transition-colors"
+                    className="px-6 py-2.5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors"
                   >
                     Search
                   </button>
                 </form>
-                <div className="flex items-center gap-2 flex-wrap font-mono text-[11px] text-neutral-500 pt-1">
+                <div className="flex items-center gap-2 flex-wrap font-mono text-[11px] text-tertiary pt-1">
                   <span>POPULAR:</span>
                   {Array.from(
                     new Set([
@@ -536,7 +536,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                         router.push(`/shop?search=${encodeURIComponent(tag)}`);
                         setIsSearchOpen(false);
                       }}
-                      className="px-2.5 py-1 bg-surface-container-high rounded-sm hover:text-primary transition-colors text-neutral-700"
+                      className="px-2.5 py-1 bg-surface-container-high rounded-sm hover:text-brand transition-colors text-on-surface-variant"
                     >
                       {tag}
                     </button>
@@ -571,10 +571,10 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
-              className="relative z-[101] w-[88%] max-w-sm bg-neutral-950 text-white h-full shadow-2xl flex flex-col border-r border-neutral-800"
+              className="relative z-[101] w-[88%] max-w-sm bg-on-surface text-white h-full shadow-2xl flex flex-col border-r border-on-secondary-fixed-variant/60"
             >
               {/* Drawer Header */}
-              <div className="flex items-center justify-between px-6 py-5 border-b border-neutral-800">
+              <div className="flex items-center justify-between px-6 py-5 border-b border-on-secondary-fixed-variant/60">
                 <Link
                   href="/"
                   onClick={() => setIsMobileDrawerOpen(false)}
@@ -583,7 +583,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   <span className="font-headline-lg text-xl font-bold tracking-[-0.03em] text-white uppercase">
                     VIRASAT CLUB
                   </span>
-                  <span className="font-mono text-[9px] tracking-[0.25em] text-neutral-400 uppercase">
+                  <span className="font-mono text-[9px] tracking-[0.25em] text-secondary-fixed-dim uppercase">
                     MENSWEAR &amp; APPAREL
                   </span>
                 </Link>
@@ -591,7 +591,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   type="button"
                   onClick={() => setIsMobileDrawerOpen(false)}
                   aria-label="Close navigation menu"
-                  className="w-10 h-10 -mr-2 text-neutral-400 hover:text-white rounded-lg active:scale-95 transition-colors flex items-center justify-center cursor-pointer"
+                  className="w-10 h-10 -mr-2 text-secondary-fixed-dim hover:text-white rounded-lg active:scale-95 transition-colors flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -604,12 +604,12 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   <Link
                     href="/shop"
                     onClick={() => setIsMobileDrawerOpen(false)}
-                    className="flex items-center justify-between py-3.5 border-b border-neutral-800 text-white hover:text-neutral-300 transition-colors group"
+                    className="flex items-center justify-between py-3.5 border-b border-on-secondary-fixed-variant/60 text-white hover:text-surface-dim transition-colors group"
                   >
                     <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                       ALL DROPS
                     </span>
-                    <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+                    <ArrowRight className="w-4 h-4 text-secondary-fixed-dim group-hover:text-white group-hover:translate-x-0.5 transition-all" />
                   </Link>
 
                   {/* Dynamic Categories */}
@@ -624,28 +624,28 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                           key={root._id}
                           href={rootHref}
                           onClick={() => setIsMobileDrawerOpen(false)}
-                          className="flex items-center justify-between py-3.5 border-b border-neutral-800 text-white hover:text-neutral-300 transition-colors group"
+                          className="flex items-center justify-between py-3.5 border-b border-on-secondary-fixed-variant/60 text-white hover:text-surface-dim transition-colors group"
                         >
                           <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                             {root.name}
                           </span>
-                          <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+                          <ArrowRight className="w-4 h-4 text-secondary-fixed-dim group-hover:text-white group-hover:translate-x-0.5 transition-all" />
                         </Link>
                       );
                     }
 
                     return (
-                      <div key={root._id} className="border-b border-neutral-800">
+                      <div key={root._id} className="border-b border-on-secondary-fixed-variant/60">
                         <button
                           type="button"
                           onClick={() => toggleMobileCategory(root._id)}
-                          className="w-full flex items-center justify-between py-3.5 text-white hover:text-neutral-300 transition-colors text-left cursor-pointer"
+                          className="w-full flex items-center justify-between py-3.5 text-white hover:text-surface-dim transition-colors text-left cursor-pointer"
                         >
                           <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                             {root.name}
                           </span>
                           <ChevronDown
-                            className={`w-4 h-4 text-neutral-400 transition-transform duration-200 ${
+                            className={`w-4 h-4 text-secondary-fixed-dim transition-transform duration-200 ${
                               isOpen ? "rotate-180" : ""
                             }`}
                           />
@@ -664,7 +664,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                               <Link
                                 href={rootHref}
                                 onClick={() => setIsMobileDrawerOpen(false)}
-                                className="block font-mono text-xs uppercase font-bold text-neutral-300 hover:text-white py-1"
+                                className="block font-mono text-xs uppercase font-bold text-surface-dim hover:text-white py-1"
                               >
                                 All {root.name} &rarr;
                               </Link>
@@ -673,7 +673,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                                   key={sub._id}
                                   href={getCategoryHref(sub)}
                                   onClick={() => setIsMobileDrawerOpen(false)}
-                                  className="block text-sm text-neutral-400 hover:text-white transition-colors py-1 pl-2 border-l border-neutral-800"
+                                  className="block text-sm text-secondary-fixed-dim hover:text-white transition-colors py-1 pl-2 border-l border-on-secondary-fixed-variant"
                                 >
                                   {sub.name}
                                 </Link>
@@ -689,7 +689,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   <Link
                     href="/offers"
                     onClick={() => setIsMobileDrawerOpen(false)}
-                    className="flex items-center justify-between py-3.5 border-b border-neutral-800 text-white hover:text-neutral-300 transition-colors group"
+                    className="flex items-center justify-between py-3.5 border-b border-on-secondary-fixed-variant/60 text-white hover:text-surface-dim transition-colors group"
                   >
                     <span className="font-headline-sm text-lg sm:text-xl font-bold uppercase tracking-tight">
                       SPECIAL OFFERS
@@ -702,25 +702,25 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
 
                 {/* Secondary Customer Services */}
                 <div className="pt-2 space-y-1">
-                  <p className="font-mono text-[10px] text-neutral-500 uppercase tracking-widest mb-2 font-bold">
+                  <p className="font-mono text-[10px] text-secondary-fixed-dim/80 uppercase tracking-widest mb-2 font-bold">
                     CUSTOMER CARE
                   </p>
                   <Link
                     href="/account/orders"
                     onClick={() => setIsMobileDrawerOpen(false)}
-                    className="flex items-center justify-between py-2 text-xs font-mono uppercase text-neutral-400 hover:text-white transition-colors"
+                    className="flex items-center justify-between py-2 text-xs font-mono uppercase text-secondary-fixed-dim hover:text-white transition-colors"
                   >
                     <span>My Orders</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-neutral-600" />
+                    <ArrowRight className="w-3.5 h-3.5 text-secondary-fixed-dim/70" />
                   </Link>
                   <Link
                     href="/account/wishlist"
                     onClick={() => setIsMobileDrawerOpen(false)}
-                    className="flex items-center justify-between py-2 text-xs font-mono uppercase text-neutral-400 hover:text-white transition-colors"
+                    className="flex items-center justify-between py-2 text-xs font-mono uppercase text-secondary-fixed-dim hover:text-white transition-colors"
                   >
                     <span>Saved Wishlist</span>
                     {wishlistCount > 0 && (
-                      <span className="font-mono text-[10px] text-white bg-neutral-800 px-1.5 py-0.5 rounded-full font-bold">
+                      <span className="font-mono text-[10px] text-white bg-secondary px-1.5 py-0.5 rounded-full font-bold">
                         {wishlistCount}
                       </span>
                     )}
@@ -728,30 +728,30 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   <Link
                     href="/support"
                     onClick={() => setIsMobileDrawerOpen(false)}
-                    className="flex items-center justify-between py-2 text-xs font-mono uppercase text-neutral-400 hover:text-white transition-colors"
+                    className="flex items-center justify-between py-2 text-xs font-mono uppercase text-secondary-fixed-dim hover:text-white transition-colors"
                   >
                     <span>Help &amp; Support</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-neutral-600" />
+                    <ArrowRight className="w-3.5 h-3.5 text-secondary-fixed-dim/70" />
                   </Link>
                 </div>
               </nav>
 
               {/* Drawer Auth Footer */}
-              <div className="p-5 border-t border-neutral-800 bg-neutral-900/60 pb-safe">
+              <div className="p-5 border-t border-on-secondary-fixed-variant/60 bg-secondary/70 pb-safe">
                 {!isGuest ? (
                   <div className="flex items-center justify-between">
                     <Link
                       href="/account"
                       onClick={() => setIsMobileDrawerOpen(false)}
-                      className="flex items-center gap-2 text-xs font-mono uppercase font-bold text-white hover:text-neutral-300"
+                      className="flex items-center gap-2 text-xs font-mono uppercase font-bold text-white hover:text-surface-dim"
                     >
-                      <User className="w-4 h-4 text-neutral-400" />
+                      <User className="w-4 h-4 text-secondary-fixed-dim" />
                       <span>My Account</span>
                     </Link>
                     <Link
                       href="/account/orders"
                       onClick={() => setIsMobileDrawerOpen(false)}
-                      className="text-xs font-mono uppercase text-neutral-400 hover:text-white font-bold"
+                      className="text-xs font-mono uppercase text-secondary-fixed-dim hover:text-white font-bold"
                     >
                       Orders &rarr;
                     </Link>
@@ -761,14 +761,14 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                     <Link
                       href="/login"
                       onClick={() => setIsMobileDrawerOpen(false)}
-                      className="py-3 px-3 rounded-md bg-white text-neutral-950 text-center font-mono text-xs font-bold uppercase hover:bg-neutral-200 transition-colors"
+                      className="py-3 px-3 rounded-md bg-surface text-on-surface text-center font-mono text-xs font-bold uppercase hover:bg-surface-container transition-colors"
                     >
                       Sign In
                     </Link>
                     <Link
                       href="/register"
                       onClick={() => setIsMobileDrawerOpen(false)}
-                      className="py-3 px-3 rounded-md border border-neutral-700 text-center font-mono text-xs font-bold uppercase text-white hover:bg-white/10 transition-colors"
+                      className="py-3 px-3 rounded-md border border-on-secondary-fixed-variant text-center font-mono text-xs font-bold uppercase text-white hover:bg-white/10 transition-colors"
                     >
                       Register
                     </Link>
@@ -784,7 +784,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
           <Link
             href="/"
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
-              pathname === "/" ? "text-primary font-bold" : "text-neutral-500 hover:text-neutral-900"
+              pathname === "/" ? "text-brand font-bold" : "text-tertiary hover:text-on-surface"
             }`}
           >
             <Home className="w-5 h-5" />
@@ -795,8 +795,8 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             href="/shop"
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
               pathname === "/shop" && (!mounted || !window.location.search.includes("t-shirt"))
-                ? "text-primary font-bold"
-                : "text-neutral-500 hover:text-neutral-900"
+                ? "text-brand font-bold"
+                : "text-tertiary hover:text-on-surface"
             }`}
           >
             <ShoppingBag className="w-5 h-5" />
@@ -807,8 +807,8 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             href="/offers"
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
               pathname.startsWith("/offers")
-                ? "text-primary font-bold"
-                : "text-neutral-500 hover:text-neutral-900"
+                ? "text-brand font-bold"
+                : "text-tertiary hover:text-on-surface"
             }`}
           >
             <Sparkles className="w-5 h-5" />
@@ -818,7 +818,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             href="/account/wishlist"
             data-fly-target="wishlist-heart"
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all relative ${
-              pathname === "/account/wishlist" ? "text-primary font-bold" : "text-neutral-500 hover:text-neutral-900"
+              pathname === "/account/wishlist" ? "text-brand font-bold" : "text-tertiary hover:text-on-surface"
             }`}
           >
             <motion.span
@@ -842,7 +842,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                     : { scale: 1, opacity: 1 }
                 }
                 transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute top-1 right-3 bg-neutral-900 text-white min-w-3.5 h-3.5 px-0.5 rounded-full flex items-center justify-center font-mono text-[8px] font-bold tabular-nums"
+                className="absolute top-1 right-3 bg-secondary text-white min-w-3.5 h-3.5 px-0.5 rounded-full flex items-center justify-center font-mono text-[8px] font-bold tabular-nums"
               >
                 {wishlistCount > 99 ? "99+" : wishlistCount}
               </motion.span>
@@ -854,8 +854,8 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             href={isGuest ? "/login" : "/account"}
             className={`min-w-[56px] min-h-[48px] flex flex-col items-center justify-center p-1 rounded-lg active:scale-95 transition-all ${
               pathname.startsWith("/account") && pathname !== "/account/wishlist"
-                ? "text-primary font-bold"
-                : "text-neutral-500 hover:text-neutral-900"
+                ? "text-brand font-bold"
+                : "text-tertiary hover:text-on-surface"
             }`}
           >
             <User className="w-5 h-5" />

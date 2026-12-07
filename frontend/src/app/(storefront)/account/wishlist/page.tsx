@@ -136,7 +136,7 @@ export default function WishlistPage() {
             </p>
             <Link
               href="/shop"
-              className="px-8 py-3.5 bg-neutral-900 text-white rounded-lg font-mono text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors shadow-xs"
+              className="px-8 py-3.5 bg-brand text-white rounded-lg font-mono text-xs font-bold uppercase tracking-wider hover:bg-brand-hover transition-colors shadow-xs"
             >
               EXPLORE COLLECTION
             </Link>

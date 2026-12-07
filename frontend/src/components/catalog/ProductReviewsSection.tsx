@@ -96,7 +96,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2 h-2 rounded-full bg-neutral-950" />
+            <span className="w-2 h-2 rounded-full bg-on-surface" />
             <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500 font-bold">
               VERIFIED BUYER FEEDBACK
             </span>
@@ -112,7 +112,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
         {totalReviews > 0 && (
           <Link
             href="/account/reviews"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border-2 border-neutral-900 bg-neutral-900 text-white font-mono text-xs uppercase font-bold tracking-wider hover:bg-neutral-800 transition-colors shrink-0 shadow-xs"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border-2 border-on-surface bg-on-surface text-white font-mono text-xs uppercase font-bold tracking-wider hover:bg-secondary transition-colors shrink-0 shadow-xs"
           >
             <PenLine className="w-3.5 h-3.5" />
             <span>Write a Review</span>
@@ -214,7 +214,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
             </h3>
             <Link
               href="/account/reviews"
-              className="mt-1 inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white font-mono text-xs uppercase font-bold tracking-wider transition-colors shadow-xs active:scale-95"
+              className="mt-1 inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-on-surface hover:bg-secondary text-white font-mono text-xs uppercase font-bold tracking-wider transition-colors shadow-xs active:scale-95"
             >
               <PenLine className="w-3.5 h-3.5" />
               <span>Write a Review</span>
@@ -233,7 +233,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-neutral-900 text-white font-mono text-xs font-bold flex items-center justify-center uppercase">
+                  <div className="w-8 h-8 rounded-full bg-secondary text-white font-mono text-xs font-bold flex items-center justify-center uppercase">
                     {(rev.userId?.name || "V")[0]}
                   </div>
                   <div>
@@ -266,7 +266,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
                     className={`w-3.5 h-3.5 ${
                       star <= rev.rating
                         ? "fill-amber-400 text-amber-400"
-                        : "text-neutral-200"
+                        : "text-outline-variant"
                     }`}
                   />
                 ))}

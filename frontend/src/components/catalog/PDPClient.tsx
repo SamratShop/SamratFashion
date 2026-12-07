@@ -811,7 +811,7 @@ export function PDPClient({
             <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">
               <div className="relative group/wish flex items-center">
                 {isGuest && (
-                  <span className="pointer-events-none mr-2 hidden sm:inline-block whitespace-nowrap rounded-md bg-neutral-950/90 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white opacity-0 shadow-md transition-opacity duration-150 group-hover/wish:opacity-100">
+                  <span className="pointer-events-none mr-2 hidden sm:inline-block whitespace-nowrap rounded-md bg-on-surface/90 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white opacity-0 shadow-md transition-opacity duration-150 group-hover/wish:opacity-100">
                     Sign in to save
                   </span>
                 )}
@@ -861,7 +861,7 @@ export function PDPClient({
               <div
                 onClick={(e) => e.stopPropagation()}
                 role="status"
-                className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 rounded-lg bg-neutral-950/95 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-md"
+                className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 rounded-lg bg-on-surface/95 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-md"
               >
                 <span className="text-xs font-body-sm">
                   Sign in to save this piece to your wishlist.
@@ -869,7 +869,7 @@ export function PDPClient({
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     href={`/login?redirect=${encodeURIComponent(currentProductPath)}&reason=wishlist`}
-                    className="rounded bg-white px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-950 hover:bg-neutral-200 transition-colors"
+                    className="rounded bg-surface px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-on-surface hover:bg-surface-container transition-colors"
                   >
                     Sign In &rarr;
                   </Link>
@@ -877,7 +877,7 @@ export function PDPClient({
                     type="button"
                     onClick={() => setShowGuestWishlistPrompt(false)}
                     aria-label="Dismiss sign in notice"
-                    className="p-1 text-neutral-400 hover:text-white transition-colors"
+                    className="p-1 text-secondary-fixed-dim hover:text-white transition-colors"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -988,7 +988,7 @@ export function PDPClient({
                 <button
                   type="button"
                   onClick={() => document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth" })}
-                  className="flex items-center gap-1.5 text-neutral-800 bg-surface-container hover:bg-neutral-200 transition-colors px-2.5 py-1 rounded-sm cursor-pointer"
+                  className="flex items-center gap-1.5 text-on-surface-variant bg-surface-container hover:bg-surface-container-high transition-colors px-2.5 py-1 rounded-sm cursor-pointer"
                   aria-label="View customer reviews"
                 >
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
@@ -1059,12 +1059,12 @@ export function PDPClient({
                     aria-label={`${color}, ${isSwitching ? "switching" : isSelected ? "selected" : "available"}`}
                     className={`group/tile relative flex items-center gap-2.5 p-2 rounded-lg border text-left transition-[border-color,background-color,box-shadow,transform] cursor-pointer ${
                       isSelected
-                        ? "border-neutral-900 bg-surface-container-high ring-2 ring-primary ring-offset-1 shadow-xs scale-[1.01]"
-                        : "border-outline-variant/60 bg-surface-container-lowest hover:border-neutral-900 hover:bg-surface-container-low"
+                        ? "border-on-surface bg-surface-container-high ring-2 ring-primary ring-offset-1 shadow-xs scale-[1.01]"
+                        : "border-outline-variant/60 bg-surface-container-lowest hover:border-on-surface hover:bg-surface-container-low"
                     } ${isSwitching ? "cursor-progress" : ""}`}
                   >
                     {/* Thumbnail or Swatch preview */}
-                    <div className="relative w-12 h-14 rounded-md overflow-hidden bg-neutral-900 shrink-0 border border-black/10">
+                    <div className="relative w-12 h-14 rounded-md overflow-hidden bg-secondary shrink-0 border border-black/10">
                       {colorThumbnail ? (
                         <Image
                           src={optimizeCloudinaryUrl(colorThumbnail, 120)}
@@ -1086,7 +1086,7 @@ export function PDPClient({
 
                     {/* Color Details */}
                     <div className="flex-1 min-w-0 pr-1">
-                      <p className={`text-xs font-bold leading-snug break-words ${isSelected ? "text-neutral-950 font-bold" : "text-on-surface"}`}>
+                      <p className={`text-xs font-bold leading-snug break-words ${isSelected ? "text-on-surface font-bold" : "text-on-surface"}`}>
                         {color}
                       </p>
                       {isSwitching ? (
@@ -1104,7 +1104,7 @@ export function PDPClient({
                     {/* Per-tile pending spinner */}
                     {isSwitching && (
                       <span className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-white/75 backdrop-blur-[1px]">
-                        <Loader2 className="w-4 h-4 animate-spin text-neutral-900" />
+                        <Loader2 className="w-4 h-4 animate-spin text-on-surface" />
                       </span>
                     )}
                   </button>
@@ -1145,10 +1145,10 @@ export function PDPClient({
                   onClick={() => handleSizeChange(size)}
                   className={`py-2.5 rounded-md border font-mono text-xs transition-colors uppercase min-h-[48px] flex items-center justify-center ${
                     isSelected
-                      ? "border-neutral-900 bg-neutral-900 text-white font-bold shadow-xs"
+                      ? "border-on-surface bg-on-surface text-white font-bold shadow-xs"
                       : !isAvailable
-                        ? "border-neutral-300 bg-neutral-100 text-neutral-600 line-through cursor-not-allowed"
-                        : "border-outline-variant/60 hover:border-neutral-900 text-on-surface bg-surface-container-lowest"
+                        ? "border-outline-variant bg-surface-container-low text-tertiary line-through cursor-not-allowed"
+                        : "border-outline-variant/60 hover:border-on-surface text-on-surface bg-surface-container-lowest"
                   } ${isSwitching ? "disabled:cursor-progress" : ""}`}
                 >
                   {isSwitching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : size}
@@ -1177,14 +1177,14 @@ export function PDPClient({
               <button
                 type="button"
                 onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                className="w-9 h-full flex items-center justify-center text-neutral-600 hover:text-black transition-colors text-base"
+                className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors text-base"
                 aria-label="Decrease quantity"
               >-</button>
               <span className="font-bold text-on-surface text-sm">{quantity}</span>
               <button
                 type="button"
                 onClick={() => setQuantity(selectedVariant && selectedVariant.stock !== undefined ? Math.min(selectedVariant.stock, quantity + 1) : quantity + 1)}
-                className="w-9 h-full flex items-center justify-center text-neutral-600 hover:text-black transition-colors text-base"
+                className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors text-base"
                 aria-label="Increase quantity"
               >+</button>
             </div>
@@ -1204,7 +1204,7 @@ export function PDPClient({
                 type="button"
                 onClick={handleAddToCart}
                 disabled={!selectedVariant || !isSelectedVariantAvailable || isCartLoading}
-                className="flex-1 h-12 font-mono uppercase tracking-wider font-bold text-xs rounded-lg active:scale-[0.98] transition-[background-color,opacity,transform] flex items-center justify-center gap-2 border-2 border-neutral-950 bg-white text-neutral-950 hover:bg-neutral-100 disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-600 disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 h-12 font-mono uppercase tracking-wider font-bold text-xs rounded-lg active:scale-[0.98] transition-[background-color,opacity,transform] flex items-center justify-center gap-2 border-2 border-on-surface bg-surface text-on-surface hover:bg-surface-container-low disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-tertiary disabled:cursor-not-allowed cursor-pointer"
               >
                 {isCartLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1223,7 +1223,7 @@ export function PDPClient({
             type="button"
             onClick={handleBuyNow}
             disabled={!selectedVariant || !isSelectedVariantAvailable || isBuyNowLoading}
-            className="w-full h-12 bg-neutral-950 text-white font-mono uppercase tracking-wider font-bold text-xs rounded-lg hover:bg-neutral-800 active:scale-[0.98] transition-[background-color,transform,opacity] flex items-center justify-center gap-2 shadow-sm disabled:bg-neutral-300 disabled:text-neutral-700 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full h-12 bg-brand text-white font-mono uppercase tracking-wider font-bold text-xs rounded-lg hover:bg-brand-hover active:scale-[0.98] transition-[background-color,transform,opacity] flex items-center justify-center gap-2 shadow-sm disabled:bg-outline-variant disabled:text-on-surface-variant disabled:cursor-not-allowed cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             <span>
@@ -1260,8 +1260,8 @@ export function PDPClient({
                 onClick={() => setActiveDetailsTab(tab.id as typeof activeDetailsTab)}
                 className={`font-mono text-xs uppercase tracking-wider py-3 px-3 sm:px-4 border-b-2 font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   activeDetailsTab === tab.id
-                    ? "border-neutral-950 text-neutral-950"
-                    : "border-transparent text-neutral-500 hover:text-neutral-950"
+                    ? "border-on-surface text-on-surface"
+                    : "border-transparent text-tertiary hover:text-on-surface"
                 }`}
               >
                 {tab.label}
@@ -1368,7 +1368,7 @@ export function PDPClient({
         <div className="lg:col-span-4 space-y-6">
           <div>
             <div className="flex items-center gap-2 mb-2">
-              <span className="w-2 h-2 rounded-full bg-neutral-950" />
+              <span className="w-2 h-2 rounded-full bg-on-surface" />
               <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500 font-bold">
                 PRODUCT HELP &amp; ADVICE
               </span>
@@ -1395,7 +1395,7 @@ export function PDPClient({
                 key={idx}
                 className={`rounded-2xl border transition-[border-color,box-shadow] duration-200 overflow-hidden bg-surface-container-lowest ${
                   isOpen
-                    ? "border-neutral-900/40 shadow-xs ring-1 ring-neutral-900/5 border-l-4 border-l-neutral-950"
+                    ? "border-on-surface/40 shadow-xs ring-1 ring-on-surface/5 border-l-4 border-l-on-surface"
                     : "border-outline-variant/30 hover:border-outline-variant/70"
                 }`}
               >
@@ -1407,19 +1407,19 @@ export function PDPClient({
                   className="w-full p-5 sm:p-6 flex items-center justify-between text-left gap-4 cursor-pointer group"
                 >
                   <div className="flex flex-col gap-1.5 items-start text-left min-w-0 pr-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase font-bold tracking-wider text-neutral-600 bg-surface-container px-2 py-0.5 rounded-sm">
-                      <TopicIcon className="w-3 h-3 text-neutral-800" />
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase font-bold tracking-wider text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-sm">
+                      <TopicIcon className="w-3 h-3 text-on-surface-variant" />
                       <span>{topicLabel}</span>
                     </span>
-                    <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface group-hover:text-neutral-950 transition-colors">
+                    <h3 className="font-headline-sm text-base sm:text-lg font-bold text-on-surface group-hover:text-on-surface transition-colors">
                       {faq.q}
                     </h3>
                   </div>
                   <span
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-300 ${
                       isOpen
-                        ? "rotate-180 bg-neutral-950 text-white"
-                        : "bg-surface-container text-neutral-500 group-hover:bg-neutral-950 group-hover:text-white"
+                        ? "rotate-180 bg-on-surface text-white"
+                        : "bg-surface-container text-tertiary group-hover:bg-on-surface group-hover:text-white"
                     }`}
                   >
                     <ChevronDown className="w-4 h-4" />
@@ -1439,7 +1439,7 @@ export function PDPClient({
                         <div className="pt-1">
                           <Link
                             href="/support"
-                            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-neutral-900 hover:text-primary transition-colors"
+                            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-on-surface hover:text-brand transition-colors"
                           >
                             <span>Still unsure? Contact sizing desk →</span>
                           </Link>
@@ -1470,7 +1470,7 @@ export function PDPClient({
       {showGuestWishlistPrompt && isGuest && (
         <div
           role="status"
-          className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-neutral-950 px-3 py-2 text-white max-w-lg mx-auto"
+          className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-on-surface px-3 py-2 text-white max-w-lg mx-auto"
         >
           <span className="text-[11px] font-body-sm">
             Sign in to save this piece to your wishlist.
@@ -1478,7 +1478,7 @@ export function PDPClient({
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href={`/login?redirect=${encodeURIComponent(currentProductPath)}&reason=wishlist`}
-              className="rounded bg-white px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-950"
+              className="rounded bg-surface px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-on-surface"
             >
               Sign In &rarr;
             </Link>
@@ -1530,7 +1530,7 @@ export function PDPClient({
               type="button"
               onClick={handleAddToCart}
               disabled={!selectedVariant || !isSelectedVariantAvailable || isCartLoading}
-              className="h-11 px-3 sm:px-4 bg-white border border-neutral-900 text-neutral-950 font-mono text-[11px] uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-100 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-600 cursor-pointer"
+              className="h-11 px-3 sm:px-4 bg-surface border border-on-surface text-on-surface font-mono text-[11px] uppercase tracking-wider font-bold rounded-lg hover:bg-surface-container-low active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-tertiary cursor-pointer"
             >
               {isCartLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShoppingBag className="w-3.5 h-3.5" />}
               <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}</span>
@@ -1541,7 +1541,7 @@ export function PDPClient({
             type="button"
             onClick={handleBuyNow}
             disabled={!selectedVariant || !isSelectedVariantAvailable || isBuyNowLoading}
-            className="h-11 px-4 sm:px-5 bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-neutral-800 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-neutral-300 disabled:text-neutral-700 cursor-pointer"
+            className="h-11 px-4 sm:px-5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-outline-variant disabled:text-on-surface-variant cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
             <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "BUY NOW"}</span>

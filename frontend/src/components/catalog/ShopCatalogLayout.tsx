@@ -526,8 +526,8 @@ export function ShopCatalogLayout({
                 onClick={() => updateFilter("size", isSelected ? null : size)}
                 className={`relative w-10 h-10 flex items-center justify-center border rounded-md font-mono text-xs transition-all active:scale-95 cursor-pointer ${
                   isSelected
-                    ? "border-neutral-900 bg-neutral-900 text-white font-bold shadow-xs"
-                    : "border-outline-variant/50 text-on-surface hover:border-neutral-900 bg-surface-container-lowest"
+                    ? "border-on-surface bg-on-surface text-white font-bold shadow-xs"
+                    : "border-outline-variant/50 text-on-surface hover:border-on-surface bg-surface-container-lowest"
                 }`}
               >
                 <span>{size}</span>
@@ -557,20 +557,20 @@ export function ShopCatalogLayout({
               type="button"
               aria-pressed={isAllSelected}
               onClick={() => updateFilter("category", null)}
-              className="group shrink-0 w-16 sm:w-20 flex flex-col items-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+              className="group shrink-0 w-16 sm:w-20 flex flex-col items-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-surface focus-visible:ring-offset-2"
             >
               <span
-                className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden flex items-center justify-center bg-neutral-900 text-white transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
+                className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden flex items-center justify-center bg-on-surface text-white transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
                   isAllSelected
-                    ? "ring-2 ring-neutral-900 ring-offset-2 ring-offset-background border border-neutral-900"
-                    : "border border-outline-variant/60 group-hover:border-neutral-900"
+                    ? "ring-2 ring-on-surface ring-offset-2 ring-offset-background border border-on-surface"
+                    : "border border-outline-variant/60 group-hover:border-on-surface"
                 }`}
               >
                 <span className="font-mono text-xs sm:text-sm font-bold tracking-wider uppercase select-none">
                   ALL
                 </span>
                 {isAllPending && (
-                  <span className="absolute inset-0 bg-neutral-900/50 flex items-center justify-center">
+                  <span className="absolute inset-0 bg-on-surface/50 flex items-center justify-center">
                     <Loader2 className="w-4 h-4 animate-spin text-white" />
                   </span>
                 )}
@@ -602,15 +602,15 @@ export function ShopCatalogLayout({
               type="button"
               aria-pressed={isSelected}
               onClick={() => updateFilter("category", isSelected ? null : cat.slug)}
-              className="group shrink-0 w-16 sm:w-20 flex flex-col items-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+              className="group shrink-0 w-16 sm:w-20 flex flex-col items-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-surface focus-visible:ring-offset-2"
             >
               <span
                 className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden flex items-center justify-center transition-[transform,box-shadow,border-color] duration-150 ease-out group-active:scale-[0.97] ${
-                  hasValidImage ? "bg-white" : "bg-surface-container-high"
+                  hasValidImage ? "bg-surface-container-lowest" : "bg-surface-container-high"
                 } ${
                   isSelected
-                    ? "ring-2 ring-neutral-900 ring-offset-2 ring-offset-background border border-neutral-900"
-                    : "border border-outline-variant/60 group-hover:border-neutral-900"
+                    ? "ring-2 ring-on-surface ring-offset-2 ring-offset-background border border-on-surface"
+                    : "border border-outline-variant/60 group-hover:border-on-surface"
                 }`}
               >
                 {hasValidImage ? (
@@ -633,7 +633,7 @@ export function ShopCatalogLayout({
                   </span>
                 )}
                 {isPendingThis && (
-                  <span className="absolute inset-0 bg-neutral-900/45 flex items-center justify-center">
+                  <span className="absolute inset-0 bg-on-surface/45 flex items-center justify-center">
                     <Loader2 className="w-4 h-4 animate-spin text-white" />
                   </span>
                 )}
@@ -675,8 +675,8 @@ export function ShopCatalogLayout({
             aria-controls="shop-filter-sidebar"
             className={`hidden lg:flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-lg font-mono text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] border shrink-0 active:scale-[0.97] cursor-pointer ${
               !isCollapsed || activeFiltersCount > 0
-                ? "bg-neutral-900 text-white border-neutral-900 shadow-xs"
-                : "bg-surface-container-low text-on-surface border-neutral-300 hover:border-neutral-900 hover:bg-surface-container"
+                ? "bg-on-surface text-white border-on-surface shadow-xs"
+                : "bg-surface-container-low text-on-surface border-outline-variant hover:border-on-surface hover:bg-surface-container"
             }`}
           >
             {isCollapsed ? (
@@ -719,7 +719,7 @@ export function ShopCatalogLayout({
                   aria-haspopup="listbox"
                   aria-expanded={sortOpen}
                   aria-label="Sort products by"
-                  className="flex items-center gap-2 bg-surface-container-lowest border border-outline-variant/50 hover:border-neutral-900/40 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-[44px] text-xs font-mono font-semibold text-on-surface transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer shadow-2xs"
+                  className="flex items-center gap-2 bg-surface-container-lowest border border-outline-variant/50 hover:border-on-surface/40 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-[44px] text-xs font-mono font-semibold text-on-surface transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer shadow-2xs"
                 >
                   <ArrowUpDown className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
                   <span className="truncate max-w-[125px] sm:max-w-none">
@@ -751,7 +751,7 @@ export function ShopCatalogLayout({
                           onClick={() => handleSortChange(option.value)}
                           className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-mono transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] cursor-pointer text-left ${
                             isSelected
-                              ? "bg-neutral-950 text-white font-bold"
+                              ? "bg-on-surface text-white font-bold"
                               : "text-on-surface hover:bg-surface-container font-medium"
                           }`}
                         >
@@ -836,7 +836,7 @@ export function ShopCatalogLayout({
                 <button
                   type="button"
                   onClick={handleClearSearch}
-                  className="hover:text-neutral-900 p-0.5 rounded transition-colors active:scale-90 cursor-pointer"
+                  className="hover:text-on-surface p-0.5 rounded transition-colors active:scale-90 cursor-pointer"
                   aria-label="Clear search query"
                 >
                   <X className="w-3 h-3" />
@@ -914,7 +914,7 @@ export function ShopCatalogLayout({
           {/* Floating Pending Indicator */}
           {isPending && (
             <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all duration-150">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-neutral-900/95 text-white shadow-xl border border-neutral-700/60 backdrop-blur-md font-mono text-xs font-bold tracking-wider uppercase">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-on-surface/95 text-white shadow-xl border border-on-secondary-fixed-variant/60 backdrop-blur-md font-mono text-xs font-bold tracking-wider uppercase">
                 <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
                 <span>Updating drops...</span>
               </div>
@@ -966,7 +966,7 @@ export function ShopCatalogLayout({
                   <button
                     type="button"
                     onClick={handleClearAll}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider rounded-md font-bold hover:bg-neutral-800 active:scale-95 transition-all cursor-pointer shadow-sm"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-on-surface text-white font-mono text-xs uppercase tracking-wider rounded-md font-bold hover:bg-secondary active:scale-95 transition-all cursor-pointer shadow-sm"
                   >
                     {isPending && pendingAction?.key === "all" ? (
                       <>
@@ -1007,7 +1007,7 @@ export function ShopCatalogLayout({
         aria-expanded={isMobileDrawerOpen}
         aria-hidden={isMobileDrawerOpen}
         tabIndex={isMobileDrawerOpen ? -1 : 0}
-        className={`fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-30 lg:hidden w-14 h-14 rounded-full bg-neutral-900 text-white border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.28)] flex items-center justify-center transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none active:scale-95 touch-manipulation select-none [-webkit-tap-highlight-color:transparent] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2 ${
+        className={`fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-30 lg:hidden w-14 h-14 rounded-full bg-on-surface text-white border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.28)] flex items-center justify-center transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none active:scale-95 touch-manipulation select-none [-webkit-tap-highlight-color:transparent] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-on-surface focus-visible:ring-offset-2 ${
           isMobileDrawerOpen ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
         }`}
       >
