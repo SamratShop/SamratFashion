@@ -68,7 +68,7 @@ export default function OffersClient({
   return (
     <div className="w-full flex flex-col items-center pb-28 lg:pb-16">
       {/* Header Banner */}
-      <section className="w-full bg-neutral-950 text-white py-14 sm:py-20 border-b border-neutral-800">
+      <section className="w-full bg-on-surface text-white py-14 sm:py-20 border-b border-on-secondary-fixed-variant/60">
         <div className="max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop text-center space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/90 border border-white/20 font-mono text-[11px] uppercase font-bold">
             <Sparkles className="w-3.5 h-3.5" />
@@ -77,7 +77,7 @@ export default function OffersClient({
           <h1 className="font-headline-lg text-3xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight text-white">
             EXCLUSIVE OFFERS &amp; DEALS
           </h1>
-          <p className="font-body-md text-sm sm:text-base text-neutral-400 max-w-2xl mx-auto leading-relaxed">
+          <p className="font-body-md text-sm sm:text-base text-secondary-fixed-dim max-w-2xl mx-auto leading-relaxed">
             Discover active coupon vouchers, seasonal offers, and complimentary shipping on tailored Indian menswear and Nehru jackets.
           </p>
         </div>
@@ -170,7 +170,7 @@ export default function OffersClient({
 
                       <Link
                         href="/shop"
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-primary text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-primary/90 transition-colors shadow-sm"
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors shadow-sm"
                       >
                         <span>SHOP NOW</span>
                         <ArrowRight className="w-3.5 h-3.5" />
@@ -196,7 +196,7 @@ export default function OffersClient({
               </p>
               <Link
                 href="/shop"
-                className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-primary/90 transition-colors"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors"
               >
                 <span>EXPLORE ALL MENSWEAR</span>
                 <ArrowRight className="w-4 h-4" />
@@ -221,7 +221,7 @@ export default function OffersClient({
               {promoBanners.map((b) => (
                 <div
                   key={b._id || b.title}
-                  className="group relative h-80 rounded-2xl overflow-hidden border border-neutral-800 bg-neutral-900 flex flex-col justify-end p-6"
+                  className="group relative h-80 rounded-2xl overflow-hidden border border-on-secondary-fixed-variant/60 bg-secondary flex flex-col justify-end p-6"
                 >
                   <Image
                     src={optimizeCloudinaryUrl(b.image, 800)}
@@ -231,16 +231,16 @@ export default function OffersClient({
                     sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
                     className="object-cover opacity-60 group-hover:scale-105 group-hover:opacity-75 transition-all duration-700"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/40 to-transparent"></div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/40 to-transparent"></div>
                   <div className="relative z-10 space-y-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-primary font-bold">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-brand-border font-bold">
                       {b.position || "CURATED DROP"}
                     </span>
                     <h3 className="font-headline-sm text-xl font-bold uppercase text-white tracking-tight">
                       {b.title}
                     </h3>
                     {b.subtitle && (
-                      <p className="text-neutral-300 text-xs line-clamp-2">{b.subtitle}</p>
+                      <p className="text-surface-dim text-xs line-clamp-2">{b.subtitle}</p>
                     )}
                     <Link
                       href={b.ctaUrl || "/shop"}

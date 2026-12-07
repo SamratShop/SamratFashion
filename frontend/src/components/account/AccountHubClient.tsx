@@ -198,7 +198,7 @@ export default function AccountHubClient() {
                       Verified Account
                     </span>
                   ) : user?.email?.toLowerCase().endsWith(".local") ? (
-                    <span className="bg-neutral-100 text-neutral-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                    <span className="bg-surface-container-low text-on-surface-variant text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
                       Internal Account
                     </span>
                   ) : (
@@ -218,7 +218,7 @@ export default function AccountHubClient() {
             <button
               type="button"
               onClick={() => setIsEditModalOpen(true)}
-              className="w-full md:w-auto px-4 py-2.5 bg-neutral-900 text-white font-label-caps text-xs font-bold rounded-xl hover:bg-neutral-800 active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
+              className="w-full md:w-auto px-4 py-2.5 bg-on-surface text-white font-label-caps text-xs font-bold rounded-xl hover:bg-secondary active:scale-[0.97] transition-[background-color,transform] duration-150 ease-out flex items-center justify-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
             >
               <Pencil className="w-4 h-4" />
               Edit Profile
@@ -238,9 +238,9 @@ export default function AccountHubClient() {
 
         {/* Quick Stats Grid: 2 cols on mobile, 4 cols on desktop */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <Link href="/account/orders" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
+          <Link href="/account/orders" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Orders</p>
-            <div className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <div className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {isDataLoading ? (
                 <span className="inline-block h-7 w-10 rounded bg-surface-container-high animate-pulse align-middle" aria-label="Loading orders count" />
               ) : (
@@ -249,23 +249,23 @@ export default function AccountHubClient() {
             </div>
           </Link>
 
-          <Link href="/account/addresses" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
+          <Link href="/account/addresses" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Addresses</p>
-            <p className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <p className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {addresses.length}
             </p>
           </Link>
 
-          <Link href="/account/wishlist" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
+          <Link href="/account/wishlist" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Wishlist</p>
-            <p className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <p className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {wishlistItems.length}
             </p>
           </Link>
 
-          <Link href="/account/reviews" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-neutral-900 transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
+          <Link href="/account/reviews" className="bg-surface-container-lowest p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-sm hover:border-on-surface transition-colors group min-h-[96px] h-[96px] flex flex-col justify-between">
             <p className="text-xs font-label-caps text-on-surface-variant uppercase font-bold mb-1">Reviews</p>
-            <div className="text-2xl font-bold text-on-surface group-hover:text-neutral-900 transition-colors tabular-nums h-8 flex items-center">
+            <div className="text-2xl font-bold text-on-surface group-hover:text-on-surface transition-colors tabular-nums h-8 flex items-center">
               {isDataLoading ? (
                 <span className="inline-block h-7 w-10 rounded bg-surface-container-high animate-pulse align-middle" aria-label="Loading reviews count" />
               ) : (

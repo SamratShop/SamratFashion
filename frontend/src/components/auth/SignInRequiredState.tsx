@@ -142,7 +142,7 @@ export function SignInRequiredState({
         <div className="pt-2 space-y-2.5">
           <Link
             href={loginHref}
-            className="w-full h-12 bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-800 transition-colors shadow-sm flex items-center justify-center gap-2"
+            className="w-full h-12 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-sm flex items-center justify-center gap-2"
           >
             <LogIn className="w-4 h-4" />
             <span>Sign In to Continue</span>

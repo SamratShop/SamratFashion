@@ -35,8 +35,8 @@ export function AccountNav({ currentTab, activeCount }: AccountNavProps) {
                 href={tab.href}
                 className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-mono text-xs font-bold uppercase tracking-wider transition-all min-h-[40px] ${
                   isActive
-                    ? "bg-neutral-950 text-white shadow-xs"
-                    : "text-neutral-600 hover:text-neutral-950 hover:bg-surface-container-low"
+                    ? "bg-on-surface text-white shadow-xs"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />

@@ -447,7 +447,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                   type="button"
                   disabled={isDownloadingInvoice}
                   onClick={handleDownloadInvoice}
-                  className={`min-w-0 min-h-[44px] px-3 sm:px-4 py-2 bg-neutral-900 border border-neutral-800 text-white rounded-md font-mono text-[11px] sm:text-xs font-bold hover:bg-neutral-800 transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-60 ${
+                  className={`min-w-0 min-h-[44px] px-3 sm:px-4 py-2 bg-on-surface border border-on-secondary-fixed-variant text-white rounded-md font-mono text-[11px] sm:text-xs font-bold hover:bg-secondary transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-60 ${
                     canShareTracking ? '' : 'col-span-2'
                   }`}
                 >

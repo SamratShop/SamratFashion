@@ -329,7 +329,7 @@ export default function CustomerTicketDetailClient({ ticketId }: { ticketId: str
         <button
           type="button"
           onClick={() => scrollToBottom(true)}
-          className="fixed bottom-32 right-12 z-40 bg-neutral-900 text-white border border-neutral-700 px-4 py-2 rounded-full shadow-2xl font-mono text-xs uppercase font-bold flex items-center gap-2 hover:bg-neutral-800 transition-colors"
+          className="fixed bottom-32 right-12 z-40 bg-on-surface text-white border border-on-secondary-fixed-variant px-4 py-2 rounded-full shadow-2xl font-mono text-xs uppercase font-bold flex items-center gap-2 hover:bg-secondary transition-colors"
         >
           <span>New messages below</span>
           <ArrowDown className="w-3.5 h-3.5" />

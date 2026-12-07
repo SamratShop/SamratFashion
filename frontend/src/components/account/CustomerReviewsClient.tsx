@@ -212,12 +212,12 @@ export default function CustomerReviewsClient() {
         <button
           onClick={() => setActiveTab("TO_REVIEW")}
           className={`pb-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
-            activeTab === "TO_REVIEW" ? "text-on-surface border-b-2 border-neutral-950" : "text-on-surface-variant hover:text-on-surface"
+            activeTab === "TO_REVIEW" ? "text-on-surface border-b-2 border-on-surface" : "text-on-surface-variant hover:text-on-surface"
           }`}
         >
           <span>To Review</span>
           {unreviewedItems.length > 0 && (
-            <span className="bg-neutral-900 text-white rounded-full px-2 py-0.5 text-[10px] font-mono tabular-nums">
+            <span className="bg-on-surface text-white rounded-full px-2 py-0.5 text-[10px] font-mono tabular-nums">
               {unreviewedItems.length}
             </span>
           )}
@@ -225,7 +225,7 @@ export default function CustomerReviewsClient() {
         <button
           onClick={() => setActiveTab("REVIEWED")}
           className={`pb-3 font-mono text-xs sm:text-sm uppercase tracking-wider transition-all font-bold flex items-center gap-2 cursor-pointer ${
-            activeTab === "REVIEWED" ? "text-on-surface border-b-2 border-neutral-950" : "text-on-surface-variant hover:text-on-surface"
+            activeTab === "REVIEWED" ? "text-on-surface border-b-2 border-on-surface" : "text-on-surface-variant hover:text-on-surface"
           }`}
         >
           <span>Reviewed</span>
@@ -278,7 +278,7 @@ export default function CustomerReviewsClient() {
               <div className="pt-2">
                 <Link
                   href="/account/orders"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-800 transition-colors shadow-xs"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-xs"
                 >
                   View Your Orders
                 </Link>
@@ -304,7 +304,7 @@ export default function CustomerReviewsClient() {
                     </div>
                     <button
                       onClick={() => setSelectedItem(item)}
-                      className="w-full py-3 bg-neutral-900 text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-neutral-800 transition-colors flex items-center justify-center gap-2"
+                      className="w-full py-3 bg-brand text-white font-mono text-xs uppercase font-bold rounded-xl hover:bg-brand-hover transition-colors flex items-center justify-center gap-2"
                     >
                       <Edit3 className="w-4 h-4" />
                       <span>Write a Review</span>
@@ -336,7 +336,7 @@ export default function CustomerReviewsClient() {
               <div className="pt-2">
                 <Link
                   href="/shop"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-neutral-900 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-800 transition-colors shadow-xs"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-colors shadow-xs"
                 >
                   Explore Collection
                 </Link>

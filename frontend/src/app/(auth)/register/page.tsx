@@ -322,7 +322,7 @@ function RegisterForm() {
               onError={(message) => setApiError(message)}
             />
 
-            <Button type="submit" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs mt-1" disabled={isLoading}>
+            <Button type="submit" variant="cobalt" className="w-full h-11 font-mono uppercase tracking-wider font-bold text-xs mt-1" disabled={isLoading}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Create Account
             </Button>

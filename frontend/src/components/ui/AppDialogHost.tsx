@@ -222,7 +222,7 @@ export function AppDialogHost() {
             className={`w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl font-mono text-xs font-bold uppercase tracking-wider active:scale-[0.97] transition-[transform,background-color] duration-150 cursor-pointer shadow-xs ${
               isDanger
                 ? "bg-red-600 hover:bg-red-700 text-white"
-                : "bg-neutral-900 hover:bg-neutral-800 text-white"
+                : "bg-on-surface hover:bg-secondary text-white"
             }`}
           >
             {active.options.confirmLabel ?? (active.kind === "prompt" ? "Submit" : "Confirm")}

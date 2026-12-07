@@ -410,7 +410,7 @@ export function AddressBookClient() {
             <div
               className={`p-4 rounded-xl shadow-lg border backdrop-blur-md flex items-start gap-3 ${
                 toast.type === "success"
-                  ? "bg-neutral-950 text-white border-neutral-800"
+                  ? "bg-on-surface text-white border-on-secondary-fixed-variant"
                   : "bg-red-950 text-red-50 border-red-800"
               }`}
             >
@@ -429,7 +429,7 @@ export function AddressBookClient() {
               </div>
               <button
                 onClick={() => setToast(null)}
-                className="text-neutral-400 hover:text-white p-1 rounded transition-colors"
+                className="text-secondary-fixed-dim hover:text-white p-1 rounded transition-colors"
                 aria-label="Dismiss notification"
               >
                 <X className="w-4 h-4" />
@@ -467,7 +467,7 @@ export function AddressBookClient() {
 
         <button
           onClick={() => handleOpenDrawer()}
-          className="bg-neutral-950 text-white hover:bg-neutral-800 font-mono text-xs uppercase tracking-wider font-bold py-3 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 w-full sm:w-[172px] shadow-sm active:scale-[0.99] min-h-[44px] shrink-0"
+          className="bg-brand text-white hover:bg-brand-hover font-mono text-xs uppercase tracking-wider font-bold py-3 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 w-full sm:w-[172px] shadow-sm active:scale-[0.99] min-h-[44px] shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Add New Address</span>
@@ -512,7 +512,7 @@ export function AddressBookClient() {
           </p>
           <button
             onClick={() => handleOpenDrawer()}
-            className="inline-flex items-center gap-2 px-6 py-3 bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-neutral-800 transition-all shadow-sm active:scale-98 min-h-[44px]"
+            className="inline-flex items-center gap-2 px-6 py-3 bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-brand-hover transition-all shadow-sm active:scale-98 min-h-[44px]"
           >
             <Plus className="w-4 h-4" />
             <span>Add Your First Address</span>
@@ -531,8 +531,8 @@ export function AddressBookClient() {
                 key={address._id}
                 className={`rounded-2xl p-5 sm:p-6 relative flex flex-col justify-between transition-all duration-200 streetwear-card min-h-[330px] sm:min-h-[362px] ${
                   isDefault
-                    ? "bg-surface-container-lowest border-2 border-neutral-950 shadow-sm"
-                    : "bg-surface-container-lowest border border-outline-variant/60 hover:border-neutral-400 hover:shadow-sm"
+                    ? "bg-surface-container-lowest border-2 border-on-surface shadow-sm"
+                    : "bg-surface-container-lowest border border-outline-variant/60 hover:border-tertiary hover:shadow-sm"
                 }`}
               >
                 <div>
@@ -550,7 +550,7 @@ export function AddressBookClient() {
                     </span>
 
                     {isDefault ? (
-                      <span className="bg-neutral-950 text-white font-mono text-[10px] uppercase px-2.5 py-1 rounded-md font-bold tracking-wider flex items-center gap-1 shadow-xs">
+                      <span className="bg-secondary text-white font-mono text-[10px] uppercase px-2.5 py-1 rounded-md font-bold tracking-wider flex items-center gap-1 shadow-xs">
                         <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
                         <span>DEFAULT</span>
                       </span>
@@ -611,7 +611,7 @@ export function AddressBookClient() {
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => handleOpenDrawer(address)}
-                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-neutral-950 hover:text-white hover:border-neutral-950 text-xs font-mono font-bold uppercase text-on-surface transition-all flex items-center gap-1.5 min-h-[36px]"
+                      className="px-3 py-1.5 rounded-lg border border-outline-variant/60 hover:bg-on-surface hover:text-white hover:border-on-surface text-xs font-mono font-bold uppercase text-on-surface transition-all flex items-center gap-1.5 min-h-[36px]"
                       aria-label={`Edit address for ${address.fullName}`}
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -637,7 +637,7 @@ export function AddressBookClient() {
                     <button
                       onClick={() => handleSetDefault(address)}
                       disabled={isSettingDefault}
-                      className="text-xs font-mono font-bold text-neutral-800 hover:text-neutral-950 uppercase tracking-wider transition-colors py-1 px-2 rounded hover:bg-surface-container-low flex items-center gap-1 min-h-[36px] disabled:opacity-50"
+                      className="text-xs font-mono font-bold text-on-surface-variant hover:text-on-surface uppercase tracking-wider transition-colors py-1 px-2 rounded hover:bg-surface-container-low flex items-center gap-1 min-h-[36px] disabled:opacity-50"
                     >
                       {isSettingDefault ? (
                         <>
@@ -671,7 +671,7 @@ export function AddressBookClient() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-neutral-950/60 backdrop-blur-xs"
+              className="fixed inset-0 bg-black/60 backdrop-blur-xs"
               onClick={handleCloseDrawer}
               aria-hidden="true"
             />
@@ -739,7 +739,7 @@ export function AddressBookClient() {
                             }
                             className={`py-2.5 px-3 rounded-lg border font-mono text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 min-h-[42px] ${
                               isSelected
-                                ? "bg-neutral-950 border-neutral-950 text-white shadow-xs"
+                                ? "bg-on-surface border-on-surface text-white shadow-xs"
                                 : "bg-surface-container-low border-outline-variant/60 text-neutral-700 hover:border-neutral-400"
                             }`}
                           >
@@ -780,7 +780,7 @@ export function AddressBookClient() {
                         className={`w-full bg-surface-container-low border rounded-lg pl-9.5 pr-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none transition-colors ${
                           validationErrors.fullName
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                            : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                            : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
                         placeholder="e.g. Kabir Sharma"
                         type="text"
@@ -822,7 +822,7 @@ export function AddressBookClient() {
                         className={`w-full bg-surface-container-low border rounded-r-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-mono focus:outline-none transition-colors ${
                           validationErrors.phone
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                            : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                            : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
                         placeholder="9876543210"
                         type="tel"
@@ -865,7 +865,7 @@ export function AddressBookClient() {
                         className={`w-full bg-surface-container-low border rounded-r-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-mono focus:outline-none transition-colors ${
                           validationErrors.alternatePhone
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                            : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                            : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
                         placeholder="Optional second number"
                         type="tel"
@@ -911,7 +911,7 @@ export function AddressBookClient() {
                         className={`w-full bg-surface-container-low border rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface font-mono focus:outline-none transition-colors ${
                           validationErrors.postalCode
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                            : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                            : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
                         placeholder="6-digit PIN"
                         type="text"
@@ -943,7 +943,7 @@ export function AddressBookClient() {
                         className={`w-full bg-surface-container-low border rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none transition-colors ${
                           validationErrors.city
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                            : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                            : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
                         placeholder="City / District"
                         type="text"
@@ -980,7 +980,7 @@ export function AddressBookClient() {
                       className={`w-full bg-surface-container-low border rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none transition-colors ${
                         validationErrors.addressLine1
                           ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                          : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                          : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                       }`}
                       placeholder="e.g. Flat 402, Royal Residency, Tower B"
                       type="text"
@@ -1006,7 +1006,7 @@ export function AddressBookClient() {
                       onChange={(e) =>
                         setFormData({ ...formData, addressLine2: e.target.value })
                       }
-                      className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-neutral-900 focus:bg-white transition-colors"
+                      className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-on-surface focus:bg-surface-container-lowest transition-colors"
                       placeholder="e.g. Barakhamba Road, Connaught Place"
                       type="text"
                     />
@@ -1027,7 +1027,7 @@ export function AddressBookClient() {
                         onChange={(e) =>
                           setFormData({ ...formData, landmark: e.target.value })
                         }
-                        className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-neutral-900 focus:bg-white transition-colors"
+                        className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-on-surface focus:bg-surface-container-lowest transition-colors"
                         placeholder="e.g. Near Metro Gate 3"
                         type="text"
                       />
@@ -1056,7 +1056,7 @@ export function AddressBookClient() {
                         className={`w-full bg-surface-container-low border rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none transition-colors ${
                           validationErrors.state
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
-                            : "border-outline-variant/60 focus:border-neutral-900 focus:bg-white"
+                            : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
                         placeholder="e.g. Delhi, Maharashtra"
                         type="text"
@@ -1078,7 +1078,7 @@ export function AddressBookClient() {
                         onChange={(e) =>
                           setFormData({ ...formData, isDefault: e.target.checked })
                         }
-                        className="w-4 h-4 rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900 mt-0.5 cursor-pointer"
+                        className="w-4 h-4 rounded border-outline-variant text-on-surface focus:ring-on-surface mt-0.5 cursor-pointer"
                       />
                       <div className="select-none">
                         <span className="font-mono text-xs font-bold text-on-surface block uppercase tracking-wider">
@@ -1106,7 +1106,7 @@ export function AddressBookClient() {
                   form="address-form"
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex-1 py-3 px-4 rounded-lg bg-neutral-950 text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-neutral-800 transition-all disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 shadow-sm"
+                  className="flex-1 py-3 px-4 rounded-lg bg-brand text-white font-mono text-xs uppercase tracking-wider font-bold hover:bg-brand-hover transition-all disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2 shadow-sm"
                 >
                   {isSubmitting ? (
                     <>
@@ -1133,7 +1133,7 @@ export function AddressBookClient() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="fixed inset-0 bg-neutral-950/60 backdrop-blur-xs"
+              className="fixed inset-0 bg-black/60 backdrop-blur-xs"
               onClick={() => setAddressToDelete(null)}
               aria-hidden="true"
             />
@@ -1166,7 +1166,7 @@ export function AddressBookClient() {
                 className="font-body-md text-xs sm:text-sm text-on-surface-variant leading-relaxed mb-4"
               >
                 Are you sure you want to remove the address for{" "}
-                <span className="font-bold text-neutral-900">
+                <span className="font-bold text-on-surface">
                   {addressToDelete.fullName}
                 </span>{" "}
                 ({addressToDelete.city}, {addressToDelete.postalCode})? This action

@@ -14,7 +14,6 @@ import {
   CreditCard,
   Truck,
   RotateCcw,
-  Printer,
   HelpCircle,
   MessageSquare,
   ChevronDown,
@@ -218,7 +217,6 @@ export default function CustomerSupportClient() {
     { key: "PAYMENT", label: "Payment", icon: CreditCard },
     { key: "DELIVERY", label: "Shipping", icon: Truck },
     { key: "RETURN", label: "Exchange", icon: RotateCcw },
-    { key: "CUSTOM_PRINTING", label: "Custom Print", icon: Printer },
     { key: "OTHER", label: "General", icon: HelpCircle },
   ];
 
@@ -270,7 +268,7 @@ export default function CustomerSupportClient() {
           role="status"
           aria-live="polite"
           className={`fixed top-20 right-4 sm:right-6 z-50 px-5 py-3.5 rounded-lg shadow-xl text-white font-mono text-xs font-bold transition-all flex items-center gap-2 ${
-            toast.type === "success" ? "bg-neutral-950 border border-neutral-800" : "bg-red-600"
+            toast.type === "success" ? "bg-on-surface border border-on-secondary-fixed-variant" : "bg-red-600"
           }`}
         >
           {toast.type === "success" ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-white" />}
@@ -285,13 +283,13 @@ export default function CustomerSupportClient() {
             HELP &amp; SUPPORT CENTER
           </h1>
           <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl leading-relaxed">
-            Fast assistance for orders, courier tracking, size exchanges, and custom printing inquiries.
+            Fast assistance for orders, courier tracking, and size exchanges.
           </p>
         </div>
         <button
           onClick={() => handleOpenCreateTicket()}
           disabled={authLoading}
-          className="bg-neutral-950 text-white font-mono text-xs uppercase font-bold py-3 px-5 rounded-lg hover:bg-neutral-800 transition-colors flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm min-h-[44px] shrink-0 disabled:opacity-70"
+          className="bg-brand text-white font-mono text-xs uppercase font-bold py-3 px-5 rounded-lg hover:bg-brand-hover transition-colors flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm min-h-[44px] shrink-0 disabled:opacity-70"
         >
           <Plus className="w-4 h-4" />
           <span>{!authLoading && !isAuthenticated ? "Sign In to Create Ticket" : "Create Support Ticket"}</span>
@@ -302,26 +300,26 @@ export default function CustomerSupportClient() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <a
           href={`mailto:${SITE_CONFIG.email}`}
-          className="flex items-start gap-3 p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/40 hover:border-neutral-900 transition-colors"
+          className="flex items-start gap-3 p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/40 hover:border-on-surface transition-colors"
         >
           <div className="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center text-on-surface shrink-0">
             <Mail className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 font-bold">Email Support</p>
+            <p className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold">Email Support</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface truncate mt-0.5">{SITE_CONFIG.email}</p>
             <p className="text-[11px] text-on-surface-variant mt-0.5">Replies within 24 hours</p>
           </div>
         </a>
         <a
           href={`tel:${SITE_CONFIG.telephone.replace(/[^+\d]/g, "")}`}
-          className="flex items-start gap-3 p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/40 hover:border-neutral-900 transition-colors"
+          className="flex items-start gap-3 p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/40 hover:border-on-surface transition-colors"
         >
           <div className="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center text-on-surface shrink-0">
             <Phone className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 font-bold">Call Customer Care</p>
+            <p className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold">Call Customer Care</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface truncate mt-0.5">{SITE_CONFIG.telephone}</p>
             <p className="text-[11px] text-on-surface-variant mt-0.5">Order &amp; sizing assistance</p>
           </div>
@@ -331,7 +329,7 @@ export default function CustomerSupportClient() {
             <Clock className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 font-bold">Support Hours</p>
+            <p className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-bold">Support Hours</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface mt-0.5">Mon–Sat, 10 AM – 7 PM IST</p>
             <p className="text-[11px] text-on-surface-variant mt-0.5">Virasat Club &bull; Raebareli, Lucknow, IN</p>
           </div>
@@ -340,18 +338,18 @@ export default function CustomerSupportClient() {
 
       {/* Search Bar */}
       <div className="relative w-full">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400 pointer-events-none" />
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-tertiary pointer-events-none" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-xl py-3 pl-10 pr-10 text-base sm:text-sm text-on-surface placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 transition-colors shadow-xs"
-          placeholder="Search FAQs, tracking, size exchanges, custom printing..."
+          className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-xl py-3 pl-10 pr-10 text-base sm:text-sm text-on-surface placeholder:text-tertiary focus:outline-none focus:border-on-surface transition-colors shadow-xs"
+          placeholder="Search FAQs, tracking, size exchanges..."
         />
         {searchQuery && (
           <button
             onClick={() => setSearchQuery("")}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-800 p-1"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-tertiary hover:text-on-surface p-1"
             aria-label="Clear search"
           >
             <X className="w-4 h-4" />
@@ -362,11 +360,11 @@ export default function CustomerSupportClient() {
       {/* Topics Grid */}
       <div className="space-y-3">
         <div className="flex justify-between items-center">
-          <h2 className="font-mono text-xs uppercase tracking-wider text-neutral-500 font-bold">HELP TOPICS</h2>
+          <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">HELP TOPICS</h2>
           {selectedCategory !== "All" && (
             <button
               onClick={() => setSelectedCategory("All")}
-              className="font-mono text-[11px] text-neutral-600 hover:underline uppercase"
+              className="font-mono text-[11px] text-on-surface-variant hover:underline uppercase"
             >
               Reset Filter
             </button>
@@ -383,11 +381,11 @@ export default function CustomerSupportClient() {
                 onClick={() => setSelectedCategory(isSelected ? "All" : cat.key)}
                 className={`border rounded-xl p-3.5 sm:p-4 flex flex-col items-center justify-center gap-2 transition-all cursor-pointer text-center ${
                   isSelected
-                    ? "border-neutral-950 bg-neutral-950 text-white shadow-xs"
-                    : "border-outline-variant/40 bg-surface-container-lowest text-on-surface hover:border-neutral-900 hover:bg-surface-container-low"
+                    ? "border-on-surface bg-on-surface text-white shadow-xs"
+                    : "border-outline-variant/40 bg-surface-container-lowest text-on-surface hover:border-on-surface hover:bg-surface-container-low"
                 }`}
               >
-                <Icon className={`w-5 h-5 ${isSelected ? "text-white" : "text-neutral-700"}`} />
+                <Icon className={`w-5 h-5 ${isSelected ? "text-white" : "text-on-surface-variant"}`} />
                 <span className="font-mono text-xs font-bold uppercase tracking-tight">{cat.label}</span>
               </button>
             );
@@ -398,7 +396,7 @@ export default function CustomerSupportClient() {
       {/* Recent Orders Rail (only shown if user has orders) */}
       {recentOrders.length > 0 && (
         <div className="space-y-3">
-          <h2 className="font-mono text-xs uppercase tracking-wider text-neutral-500 font-bold">YOUR RECENT ORDERS</h2>
+          <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">YOUR RECENT ORDERS</h2>
           <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 hide-scrollbar">
             {recentOrders.map((ord) => (
               <div
@@ -431,31 +429,31 @@ export default function CustomerSupportClient() {
 
       {/* Support Tickets Section */}
       <div className="space-y-3">
-        <h2 className="font-mono text-xs uppercase tracking-wider text-neutral-500 font-bold">YOUR SUPPORT TICKETS</h2>
+        <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">YOUR SUPPORT TICKETS</h2>
         {authLoading || isLoading ? (
           <div className="p-8 text-center text-on-surface-variant font-mono text-xs">Loading support tickets...</div>
         ) : error ? (
           <div className="p-4 bg-red-50 text-red-700 border border-red-200 rounded-xl text-center text-xs font-mono font-bold">{error}</div>
         ) : !isAuthenticated ? (
           <div className="p-6 sm:p-8 text-center bg-surface-container-lowest rounded-xl border border-outline-variant/30 space-y-3">
-            <MessageSquare className="w-8 h-8 text-neutral-400 mx-auto" />
+            <MessageSquare className="w-8 h-8 text-tertiary mx-auto" />
             <h3 className="font-headline-sm text-base font-bold text-on-surface">Tracking an existing support request?</h3>
             <p className="text-xs text-on-surface-variant max-w-sm mx-auto">
               Sign in with your account email to view open tickets, staff replies, and resolution history.
             </p>
             <Link
               href="/login?redirect=/support"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-neutral-900 text-white font-mono text-xs uppercase font-bold rounded-lg hover:bg-neutral-800 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand text-white font-mono text-xs uppercase font-bold rounded-lg hover:bg-brand-hover transition-colors"
             >
               Sign In to View Tickets
             </Link>
           </div>
         ) : tickets.length === 0 ? (
           <div className="p-8 sm:p-10 text-center bg-surface-container-lowest rounded-xl border border-outline-variant/30 space-y-2">
-            <MessageSquare className="w-8 h-8 text-neutral-400 mx-auto mb-1" />
+            <MessageSquare className="w-8 h-8 text-tertiary mx-auto mb-1" />
             <p className="font-headline-sm text-sm font-bold text-on-surface">No open support tickets.</p>
             <p className="text-xs text-on-surface-variant max-w-sm mx-auto">
-              Need assistance with an order or custom print? Click &quot;Create Support Ticket&quot; above.
+              Need assistance with an order? Click &quot;Create Support Ticket&quot; above.
             </p>
           </div>
         ) : (
@@ -468,7 +466,7 @@ export default function CustomerSupportClient() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2.5 mb-1 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-neutral-950">#{t.ticketNumber}</span>
+                    <span className="font-mono text-xs font-bold text-on-surface">#{t.ticketNumber}</span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
                         t.status === "RESOLVED" || t.status === "CLOSED"
@@ -480,7 +478,7 @@ export default function CustomerSupportClient() {
                     >
                       {t.status}
                     </span>
-                    <span className="font-mono text-[11px] text-neutral-500">
+                    <span className="font-mono text-[11px] text-tertiary">
                       {new Date(t.createdAt).toLocaleDateString()}
                     </span>
                   </div>
@@ -506,8 +504,8 @@ export default function CustomerSupportClient() {
       {/* Popular FAQs Accordion */}
       <div className="bg-surface-container-lowest p-5 sm:p-8 rounded-xl border border-outline-variant/30 space-y-4 shadow-xs">
         <div className="flex justify-between items-center border-b border-outline-variant/20 pb-3">
-          <h2 className="font-mono text-xs uppercase tracking-wider text-neutral-500 font-bold">FREQUENTLY ASKED QUESTIONS</h2>
-          <span className="font-mono text-[11px] text-neutral-500">{filteredFaqs.length} FAQs</span>
+          <h2 className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold">FREQUENTLY ASKED QUESTIONS</h2>
+          <span className="font-mono text-[11px] text-tertiary">{filteredFaqs.length} FAQs</span>
         </div>
 
         {filteredFaqs.length === 0 ? (
@@ -518,7 +516,7 @@ export default function CustomerSupportClient() {
                 setSearchQuery("");
                 setSelectedCategory("All");
               }}
-              className="text-neutral-900 font-mono font-bold uppercase underline"
+              className="text-on-surface font-mono font-bold uppercase underline"
             >
               Reset Filters
             </button>
@@ -536,7 +534,7 @@ export default function CustomerSupportClient() {
                   >
                     <span>{faq.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-neutral-400 shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-tertiary shrink-0 transition-transform duration-200 ${
                         isOpen ? "rotate-180" : ""
                       }`}
                     />
@@ -579,27 +577,27 @@ export default function CustomerSupportClient() {
 
             <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
               <div>
-                <label className="block font-mono text-[10px] uppercase font-bold text-neutral-500 mb-1.5">
+                <label className="block font-mono text-[10px] uppercase font-bold text-tertiary mb-1.5">
                   Subject * (Min 5 chars)
                 </label>
                 <input
                   type="text"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-neutral-900 transition-colors"
+                  className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3.5 py-2.5 text-base sm:text-sm text-on-surface focus:outline-none focus:border-on-surface transition-colors"
                   placeholder="e.g. Size exchange request for order"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-[10px] uppercase font-bold text-neutral-500 mb-1.5">
+                  <label className="block font-mono text-[10px] uppercase font-bold text-tertiary mb-1.5">
                     Category
                   </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-on-surface focus:outline-none focus:border-neutral-900 transition-colors"
+                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-on-surface focus:outline-none focus:border-on-surface transition-colors"
                   >
                     <option value="ORDER">Orders & Tracking</option>
                     <option value="PAYMENT">Payment & UPI</option>
@@ -607,19 +605,18 @@ export default function CustomerSupportClient() {
                     <option value="RETURN">Size Exchange & Returns</option>
                     <option value="REFUND">Refund Status</option>
                     <option value="PRODUCT">Garment Quality</option>
-                    <option value="CUSTOM_PRINTING">Custom Printing Studio</option>
                     <option value="OTHER">Other Inquiry</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[10px] uppercase font-bold text-neutral-500 mb-1.5">
+                  <label className="block font-mono text-[10px] uppercase font-bold text-tertiary mb-1.5">
                     Link Order (Optional)
                   </label>
                   <select
                     value={selectedOrderId}
                     onChange={(e) => setSelectedOrderId(e.target.value)}
-                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-on-surface focus:outline-none focus:border-neutral-900 transition-colors"
+                    className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-2.5 text-xs font-mono font-bold text-on-surface focus:outline-none focus:border-on-surface transition-colors"
                   >
                     <option value="">None</option>
                     {recentOrders.map((o) => (
@@ -633,10 +630,10 @@ export default function CustomerSupportClient() {
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="block font-mono text-[10px] uppercase font-bold text-neutral-500">
+                  <label className="block font-mono text-[10px] uppercase font-bold text-tertiary">
                     Description * (Min 5 chars)
                   </label>
-                  <span className={`text-[10px] font-mono ${description.trim().length < 5 ? "text-amber-600" : "text-neutral-400"}`}>
+                  <span className={`text-[10px] font-mono ${description.trim().length < 5 ? "text-amber-600" : "text-tertiary"}`}>
                     {description.trim().length} chars (min 5)
                   </span>
                 </div>
@@ -647,7 +644,7 @@ export default function CustomerSupportClient() {
                     if (createTicketError) setCreateTicketError(null);
                   }}
                   rows={4}
-                  className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg p-3 text-base sm:text-sm text-on-surface focus:outline-none focus:border-neutral-900 transition-colors resize-none"
+                  className="w-full bg-surface-container-low border border-outline-variant/40 rounded-lg p-3 text-base sm:text-sm text-on-surface focus:outline-none focus:border-on-surface transition-colors resize-none"
                   placeholder="Provide detailed information regarding your inquiry..."
                 />
               </div>
@@ -665,7 +662,7 @@ export default function CustomerSupportClient() {
                 type="button"
                 onClick={handleCreateTicket}
                 disabled={isSubmitting}
-                className="px-5 py-2.5 bg-neutral-950 text-white font-mono text-xs font-bold uppercase rounded-lg hover:bg-neutral-800 transition-colors shadow-sm disabled:opacity-40 flex items-center gap-2 min-h-[44px]"
+                className="px-5 py-2.5 bg-brand text-white font-mono text-xs font-bold uppercase rounded-lg hover:bg-brand-hover transition-colors shadow-sm disabled:opacity-40 flex items-center gap-2 min-h-[44px]"
               >
                 {isSubmitting ? (
                   <>
