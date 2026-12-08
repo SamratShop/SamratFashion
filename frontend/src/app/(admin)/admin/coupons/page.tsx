@@ -168,6 +168,9 @@ function AdminCouponsContent() {
                       {c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`}
                       {c.maxDiscountAmount && <span className="text-neutral-500 text-[11px] font-normal"> (Max ₹{c.maxDiscountAmount})</span>}
                     </p>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Scope: {c.applicableProductIds?.length ? `${c.applicableProductIds.length} product${c.applicableProductIds.length === 1 ? "" : "s"}` : c.applicableCategoryIds?.length ? `${c.applicableCategoryIds.length} categor${c.applicableCategoryIds.length === 1 ? "y" : "ies"}` : "All"}
+                    </p>
                     {c.influencerUserId && (
                       <p className="text-[11px] text-on-surface-variant mt-1">
                         Influencer: {c.influencerUserId.name || c.influencerUserId.email || c.influencerUserId.phone} ·{" "}
@@ -263,6 +266,9 @@ function AdminCouponsContent() {
                   <tr key={c._id} className="hover:bg-surface-container-low/50 transition-colors group">
                     <td className="p-4">
                       <span className="font-mono font-bold text-primary tracking-wide">{c.code}</span>
+                      <span className="block text-[11px] text-on-surface-variant mt-0.5">
+                        Scope: {c.applicableProductIds?.length ? `${c.applicableProductIds.length} product${c.applicableProductIds.length === 1 ? "" : "s"}` : c.applicableCategoryIds?.length ? `${c.applicableCategoryIds.length} categor${c.applicableCategoryIds.length === 1 ? "y" : "ies"}` : "All"}
+                      </span>
                       {c.influencerUserId && (
                         <span className="block text-[11px] text-on-surface-variant mt-0.5">
                           Influencer: {c.influencerUserId.name || c.influencerUserId.email || c.influencerUserId.phone} ·{" "}
