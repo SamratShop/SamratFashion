@@ -807,7 +807,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
         basePrice: Number(p.basePrice) || 0,
         mrp: Number(p.mrp) || 0,
         status: p.status || "DRAFT",
-        images: Array.isArray(p.images) ? p.images : [],
+        images: Array.isArray(p.images) ? Array.from(new Set(p.images.filter(Boolean))) : [],
         isFeatured: Boolean(p.isFeatured),
         isNewArrival: Boolean(p.isNewArrival),
         isBestSeller: Boolean(p.isBestSeller),
@@ -908,14 +908,18 @@ export default function ProductForm({ productId }: { productId?: string }) {
       return v;
     });
 
-    // Collect all variant images across all variants
-    const allVariantImages = syncedVariants.flatMap((v) => v.images || []).filter(Boolean);
-    const finalProductImages =
-      formData.images && formData.images.length > 0
-        ? formData.images
-        : allVariantImages.length > 0
-        ? allVariantImages
-        : [];
+    // Collect all unique variant images across all variants
+    const allVariantImages = Array.from(
+      new Set(syncedVariants.flatMap((v) => v.images || []).filter(Boolean))
+    );
+    const finalProductImages = Array.from(
+      new Set(
+        (formData.images && formData.images.length > 0
+          ? formData.images
+          : allVariantImages
+        ).filter(Boolean)
+      )
+    );
     
     const finalSeoTitle = formData.seo?.title?.trim() || generateAutoSeoTitle(formData.name);
     const finalSeoDesc = formData.seo?.description?.trim() || generateAutoSeoDescription({
