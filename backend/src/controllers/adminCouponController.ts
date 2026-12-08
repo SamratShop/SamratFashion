@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { Coupon } from "../models/Coupon";
 import { CouponUsage, CouponUsageStatus } from "../models/CouponUsage";
+import { Product } from "../models/Product";
+import { Category } from "../models/Category";
 import {
   LoyaltyTransaction,
   LoyaltyTransactionSource,
@@ -64,6 +66,57 @@ interface AuthRequest extends Request {
   };
 }
 
+/**
+ * Validates that any scoped product/category IDs exist in the database and that
+ * applicableCategoryIds does not mix top-level categories with subcategories.
+ */
+async function validateCouponScopeIds(data: {
+  applicableProductIds?: string[];
+  applicableCategoryIds?: string[];
+}) {
+  if (data.applicableProductIds && data.applicableProductIds.length > 0) {
+    const uniqueProductIds = Array.from(new Set(data.applicableProductIds));
+    const foundProducts = await Product.find({ _id: { $in: uniqueProductIds } })
+      .select("_id")
+      .lean();
+    const foundSet = new Set(foundProducts.map((p) => p._id.toString()));
+    const missingIds = uniqueProductIds.filter((id) => !foundSet.has(id));
+    if (missingIds.length > 0) {
+      throw new AppError(
+        `Invalid applicableProductIds: product(s) not found (${missingIds.join(", ")})`,
+        400,
+        "INVALID_SCOPE_PRODUCT_IDS"
+      );
+    }
+  }
+
+  if (data.applicableCategoryIds && data.applicableCategoryIds.length > 0) {
+    const uniqueCategoryIds = Array.from(new Set(data.applicableCategoryIds));
+    const foundCategories = await Category.find({ _id: { $in: uniqueCategoryIds } })
+      .select("_id parentCategory")
+      .lean();
+    const foundSet = new Set(foundCategories.map((c) => c._id.toString()));
+    const missingIds = uniqueCategoryIds.filter((id) => !foundSet.has(id));
+    if (missingIds.length > 0) {
+      throw new AppError(
+        `Invalid applicableCategoryIds: category/categories not found (${missingIds.join(", ")})`,
+        400,
+        "INVALID_SCOPE_CATEGORY_IDS"
+      );
+    }
+
+    const hasTopLevel = foundCategories.some((c) => !c.parentCategory);
+    const hasSubcategory = foundCategories.some((c) => Boolean(c.parentCategory));
+    if (hasTopLevel && hasSubcategory) {
+      throw new AppError(
+        "applicableCategoryIds cannot mix top-level categories and subcategories in the same coupon",
+        400,
+        "MIXED_CATEGORY_SCOPE"
+      );
+    }
+  }
+}
+
 export const createCoupon = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const data = createCouponSchema.parse(req.body);
@@ -73,6 +126,8 @@ export const createCoupon = async (req: AuthRequest, res: Response, next: NextFu
     if (existing) {
       return next(new AppError("Coupon code already exists", 409, "DUPLICATE_CODE"));
     }
+
+    await validateCouponScopeIds(data);
 
     const { influencerIdentifier, influencerRewardType, influencerRewardValue, ...couponFields } = data;
 
@@ -123,6 +178,8 @@ export const updateCoupon = async (req: AuthRequest, res: Response, next: NextFu
     if (!existingCoupon) {
       return next(new AppError("Coupon not found", 404, "NOT_FOUND"));
     }
+
+    await validateCouponScopeIds(data);
 
     const effectiveDiscountType = data.discountType ?? existingCoupon.discountType;
     const effectiveDiscountValue = data.discountValue ?? existingCoupon.discountValue;
@@ -349,7 +406,7 @@ export const getAdminCouponById = async (req: AuthRequest, res: Response, next: 
   try {
     const coupon = await Coupon.findById(req.params.id)
       .populate("applicableProductIds", "name slug")
-      .populate("applicableCategoryIds", "name slug")
+      .populate("applicableCategoryIds", "name slug parentCategory")
       .populate("applicableThemeIds", "name slug")
       .populate("influencerUserId", "name email phone");
 

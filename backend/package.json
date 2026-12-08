@@ -44,6 +44,7 @@
     "test:bulk-disable": "tsc && node dist/tests/bulk-orders-disabled.test.js",
     "test:coupon-concurrency": "tsc && node dist/tests/coupon-concurrency-reservation.test.js",
     "test:coupon-resilience": "tsc && node dist/tests/coupon-resilience-and-e2e.test.js",
+    "test:coupon-scope": "tsc && node dist/tests/coupon-scope-validation.test.js",
     "test:prod-env": "tsc && node dist/tests/production-env-validation.test.js",
     "test:refund": "tsc && node dist/tests/refund-cancellation-recovery.test.js",
     "test:refund-retry": "tsc && node dist/tests/refund-retry-concurrency.test.js",
