@@ -107,7 +107,7 @@ export default function AdminClientLayout({
   if (loadingPermissions) {
     return (
       <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-        <div className="min-h-screen flex flex-col items-center justify-center bg-surface-container-lowest gap-3">
+        <div className="admin-theme min-h-screen flex flex-col items-center justify-center bg-background gap-3">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
           <span className="font-mono text-xs uppercase tracking-wider text-neutral-500">
             Checking Permissions...
@@ -121,7 +121,7 @@ export default function AdminClientLayout({
   if (!permissions) {
     return (
       <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-        <div className="min-h-screen flex items-center justify-center bg-surface-container-lowest p-6">
+        <div className="admin-theme min-h-screen flex items-center justify-center bg-background p-6">
           <div className="max-w-md w-full bg-white border border-neutral-200 rounded-xl p-8 text-center shadow-xs">
             <div className="w-12 h-12 rounded-full bg-neutral-100 flex items-center justify-center mx-auto mb-4 text-neutral-600">
               <ShieldAlert className="w-6 h-6" />
@@ -149,7 +149,7 @@ export default function AdminClientLayout({
     if (pathname === "/admin" && !getFirstAllowedRoute(permissions)) {
       return (
         <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-          <div className="bg-background text-on-background font-body-md text-body-md min-h-screen flex w-full">
+          <div className="admin-theme bg-background text-on-background font-body-md text-body-md min-h-screen flex w-full">
             <AdminSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
             <div className="flex-1 flex flex-col lg:ml-64 relative min-w-0 w-full">
               <AdminHeader onMenuToggle={() => setSidebarOpen(true)} />
@@ -173,7 +173,7 @@ export default function AdminClientLayout({
     // Redirecting back to /admin or first allowed route
     return (
       <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-        <div className="min-h-screen flex flex-col items-center justify-center bg-surface-container-lowest gap-3">
+        <div className="admin-theme min-h-screen flex flex-col items-center justify-center bg-background gap-3">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
           <span className="font-mono text-xs uppercase tracking-wider text-neutral-500">
             Redirecting...
@@ -185,7 +185,7 @@ export default function AdminClientLayout({
 
   return (
     <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-      <div className="bg-background text-on-background font-body-md text-body-md min-h-screen flex w-full overflow-x-hidden">
+      <div className="admin-theme bg-background text-on-background font-body-md text-body-md min-h-screen flex w-full overflow-x-hidden">
         {/* Instant Route Navigation Loading Bar */}
         {isNavigating && (
           <div className="fixed top-0 left-0 right-0 z-[100] h-1 bg-primary/20 overflow-hidden pointer-events-none">

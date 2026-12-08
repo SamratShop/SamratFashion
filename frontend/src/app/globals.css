@@ -272,3 +272,23 @@
     }
   }
 }
+
+/* Scoped Admin Palette: Virasat Club Burgundy & Warm Ivory (keeps storefront unchanged) */
+.admin-theme {
+  --color-primary: #781d28;
+  --color-primary-container: #f5e1e3;
+  --color-on-primary-container: #5e141e;
+  --color-secondary: #5e141e;
+  --color-secondary-container: #fcf4f5;
+  --color-on-secondary-container: #781d28;
+  --color-surface-tint: #781d28;
+  --color-background: #faf6f2;
+  --color-surface: #fffdfb;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f6efe9;
+  --color-surface-container: #efe4db;
+  --color-surface-container-high: #e6d7cc;
+  --color-surface-container-highest: #dcc9bc;
+  --color-outline-variant: #e8d8d0;
+  --color-primary-foreground: #ffffff;
+}

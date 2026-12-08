@@ -261,11 +261,11 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
             </button>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-600 font-bold">
+            <span className="font-mono text-[9.5px] uppercase tracking-wider text-brand font-bold">
               VIRASAT CLUB
             </span>
             {permissionsData?.roleName && (
-              <span className="font-mono text-[9.5px] bg-neutral-200 text-neutral-800 border border-neutral-300 px-1.5 py-0.5 rounded uppercase font-bold truncate max-w-[110px]">
+              <span className="font-mono text-[9.5px] bg-brand-subtle text-brand border border-brand-border px-1.5 py-0.5 rounded uppercase font-bold truncate max-w-[110px]">
                 {permissionsData.roleName}
               </span>
             )}
@@ -316,13 +316,13 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
                         flex items-center gap-2.5 rounded-lg px-3 py-2 mx-1
                         transition-colors duration-150 group text-xs min-h-[38px] active:scale-[0.98]
                         ${active
-                          ? "bg-neutral-900 text-white font-bold shadow-xs"
-                          : "text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 font-medium"
+                          ? "bg-brand text-white font-bold shadow-xs"
+                          : "text-on-surface-variant hover:bg-brand-subtle hover:text-brand font-medium"
                         }
                       `}
                     >
                       <span
-                        className={`material-symbols-outlined text-[18px] transition-colors shrink-0 ${active ? "text-white" : "text-neutral-600 group-hover:text-neutral-950"}`}
+                        className={`material-symbols-outlined text-[18px] transition-colors shrink-0 ${active ? "text-white" : "text-on-surface-variant group-hover:text-brand"}`}
                         style={{ fontVariationSettings: active ? "'FILL' 1" : "'FILL' 0" }}
                       >
                         {item.icon}
@@ -387,7 +387,7 @@ export function AdminSidebar({ open, onClose }: AdminSidebarProps) {
             <Link
               href="/admin/products/new"
               onClick={onClose}
-              className="w-full bg-neutral-950 text-white font-mono text-[11px] font-bold uppercase tracking-wider py-3 rounded-lg hover:bg-neutral-800 transition-colors flex items-center justify-center gap-1.5 shadow-xs min-h-[44px]"
+              className="w-full bg-brand text-white font-mono text-[11px] font-bold uppercase tracking-wider py-3 rounded-lg hover:bg-brand-hover transition-colors duration-150 ease-out active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-xs min-h-[44px]"
             >
               <span className="material-symbols-outlined text-[16px]">add</span>
               <span>New Product</span>
