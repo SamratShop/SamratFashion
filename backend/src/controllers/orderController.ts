@@ -168,7 +168,24 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
       ? `${product.name} (Custom: ${item.customizationSnapshot.name})`
       : product.name;
 
-    const snapshotImage = item.customizationSnapshot?.previewImage || product.images[0] || '';
+    const targetColor = (variant.color || '').trim().toLowerCase();
+    const sameColorVariant =
+      (!Array.isArray(variant.images) || variant.images.length === 0) && targetColor
+        ? product.variants.find(
+            (v: any) =>
+              v.color &&
+              v.color.trim().toLowerCase() === targetColor &&
+              Array.isArray(v.images) &&
+              v.images.length > 0
+          )
+        : undefined;
+
+    const snapshotImage =
+      item.customizationSnapshot?.previewImage ||
+      variant.images?.[0] ||
+      sameColorVariant?.images?.[0] ||
+      product.images?.[0] ||
+      '';
 
     // Resolve raw customer artwork into the order's canonical approval record.
     const designFiles: Array<{ url: string; fileType: string; filename?: string; uploadedAt?: Date }> = [];
@@ -550,7 +567,15 @@ function sanitizeCustomerShipment(shipmentDoc: any): Record<string, unknown> | n
   return obj;
 }
 
-async function loadProductSlugMap(orderPayloads: Array<{ items?: unknown }>): Promise<Map<string, string>> {
+interface ProductOrderMetadata {
+  slug?: string;
+  images?: string[];
+  variants?: Array<{ _id?: mongoose.Types.ObjectId; color?: string; images?: string[] }>;
+}
+
+async function loadProductSlugMap(
+  orderPayloads: Array<{ items?: unknown }>
+): Promise<Map<string, ProductOrderMetadata>> {
   const productIds = Array.from(
     new Set(
       orderPayloads.flatMap((o) =>
@@ -560,26 +585,71 @@ async function loadProductSlugMap(orderPayloads: Array<{ items?: unknown }>): Pr
       )
     )
   );
-  const slugByProductId = new Map<string, string>();
+  const metaByProductId = new Map<string, ProductOrderMetadata>();
   if (productIds.length > 0) {
     const products = await Product.find({ _id: { $in: productIds } } as any)
-      .select("_id slug")
-      .lean<Array<{ _id: mongoose.Types.ObjectId; slug?: string }>>();
+      .select("_id slug images variants._id variants.color variants.images")
+      .lean<Array<{ _id: mongoose.Types.ObjectId } & ProductOrderMetadata>>();
     for (const p of products) {
-      if (p.slug) slugByProductId.set(String(p._id), p.slug);
+      metaByProductId.set(String(p._id), {
+        slug: p.slug,
+        images: p.images,
+        variants: p.variants,
+      });
     }
   }
-  return slugByProductId;
+  return metaByProductId;
 }
 
-function withItemSlugs<T extends { items?: unknown }>(orderPayload: T, slugMap: Map<string, string>): T {
+function resolveFallbackOrderItemImage(
+  item: any,
+  meta?: ProductOrderMetadata
+): string | undefined {
+  if (item?.productImage) return item.productImage;
+  if (!meta) return item?.productImage;
+
+  const variants = Array.isArray(meta.variants) ? meta.variants : [];
+  const variantIdStr = item?.variantId ? String(item.variantId) : "";
+  const matchedVariant = variantIdStr
+    ? variants.find((v) => String(v._id) === variantIdStr)
+    : undefined;
+
+  if (matchedVariant?.images?.[0]) {
+    return matchedVariant.images[0];
+  }
+
+  const colorKey = (item?.selectedColor || matchedVariant?.color || "").trim().toLowerCase();
+  if (colorKey) {
+    const sameColor = variants.find(
+      (v) =>
+        v.color &&
+        v.color.trim().toLowerCase() === colorKey &&
+        Array.isArray(v.images) &&
+        v.images.length > 0
+    );
+    if (sameColor?.images?.[0]) {
+      return sameColor.images[0];
+    }
+  }
+
+  return meta.images?.[0] || item?.productImage;
+}
+
+function withItemSlugs<T extends { items?: unknown }>(
+  orderPayload: T,
+  metaMap: Map<string, ProductOrderMetadata>
+): T {
   const items = Array.isArray(orderPayload.items) ? orderPayload.items : [];
   return {
     ...orderPayload,
-    items: items.map((item: any) => ({
-      ...item,
-      productSlug: slugMap.get(String(item?.productId)) || item?.productSlug,
-    })),
+    items: items.map((item: any) => {
+      const meta = metaMap.get(String(item?.productId));
+      return {
+        ...item,
+        productSlug: meta?.slug || item?.productSlug,
+        productImage: resolveFallbackOrderItemImage(item, meta) || "",
+      };
+    }),
   };
 }
 
