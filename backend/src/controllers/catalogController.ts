@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Category, CategoryStatus } from "../models/Category";
 import { Theme, ThemeStatus } from "../models/Theme";
 import { Product, ProductStatus, IProduct } from "../models/Product";
+import { StoreSettings } from "../models/StoreSettings";
 
 type LeanProduct = IProduct & Required<{ _id: mongoose.Types.ObjectId }> & { __v: number };
 import { AppError } from "../utils/AppError";
@@ -356,7 +357,7 @@ export const getProductBySlug = async (req: Request, res: Response, next: NextFu
     const product = await Product.findOne(filter)
       .populate({
         path: "categoryId",
-        select: "name slug status parentCategory",
+        select: "name slug status parentCategory googleProductCategory defaultGender defaultAgeGroup",
         populate: { path: "parentCategory", select: "status" },
       })
       .populate("themeIds", "name slug status")
@@ -549,6 +550,71 @@ export const getCustomizableProducts = async (req: Request, res: Response, next:
       success: true,
       data: products,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Public, paginated catalog endpoint tailored for Google Merchant Center XML feed
+ * generation and full-catalog sitemap indexing. Exposes only public product/variant
+ * attributes (including variant SKU, effective stock, GTIN/MPN, and shipping settings)
+ * without internal warehouse/cost/customer data.
+ */
+export const getMerchantFeedData = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawPage = Number(req.query?.page || 1);
+    const rawLimit = Number(req.query?.limit || 200);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 200;
+    const skip = (page - 1) * limit;
+
+    const cacheKey = `merchantFeed_${page}_${limit}`;
+    const cached = getFromCache<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      setCacheHeaders(res, "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
+      return res.status(200).json({ success: true, data: cached });
+    }
+
+    const validActiveCategoryIds = await getCachedValidActiveCategoryIds();
+    const filter: Record<string, unknown> = {
+      status: ProductStatus.ACTIVE,
+      categoryId: { $in: validActiveCategoryIds },
+      slug: { $ne: "testing-product", $not: /^test-/i },
+    };
+
+    const [products, total, storeSettings] = await Promise.all([
+      Product.find(filter)
+        .select(
+          "name slug description images categoryId basePrice mrp discount tags status freeDelivery averageRating reviewCount fabric gsm fit gender ageGroup brand material pattern condition sizeSystem sizeType googleProductCategory productType countryOfOrigin weightGrams imageAlts aiGeneratedImages specifications careInstructions seo createdAt updatedAt variants._id variants.size variants.color variants.hexCode variants.sku variants.gtin variants.mpn variants.weightGrams variants.stock variants.additionalPrice variants.images variants.imageAlts variants.aiGeneratedImages variants.isAvailable"
+        )
+        .sort({ updatedAt: -1, _id: 1 })
+        .skip(skip)
+        .limit(limit)
+        .populate("categoryId", "name slug googleProductCategory defaultGender defaultAgeGroup")
+        .lean(),
+      Product.countDocuments(filter),
+      StoreSettings.findOne({ key: "default" })
+        .select("freeShippingThreshold standardShippingFee")
+        .lean(),
+    ]);
+
+    const responseData = {
+      items: products,
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      hasNext: page * limit < total,
+      shipping: {
+        freeShippingThreshold: storeSettings?.freeShippingThreshold ?? 999,
+        standardShippingFee: storeSettings?.standardShippingFee ?? 100,
+      },
+    };
+
+    setInCache(cacheKey, responseData, 60000);
+    setCacheHeaders(res, "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
+    res.status(200).json({ success: true, data: responseData });
   } catch (error) {
     next(error);
   }

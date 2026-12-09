@@ -20,6 +20,9 @@ export interface ICategory extends Document {
     title?: string;
     description?: string;
   };
+  googleProductCategory?: string;
+  defaultGender?: "UNISEX" | "MEN" | "WOMEN";
+  defaultAgeGroup?: "adult" | "kids" | "toddler" | "infant" | "newborn";
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +43,9 @@ const categorySchema = new Schema<ICategory>(
       title: { type: String, trim: true },
       description: { type: String, trim: true },
     },
+    googleProductCategory: { type: String, trim: true },
+    defaultGender: { type: String, enum: ["UNISEX", "MEN", "WOMEN"] },
+    defaultAgeGroup: { type: String, enum: ["adult", "kids", "toddler", "infant", "newborn"] },
   },
   {
     timestamps: true,

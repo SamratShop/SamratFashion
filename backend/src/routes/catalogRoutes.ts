@@ -3,7 +3,7 @@ import {
   getCategories, getCategoryBySlug,
   getThemes, getThemeBySlug,
   getProducts, getProductBySlug, getRecommendedProducts,
-  getHomepageCatalog, getCustomizableProducts
+  getHomepageCatalog, getCustomizableProducts, getMerchantFeedData
 } from "../controllers/catalogController";
 import {
   getPublicBanners,
@@ -32,6 +32,7 @@ router.get("/themes/:slug", getThemeBySlug);
 
 // Products
 router.get("/products", getProducts);
+router.get("/merchant-feed", getMerchantFeedData);
 router.get("/products/:slug", getProductBySlug);
 router.get("/products/:slug/recommendations", getRecommendedProducts);
 export default router;

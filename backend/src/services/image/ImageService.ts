@@ -52,7 +52,8 @@ export class ImageService {
     try {
       const pipeline = sharp(file)
         .rotate()
-        .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true });
+        .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+        .keepMetadata();
 
       try {
         return await pipeline.clone().webp({ quality: 80 }).toBuffer();

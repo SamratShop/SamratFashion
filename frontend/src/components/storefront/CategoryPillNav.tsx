@@ -16,7 +16,7 @@ export function CategoryPillNav({
 
   if (activeCategories.length === 0) return null;
 
-  const getHref = (cat: CategoryItem) => `/shop?category=${encodeURIComponent(cat.slug)}`;
+  const getHref = (cat: CategoryItem) => `/collections/${encodeURIComponent(cat.slug)}`;
 
   return (
     <nav

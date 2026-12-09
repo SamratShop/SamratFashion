@@ -104,7 +104,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
             filteredCategories.slice(0, 5).map((cat) => (
               <Link
                 key={cat._id}
-                href={`/shop?category=${encodeURIComponent(cat.slug)}`}
+                href={`/collections/${encodeURIComponent(cat.slug)}`}
                 className="text-secondary-fixed-dim hover:text-white transition-colors text-xs"
               >
                 {cat.name}

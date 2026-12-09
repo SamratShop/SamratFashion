@@ -39,7 +39,7 @@ const PDPLightboxModal = dynamic(
 import { useStoreSettings } from "@/lib/useStoreSettings";
 import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
-import { getProductFaqs } from "@/lib/seo";
+import { getProductFaqs, buildProductImageAlt, computeEffectiveSellingPrice } from "@/lib/seo";
 
 /** Capitalize each word of a raw DB color name at render time (e.g. "steel grey" -> "Steel Grey"). */
 function formatColorLabel(color: string): string {
@@ -60,6 +60,7 @@ interface Variant {
   stock?: number;
   additionalPrice?: number;
   images?: string[];
+  imageAlts?: string[];
   isAvailable?: boolean;
 }
 
@@ -82,6 +83,20 @@ interface Product {
   variants: Variant[];
   offers?: Array<{ type: string; description: string }>;
   fabric?: string;
+  material?: string;
+  pattern?: string;
+  brand?: string;
+  countryOfOrigin?: string;
+  imageAlts?: string[];
+  specifications?: {
+    pocketCount?: string;
+    closureType?: string;
+    lining?: string;
+    occasion?: string;
+    modelInfo?: string;
+    collarType?: string;
+    sleeveType?: string;
+  };
   gsm?: number;
   fit?: string;
   gender?: string;
@@ -96,12 +111,17 @@ interface Product {
     name?: string;
     slug?: string;
   } | string;
+  categoryId?: {
+    _id?: string;
+    name?: string;
+    slug?: string;
+  };
 }
 
 const isVariantAvailable = (v?: Variant | null): boolean => {
   if (!v) return false;
   if (v.isAvailable === false) return false;
-  if (v.stock !== undefined && v.stock <= 0) return false;
+  if (typeof v.stock !== "number" || v.stock <= 0) return false;
   return true;
 };
 
@@ -170,7 +190,7 @@ export function PDPClient({
   const wishlistItems = useWishlistStore((state) => state.items);
   const toggleWishlist = useWishlistStore((state) => state.toggleWishlist);
   const isWishlistLoading = useWishlistStore((state) => state.isLoading);
-  const { freeShippingThreshold } = useStoreSettings();
+  const { freeShippingThreshold, standardShippingFee } = useStoreSettings();
 
   // Fetch recommendations client-side if not provided
   useEffect(() => {
@@ -201,11 +221,14 @@ export function PDPClient({
   // On the PDP only, filter getProductFaqs() to the 2 non-redundant questions (sizing advice and payment methods).
   // Delivery, returns, and fabric care are already canonically covered in the tabbed Details block above.
   const productFaqs = useMemo(() => {
-    const allFaqs = getProductFaqs(product);
+    const allFaqs = getProductFaqs({
+      ...product,
+      category: product.category || product.categoryId,
+    });
     return allFaqs.filter(
       (f) =>
-        f.q === "How do I choose the right Nehru jacket size?" ||
-        f.q === "What payment methods do you accept?"
+        f.q.toLowerCase().includes("size") ||
+        f.q.toLowerCase().includes("payment")
     );
   }, [product]);
   const colors = useMemo(
@@ -239,8 +262,11 @@ export function PDPClient({
   const [selectedColor, setSelectedColor] = useState<string>(initialColor);
 
   const initialSize = useMemo(() => {
-    if (initialSelectedSize && sizes.includes(initialSelectedSize)) {
-      return initialSelectedSize;
+    if (initialSelectedSize) {
+      const matchedSize = sizes.find(
+        (s) => s.trim().toUpperCase() === initialSelectedSize.trim().toUpperCase()
+      );
+      if (matchedSize) return matchedSize;
     }
     const targetColor = selectedColor || initialColor;
     // Guard: if no color is defined on any variant, skip color-based lookup.
@@ -493,12 +519,15 @@ export function PDPClient({
 
   const isSelectedVariantAvailable = isVariantAvailable(selectedVariant);
 
-  // Dynamic price calculation taking variant additionalPrice into account
+  // Dynamic price calculation taking variant additionalPrice and product discount into account
+  // Matches backend PricingService.calculateItemPricing
   const currentPrice = useMemo(() => {
-    const base = product.basePrice || 0;
-    const addPrice = selectedVariant?.additionalPrice || 0;
-    return Math.round(base + addPrice);
-  }, [product.basePrice, selectedVariant]);
+    return computeEffectiveSellingPrice(
+      product.basePrice || 0,
+      selectedVariant?.additionalPrice || 0,
+      product.discount || 0
+    );
+  }, [product.basePrice, product.discount, selectedVariant]);
 
   const displayMrp = useMemo(() => {
     if (!product.mrp) return undefined;
@@ -738,7 +767,16 @@ export function PDPClient({
             >
               <Image
                 src={optimizeCloudinaryUrl(img, 160)}
-                alt={`${product.name} thumbnail ${idx + 1}`}
+                alt={
+                  selectedVariant?.imageAlts?.[idx] ||
+                  product.imageAlts?.[idx] ||
+                  buildProductImageAlt({
+                    productName: product.name,
+                    brand: product.brand,
+                    color: selectedColor ? formatColorLabel(selectedColor) : undefined,
+                    index: idx,
+                  })
+                }
                 fill
                 sizes="78px"
                 className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -779,7 +817,16 @@ export function PDPClient({
             >
               <Image
                 src={currentGalleryImages[selectedImage] || currentGalleryImages[0]}
-                alt={product.name}
+                alt={
+                  selectedVariant?.imageAlts?.[selectedImage] ||
+                  product.imageAlts?.[selectedImage] ||
+                  buildProductImageAlt({
+                    productName: product.name,
+                    brand: product.brand,
+                    color: selectedColor ? formatColorLabel(selectedColor) : undefined,
+                    index: selectedImage,
+                  })
+                }
                 fill
                 className="object-contain transition-transform duration-500 ease-in-out group-hover:scale-[1.03]"
                 priority
@@ -1119,9 +1166,13 @@ export function PDPClient({
 
           <div className="grid grid-cols-5 sm:grid-cols-6 gap-2">
             {sizes.map((size, idx) => {
-              const isSelected = selectedSize === size;
+              const isSelected = selectedSize.trim().toUpperCase() === size.trim().toUpperCase();
               const isSwitching = pendingSwitch?.kind === "size" && pendingSwitch.value === size;
-              const variantForSize = product.variants.find(v => v.size === size && v.color === selectedColor);
+              const variantForSize = product.variants.find(
+                (v) =>
+                  (v.size || "").trim().toUpperCase() === size.trim().toUpperCase() &&
+                  (!selectedColor || (v.color || "").trim().toLowerCase() === selectedColor.trim().toLowerCase())
+              );
               const isAvailable = isVariantAvailable(variantForSize);
 
               return (
@@ -1258,94 +1309,120 @@ export function PDPClient({
           </div>
 
           <div className="py-2">
-            {activeDetailsTab === "description" && (
-              <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-3 pt-2">
-                <p>{descriptionIntro}</p>
-                {deduplicatedBullets.length > 0 && (
-                  <ul className="list-disc list-inside space-y-1.5 pt-1">
-                    {deduplicatedBullets.map((bullet, idx) => (
-                      <li key={idx}>{bullet}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+            <div
+              role="tabpanel"
+              hidden={activeDetailsTab !== "description"}
+              className={
+                activeDetailsTab === "description"
+                  ? "text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-3 pt-2"
+                  : "hidden"
+              }
+            >
+              <p>{descriptionIntro}</p>
+              {deduplicatedBullets.length > 0 && (
+                <ul className="list-disc list-inside space-y-1.5 pt-1">
+                  {deduplicatedBullets.map((bullet, idx) => (
+                    <li key={idx}>{bullet}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
-            {activeDetailsTab === "specifications" && (
-              <div role="tabpanel" className="pt-2 overflow-hidden">
-                <table className="w-full text-xs font-sans">
-                  <tbody className="divide-y divide-outline-variant/20">
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold w-1/3 sm:w-1/4">Fabric</td>
-                      <td className="py-2.5 text-on-surface font-semibold">{product.fabric || "Textured Woven Cotton Blend"}</td>
-                    </tr>
-                    {product.gsm && product.gsm > 0 && (
-                      <tr>
-                        <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Fabric Weight</td>
-                        <td className="py-2.5 text-on-surface font-semibold">{product.gsm} GSM</td>
-                      </tr>
-                    )}
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Origin</td>
-                      <td className="py-2.5 text-on-surface font-semibold">Crafted in India</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Fit</td>
-                      <td className="py-2.5 text-on-surface font-semibold">{product.fit ? product.fit.replace(/_/g, " ") : "Tailored Regular Fit"}</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Inner Lining</td>
-                      <td className="py-2.5 text-on-surface font-semibold">Full Inner Satin Lining</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Model</td>
-                      <td className="py-2.5 text-on-surface font-semibold">6&apos;1&quot; (185 cm) wearing size L</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Closure</td>
-                      <td className="py-2.5 text-on-surface font-semibold">5-button placket</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Pockets</td>
-                      <td className="py-2.5 text-on-surface font-semibold">3 (2 lower welt, 1 chest)</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold">Occasion</td>
-                      <td className="py-2.5 text-on-surface font-semibold">Festive &amp; Formal Layering</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <div
+              role="tabpanel"
+              hidden={activeDetailsTab !== "specifications"}
+              className={activeDetailsTab === "specifications" ? "pt-2 overflow-hidden" : "hidden"}
+            >
+              {(() => {
+                const specRows: Array<{ label: string; value: string }> = [];
+                const fabricVal = product.fabric?.trim() || product.material?.trim();
+                if (fabricVal) specRows.push({ label: "Fabric", value: fabricVal });
+                if (product.gsm && product.gsm > 0) specRows.push({ label: "Fabric Weight", value: `${product.gsm} GSM` });
+                if (product.pattern?.trim()) specRows.push({ label: "Pattern", value: product.pattern.trim() });
+                if (product.fit?.trim()) specRows.push({ label: "Fit", value: product.fit.replace(/_/g, " ") });
+                if (product.specifications?.collarType?.trim()) specRows.push({ label: "Collar", value: product.specifications.collarType.trim() });
+                if (product.specifications?.closureType?.trim()) specRows.push({ label: "Closure", value: product.specifications.closureType.trim() });
+                if (product.specifications?.pocketCount?.trim()) specRows.push({ label: "Pockets", value: product.specifications.pocketCount.trim() });
+                if (product.specifications?.lining?.trim()) specRows.push({ label: "Inner Lining", value: product.specifications.lining.trim() });
+                if (product.specifications?.sleeveType?.trim()) specRows.push({ label: "Sleeves", value: product.specifications.sleeveType.trim() });
+                if (product.specifications?.occasion?.trim()) specRows.push({ label: "Occasion", value: product.specifications.occasion.trim() });
+                if (product.specifications?.modelInfo?.trim()) specRows.push({ label: "Model", value: product.specifications.modelInfo.trim() });
+                if (product.countryOfOrigin?.trim()) specRows.push({ label: "Origin", value: product.countryOfOrigin.trim() });
+                if (selectedVariant?.sku) specRows.push({ label: "SKU", value: selectedVariant.sku });
 
-            {activeDetailsTab === "delivery" && (
-              <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-4 pt-2">
-                <div>
-                  <h4 className="font-sans text-xs uppercase font-bold text-on-surface tracking-wider mb-1">
-                    Shipping &amp; Delivery
-                  </h4>
-                  <p>
-                    Orders are dispatched within 24–48 hours. {formatFreeShippingRule(freeShippingThreshold)}; orders below that carry a flat ₹45 shipping fee. Metro delivery takes about 3–5 business days, non-metro 4–7 business days.
-                  </p>
-                </div>
-                <div>
-                  <h4 className="font-sans text-xs uppercase font-bold text-on-surface tracking-wider mb-1">
-                    7-Day Easy Returns &amp; Exchanges
-                  </h4>
-                  <p>
-                    7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a &apos;Size Exchange &amp; Returns&apos; support ticket.
-                  </p>
-                </div>
-              </div>
-            )}
+                if (specRows.length === 0) {
+                  return (
+                    <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm">
+                      Refer to the product description and Size Guide for garment measurements and styling details.
+                    </p>
+                  );
+                }
 
-            {activeDetailsTab === "care" && (
-              <div role="tabpanel" className="text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm pt-2">
+                return (
+                  <table className="w-full text-xs font-sans">
+                    <tbody className="divide-y divide-outline-variant/20">
+                      {specRows.map((row) => (
+                        <tr key={row.label}>
+                          <td className="py-2.5 pr-4 text-on-surface-variant uppercase font-semibold w-1/3 sm:w-1/4">
+                            {row.label}
+                          </td>
+                          <td className="py-2.5 text-on-surface font-semibold">{row.value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                );
+              })()}
+            </div>
+
+            <div
+              role="tabpanel"
+              hidden={activeDetailsTab !== "delivery"}
+              className={
+                activeDetailsTab === "delivery"
+                  ? "text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm space-y-4 pt-2"
+                  : "hidden"
+              }
+            >
+              <div>
+                <h4 className="font-sans text-xs uppercase font-bold text-on-surface tracking-wider mb-1">
+                  Shipping &amp; Delivery
+                </h4>
                 <p>
-                  Dry clean recommended to preserve the collar canvas fusing, shoulder posture, and textured weave of your Nehru jacket. Alternatively, gentle hand wash in cold water using mild liquid detergent is suitable. Always dry in shade and warm iron on the reverse side.
+                  Orders are dispatched within 24–48 hours. {formatFreeShippingRule(freeShippingThreshold)}; orders below that carry a flat ₹{Math.round(standardShippingFee).toLocaleString("en-IN")} shipping fee. Metro delivery takes about 3–5 business days, non-metro 4–7 business days.
                 </p>
               </div>
-            )}
+              <div>
+                <h4 className="font-sans text-xs uppercase font-bold text-on-surface tracking-wider mb-1">
+                  7-Day Easy Returns &amp; Exchanges
+                </h4>
+                <p>
+                  7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a &apos;Size Exchange &amp; Returns&apos; support ticket.
+                </p>
+              </div>
+            </div>
+
+            <div
+              role="tabpanel"
+              hidden={activeDetailsTab !== "care"}
+              className={
+                activeDetailsTab === "care"
+                  ? "text-xs sm:text-sm text-on-surface-variant leading-relaxed font-body-sm pt-2"
+                  : "hidden"
+              }
+            >
+              {Array.isArray(product.careInstructions) && product.careInstructions.length > 0 ? (
+                <ul className="list-disc list-inside space-y-1.5">
+                  {product.careInstructions.map((instruction, idx) => (
+                    <li key={idx}>{instruction}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>
+                  Gentle care recommended to preserve fabric structure and colour. Hand wash cold with mild detergent or dry clean; dry in shade and warm iron on reverse.
+                </p>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1371,7 +1448,7 @@ export function PDPClient({
               Frequently Asked Questions
             </h2>
             <p className="font-body-md text-xs sm:text-sm text-on-surface-variant mt-2 leading-relaxed">
-              Clear details regarding Nehru jacket chest measurements, sizing guidance, and encrypted payment options.
+              Clear details regarding chest measurements, sizing guidance, and encrypted payment options for {product.name}.
             </p>
           </div>
         </div>

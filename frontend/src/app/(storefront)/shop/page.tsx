@@ -79,7 +79,7 @@ export async function generateMetadata({
   }
 
   const canonicalPath = cat
-    ? `/shop?category=${encodeURIComponent(cat)}`
+    ? `/collections/${encodeURIComponent(cat)}`
     : theme
     ? `/shop?theme=${encodeURIComponent(theme)}`
     : "/shop";

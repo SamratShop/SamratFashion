@@ -4,6 +4,7 @@ import { InventoryTransaction, IInventoryTransaction } from "../../models/Invent
 import { StockReservation, StockReservationStatus, IStockReservation } from "../../models/StockReservation";
 import { IReturnRequest } from "../../models/ReturnRequest";
 import { AppError } from "../../utils/AppError";
+import { invalidateCatalogCache } from "../../controllers/catalogController";
 
 export interface SkuAllocation {
   productId: mongoose.Types.ObjectId;
@@ -318,6 +319,9 @@ export class InventoryAllocationService {
       }
     }
 
+    if (!options.session) {
+      invalidateCatalogCache("merchantFeed");
+    }
     return reservedDocs;
   }
 
@@ -366,6 +370,9 @@ export class InventoryAllocationService {
       }
     }
 
+    if (releasedCount > 0 && !options.session) {
+      invalidateCatalogCache("merchantFeed");
+    }
     return { releasedCount };
   }
 

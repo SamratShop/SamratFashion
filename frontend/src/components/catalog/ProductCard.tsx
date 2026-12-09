@@ -8,6 +8,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
+import { buildProductImageAlt, computeEffectiveSellingPrice } from "@/lib/seo";
 import { toast } from "sonner";
 import { FlyToTarget, createFlyFlight, type FlyFlightData } from "@/components/catalog/FlyToTarget";
 
@@ -242,7 +243,7 @@ export function ProductCard({
             <>
               <Image
                 src={activeSlide?.image || primaryImage}
-                alt={name}
+                alt={buildProductImageAlt({ productName: name, color: effectiveSelectedColor })}
                 fill
                 priority={priority}
                 loading={priority ? "eager" : "lazy"}
@@ -391,7 +392,7 @@ export function ProductCard({
             typeof defaultVariant?.additionalPrice === "number" && Number.isFinite(defaultVariant.additionalPrice)
               ? defaultVariant.additionalPrice
               : 0;
-          const displayPrice = Math.round(basePrice + additionalPrice);
+          const displayPrice = computeEffectiveSellingPrice(basePrice, additionalPrice, discount || 0);
           const displayMrp = mrp ? Math.round(mrp) : undefined;
           const discountPct =
             displayMrp && displayMrp > displayPrice

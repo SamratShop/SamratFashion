@@ -8,24 +8,12 @@ export enum ProductStatus {
   ARCHIVED = "ARCHIVED",
 }
 
-export interface IProductVariant {
-  _id?: mongoose.Types.ObjectId;
-  size?: string;
-  color?: string;
-  hexCode?: string;
-  sku: string;
-  stock: number;
-  additionalPrice: number;
-  images: string[];
-  isAvailable: boolean;
-  recentTxIds?: mongoose.Types.ObjectId[];
-  pendingTxIds?: mongoose.Types.ObjectId[];
-}
-
 export enum ProductFit {
   OVERSIZED = "OVERSIZED",
   RELAXED = "RELAXED",
   REGULAR = "REGULAR",
+  SLIM = "SLIM",
+  TAILORED = "TAILORED",
   BOXER = "BOXER",
 }
 
@@ -33,6 +21,20 @@ export enum ProductGender {
   UNISEX = "UNISEX",
   MEN = "MEN",
   WOMEN = "WOMEN",
+}
+
+export enum ProductAgeGroup {
+  ADULT = "adult",
+  KIDS = "kids",
+  TODDLER = "toddler",
+  INFANT = "infant",
+  NEWBORN = "newborn",
+}
+
+export enum ProductCondition {
+  NEW = "new",
+  REFURBISHED = "refurbished",
+  USED = "used",
 }
 
 export enum ProductPrintType {
@@ -64,14 +66,29 @@ export interface IProductVariant {
   color?: string;
   hexCode?: string;
   sku: string;
+  gtin?: string;
+  mpn?: string;
+  weightGrams?: number;
   stock: number;
   reorderThreshold?: number;
   warehouseLocation?: string;
   additionalPrice: number;
   images: string[];
+  imageAlts?: string[];
+  aiGeneratedImages?: boolean;
   isAvailable: boolean;
   recentTxIds?: mongoose.Types.ObjectId[];
   pendingTxIds?: mongoose.Types.ObjectId[];
+}
+
+export interface IProductSpecifications {
+  pocketCount?: string;
+  closureType?: string;
+  lining?: string;
+  occasion?: string;
+  modelInfo?: string;
+  collarType?: string;
+  sleeveType?: string;
 }
 
 export interface IProductOffer {
@@ -105,6 +122,20 @@ export interface IProduct extends Document {
   gsm?: number;
   fit?: ProductFit;
   gender?: ProductGender;
+  ageGroup?: ProductAgeGroup;
+  brand?: string;
+  material?: string;
+  pattern?: string;
+  condition?: ProductCondition;
+  sizeSystem?: string;
+  sizeType?: string;
+  googleProductCategory?: string;
+  productType?: string;
+  countryOfOrigin?: string;
+  weightGrams?: number;
+  imageAlts?: string[];
+  aiGeneratedImages?: boolean;
+  specifications?: IProductSpecifications;
   careInstructions?: string[];
   printTypes?: ProductPrintType[]; // Legacy/General print types enum
   printMethods?: string[]; // Specific Studio methods: 'DTG', 'SCREEN_PRINT', 'EMBROIDERY', 'DTF', 'VINYL'
@@ -128,11 +159,16 @@ const productVariantSchema = new Schema<IProductVariant>({
   color: { type: String, trim: true },
   hexCode: { type: String, trim: true },
   sku: { type: String, required: true, trim: true },
+  gtin: { type: String, trim: true },
+  mpn: { type: String, trim: true },
+  weightGrams: { type: Number, min: 0 },
   stock: { type: Number, required: true, default: 0, min: 0 },
   reorderThreshold: { type: Number, default: 5, min: 0 },
   warehouseLocation: { type: String, trim: true },
   additionalPrice: { type: Number, default: 0, min: 0 },
   images: [{ type: String }],
+  imageAlts: [{ type: String, trim: true }],
+  aiGeneratedImages: { type: Boolean, default: false },
   isAvailable: { type: Boolean, default: true },
   recentTxIds: [{ type: Schema.Types.ObjectId, ref: 'InventoryTransaction' }],
   pendingTxIds: [{ type: Schema.Types.ObjectId, ref: 'InventoryTransaction' }],
@@ -179,6 +215,28 @@ const productSchema = new Schema<IProduct>(
     gsm: { type: Number, min: 0 },
     fit: { type: String, enum: Object.values(ProductFit) },
     gender: { type: String, enum: Object.values(ProductGender) },
+    ageGroup: { type: String, enum: Object.values(ProductAgeGroup) },
+    brand: { type: String, trim: true },
+    material: { type: String, trim: true },
+    pattern: { type: String, trim: true },
+    condition: { type: String, enum: Object.values(ProductCondition), default: ProductCondition.NEW },
+    sizeSystem: { type: String, trim: true },
+    sizeType: { type: String, trim: true },
+    googleProductCategory: { type: String, trim: true },
+    productType: { type: String, trim: true },
+    countryOfOrigin: { type: String, trim: true },
+    weightGrams: { type: Number, min: 0 },
+    imageAlts: [{ type: String, trim: true }],
+    aiGeneratedImages: { type: Boolean, default: false },
+    specifications: {
+      pocketCount: { type: String, trim: true },
+      closureType: { type: String, trim: true },
+      lining: { type: String, trim: true },
+      occasion: { type: String, trim: true },
+      modelInfo: { type: String, trim: true },
+      collarType: { type: String, trim: true },
+      sleeveType: { type: String, trim: true },
+    },
     careInstructions: [{ type: String, trim: true }],
     printTypes: [{ type: String, enum: Object.values(ProductPrintType) }],
     printMethods: [{ type: String }],

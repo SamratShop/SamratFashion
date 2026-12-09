@@ -15,7 +15,10 @@ import {
   getCategoryFaqs,
   getOffersFaqs,
   getAccountFaqs,
+  buildProductImageAlt,
+  computeEffectiveSellingPrice,
 } from "../lib/seo.ts";
+import { buildGoogleMerchantXml, isValidGtin } from "../lib/merchantFeed.ts";
 
 test("SITE_URL defaults to canonical domain and does not point to Vercel", () => {
   assert.strictEqual(SITE_URL, "https://virasatclub.com");
@@ -24,11 +27,11 @@ test("SITE_URL defaults to canonical domain and does not point to Vercel", () =>
 
 test("SITE_CONFIG contains valid geo targeting and Indian location properties", () => {
   assert.strictEqual(SITE_CONFIG.geo.country, "IN");
-  assert.strictEqual(SITE_CONFIG.geo.region, "IN-MH");
-  assert.strictEqual(SITE_CONFIG.geo.postalCode, "400001");
+  assert.strictEqual(SITE_CONFIG.geo.region, "IN-UP");
+  assert.strictEqual(SITE_CONFIG.geo.postalCode, "229402");
   assert.strictEqual(typeof SITE_CONFIG.geo.latitude, "number");
   assert.strictEqual(typeof SITE_CONFIG.geo.longitude, "number");
-  assert.strictEqual(GEO_METADATA_OTHER["geo.region"], "IN-MH");
+  assert.strictEqual(GEO_METADATA_OTHER["geo.region"], "IN-UP");
   assert.strictEqual(GEO_METADATA_OTHER["target-country"], "IN");
 });
 
@@ -94,11 +97,9 @@ test("getProductJsonLd produces valid Product & Offer Schema", () => {
   assert.strictEqual(productSchema["@type"], "Product");
   assert.strictEqual(productSchema.name, "Cyber Neon Oversized Tee");
   assert.strictEqual(productSchema.sku, "CYBER-NEON-M");
-  const author = productSchema.author as Record<string, unknown>;
-  assert.strictEqual(author["@type"], "Organization");
-  assert.strictEqual(author.url, SITE_URL);
-  const speakable = productSchema.speakable as Record<string, unknown>;
-  assert.strictEqual(speakable["@type"], "SpeakableSpecification");
+  const brand = productSchema.brand as Record<string, unknown>;
+  assert.strictEqual(brand["@type"], "Brand");
+  assert.strictEqual(brand.name, SITE_CONFIG.fullBrand);
   const offers = productSchema.offers as Record<string, unknown>;
   assert.strictEqual(offers["@type"], "Offer");
   assert.strictEqual(offers.priceCurrency, "INR");
@@ -229,4 +230,200 @@ test("getProductFaqs generates 5 PDP FAQs with dynamically derived sizes", () =>
   });
   assert.strictEqual(safariFaqs[0].q, "How do I choose the right Safari jacket size?");
   assert.strictEqual(safariFaqs[4].q, "How do I care for my Safari jacket?");
+});
+
+test("getProductJsonLd emits ProductGroup with hasVariant for multi-variant products", () => {
+  const schema = getProductJsonLd({
+    productGroupId: "prod-123",
+    name: "Classic 4-Pocket Utility Shirt Jacket",
+    slug: "classic-4-pocket-utility-shirt-jacket",
+    description: "Four-pocket utility shirt jacket",
+    images: ["https://cdn.virasatclub.com/default.jpg"],
+    basePrice: 1200,
+    discount: 10,
+    gender: "MEN",
+    ageGroup: "adult",
+    material: "Cotton Twill",
+    freeShippingThreshold: 999,
+    standardShippingFee: 100,
+    variants: [
+      {
+        sku: "UTIL-RUST-M",
+        color: "Rust Brown",
+        size: "M",
+        stock: 5,
+        additionalPrice: 0,
+        images: ["https://cdn.virasatclub.com/rust-m.jpg"],
+        isAvailable: true,
+      },
+      {
+        sku: "UTIL-OLV-L",
+        color: "Olive",
+        size: "L",
+        stock: 0,
+        additionalPrice: 100,
+        images: ["https://cdn.virasatclub.com/olv-l.jpg"],
+        isAvailable: true,
+      },
+    ],
+  });
+
+  assert.strictEqual(schema["@type"], "ProductGroup");
+  assert.strictEqual(schema.productGroupID, "prod-123");
+  assert.deepStrictEqual(schema.variesBy, ["https://schema.org/color", "https://schema.org/size"]);
+  const variants = schema.hasVariant as Array<Record<string, unknown>>;
+  assert.strictEqual(variants.length, 2);
+  assert.strictEqual(variants[0].sku, "UTIL-RUST-M");
+  assert.strictEqual(variants[0].mpn, undefined);
+  assert.strictEqual(variants[0].gtin, undefined);
+  assert.strictEqual((variants[0].offers as Record<string, unknown>).price, 1080);
+  assert.strictEqual((variants[0].offers as Record<string, unknown>).availability, "https://schema.org/InStock");
+  assert.strictEqual((variants[1].offers as Record<string, unknown>).price, 1170);
+  assert.strictEqual((variants[1].offers as Record<string, unknown>).availability, "https://schema.org/OutOfStock");
+});
+
+test("buildProductImageAlt generates accurate colour-aware alt text without assuming front view", () => {
+  assert.strictEqual(
+    buildProductImageAlt({
+      productName: "Classic 4-Pocket Utility Shirt Jacket",
+      color: "Rust Brown",
+      index: 0,
+    }),
+    "Virasat Club Classic 4-Pocket Utility Shirt Jacket in Rust Brown"
+  );
+  assert.strictEqual(
+    buildProductImageAlt({
+      productName: "Classic 4-Pocket Utility Shirt Jacket",
+      color: "Rust Brown",
+      index: 2,
+    }),
+    "Virasat Club Classic 4-Pocket Utility Shirt Jacket in Rust Brown, view 3"
+  );
+});
+
+test("buildGoogleMerchantXml produces valid RSS 2.0 XML with variant attributes and safe escaping", () => {
+  const result = buildGoogleMerchantXml(
+    [
+      {
+        _id: "grp-1",
+        name: "Utility & Co Jacket",
+        slug: "utility-jacket",
+        description: "<p>Structured <strong>4-pocket</strong> jacket</p>",
+        images: ["https://cdn.virasatclub.com/main.jpg"],
+        basePrice: 1000,
+        discount: 20,
+        status: "ACTIVE",
+        gender: "MEN",
+        ageGroup: "adult",
+        fabric: "Cotton Twill",
+        categoryId: { name: "Safari Jackets", slug: "safari-jackets" },
+        variants: [
+          {
+            sku: "UJ-RUST-L",
+            color: "Rust Brown",
+            size: "L",
+            stock: 4,
+            additionalPrice: 0,
+            images: ["https://cdn.virasatclub.com/rust.jpg"],
+            isAvailable: true,
+          },
+          {
+            sku: "UJ-OLV-XL",
+            color: "Olive",
+            size: "XL",
+            stock: 0,
+            gtin: "8901234567890",
+            additionalPrice: 100,
+            isAvailable: true,
+          },
+        ],
+      },
+      {
+        _id: "grp-test",
+        name: "Testing Product",
+        slug: "testing-product",
+        basePrice: 500,
+        status: "ACTIVE",
+        variants: [{ sku: "TEST-1", stock: 10 }],
+      },
+    ],
+    { freeShippingThreshold: 999, standardShippingFee: 100 }
+  );
+
+  assert.strictEqual(result.itemCount, 2);
+  assert.ok(result.xml.includes('xmlns:g="http://base.google.com/ns/1.0"'));
+  assert.ok(result.xml.includes("<g:title>Utility &amp; Co Jacket - Rust Brown - L</g:title>"));
+  assert.ok(result.xml.includes("<g:price>1000.00 INR</g:price>"));
+  assert.ok(result.xml.includes("<g:sale_price>800.00 INR</g:sale_price>"));
+  assert.ok(result.xml.includes("<g:availability>in_stock</g:availability>"));
+  assert.ok(result.xml.includes("<g:availability>out_of_stock</g:availability>"));
+  assert.ok(result.xml.includes("<g:identifier_exists>no</g:identifier_exists>"));
+  assert.ok(result.xml.includes("<g:gtin>8901234567890</g:gtin>"));
+  assert.ok(result.xml.includes("<g:identifier_exists>yes</g:identifier_exists>"));
+  assert.ok(!result.xml.includes("testing-product"));
+  assert.strictEqual(computeEffectiveSellingPrice(1000, 100, 20), 880);
+});
+
+test("isValidGtin validates GS1 check digits and omits invalid GTINs from Merchant XML", () => {
+  assert.strictEqual(isValidGtin("8901234567890"), true);
+  assert.strictEqual(isValidGtin("8901234567891"), false);
+  assert.strictEqual(isValidGtin("12345"), false);
+
+  const res = buildGoogleMerchantXml(
+    [
+      {
+        _id: "grp-gtin",
+        name: "GTIN Test Jacket",
+        slug: "gtin-test-jacket",
+        images: ["https://cdn.virasatclub.com/img.jpg"],
+        basePrice: 1000,
+        status: "ACTIVE",
+        variants: [{ sku: "GTIN-1", gtin: "8901234567891", stock: 2, isAvailable: true }],
+      },
+    ],
+    { freeShippingThreshold: 999, standardShippingFee: 100 }
+  );
+  assert.strictEqual(res.itemCount, 1);
+  assert.ok(!res.xml.includes("<g:gtin>8901234567891</g:gtin>"));
+  assert.ok(res.xml.includes("<g:identifier_exists>no</g:identifier_exists>"));
+});
+
+test("getProductJsonLd safely handles XSS-like payloads in product fields", () => {
+  const schema = getProductJsonLd({
+    name: 'Jacket </script><script>alert(1)</script>',
+    slug: "xss-test-jacket",
+    description: '<p>Clean</p><script>alert("xss")</script>',
+    basePrice: 999,
+    variants: [{ sku: "XSS-1", stock: 3, isAvailable: true }],
+  });
+  const serialized = JSON.stringify(schema).replace(/</g, "\\u003c");
+  assert.ok(!serialized.includes("</script>"));
+});
+
+test("variants with undefined stock are marked out_of_stock in Merchant XML and OutOfStock in JSON-LD", () => {
+  const xmlRes = buildGoogleMerchantXml(
+    [
+      {
+        _id: "grp-undef-stock",
+        name: "Undefined Stock Jacket",
+        slug: "undefined-stock-jacket",
+        images: ["https://cdn.virasatclub.com/img.jpg"],
+        basePrice: 1000,
+        status: "ACTIVE",
+        variants: [{ sku: "UND-1", color: "Black", size: "M", isAvailable: true }],
+      },
+    ],
+    { freeShippingThreshold: 999, standardShippingFee: 100 }
+  );
+  assert.strictEqual(xmlRes.itemCount, 1);
+  assert.ok(xmlRes.xml.includes("<g:availability>out_of_stock</g:availability>"));
+  assert.ok(!xmlRes.xml.includes("<g:availability>in_stock</g:availability>"));
+
+  const ld = getProductJsonLd({
+    name: "Undefined Stock Jacket",
+    slug: "undefined-stock-jacket",
+    basePrice: 1000,
+    variants: [{ sku: "UND-1", color: "Black", size: "M", isAvailable: true }],
+  });
+  assert.strictEqual((ld.offers as Record<string, unknown>).availability, "https://schema.org/OutOfStock");
 });

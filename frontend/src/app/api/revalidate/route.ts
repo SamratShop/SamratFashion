@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
+import { clearMerchantFeedCache } from "@/lib/merchantFeedCache";
 
 const SLUG_PATTERN = /^[a-z0-9-]+$/i;
 
@@ -62,10 +63,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  clearMerchantFeedCache();
   revalidateTag("catalog", { expire: 0 });
   revalidateTag(`product:${slug}`, { expire: 0 });
   revalidatePath(`/shop/${slug}`);
   revalidatePath("/shop");
+  revalidatePath("/collections/[slug]", "page");
+  revalidatePath("/sitemap.xml");
+  revalidatePath("/feeds/google-merchant.xml");
   revalidatePath("/");
 
   return NextResponse.json({ success: true });

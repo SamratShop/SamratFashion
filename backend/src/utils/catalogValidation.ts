@@ -126,6 +126,9 @@ export const createCategorySchema = z.object({
   displayOrder: z.number().int().min(0).optional(),
   status: z.nativeEnum(CategoryStatus).optional(),
   seo: seoSchema,
+  googleProductCategory: z.string().max(250).optional(),
+  defaultGender: z.enum(["UNISEX", "MEN", "WOMEN"]).optional(),
+  defaultAgeGroup: z.enum(["adult", "kids", "toddler", "infant", "newborn"]).optional(),
 });
 
 export const updateCategorySchema = createCategorySchema.partial();
@@ -153,15 +156,36 @@ export const themeStatusSchema = z.object({
   status: z.nativeEnum(ThemeStatus),
 });
 
+export function isValidGtin(gtin: string): boolean {
+  const trimmed = gtin.trim();
+  if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(trimmed)) return false;
+  const digits = trimmed.split("").map(Number);
+  const checkDigit = digits[digits.length - 1];
+  let sum = 0;
+  for (let i = digits.length - 2, pos = 0; i >= 0; i--, pos++) {
+    sum += digits[i] * (pos % 2 === 0 ? 3 : 1);
+  }
+  const expected = (10 - (sum % 10)) % 10;
+  return checkDigit === expected;
+}
+
 // --- Product Validation ---
 export const productVariantSchema = z.object({
   size: z.string().optional(),
   color: z.string().optional(),
   hexCode: z.string().regex(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, "Invalid hex code").optional(),
   sku: z.string().min(1, "SKU is required"),
+  gtin: z
+    .string()
+    .refine((val) => val === "" || isValidGtin(val), "GTIN must be a valid 8, 12, 13, or 14-digit GS1 barcode")
+    .optional(),
+  mpn: z.string().max(70, "MPN too long").optional(),
+  weightGrams: z.number().min(0, "Weight cannot be negative").optional(),
   stock: z.number().int().min(0, "Stock cannot be negative"),
   additionalPrice: z.number().min(0, "Price cannot be negative").optional(),
   images: z.array(z.string().url("Must be a valid URL")).optional(),
+  imageAlts: z.array(z.string().max(250)).optional(),
+  aiGeneratedImages: z.boolean().optional(),
   isAvailable: z.boolean().optional(),
 });
 
@@ -199,8 +223,30 @@ export const createProductSchema = z.object({
   offers: z.array(productOfferSchema).optional(),
   fabric: z.string().max(100, "Fabric description too long").optional(),
   gsm: z.number().int().min(0, "GSM must be a non-negative integer").optional(),
-  fit: z.enum(["OVERSIZED", "RELAXED", "REGULAR", "BOXER"]).optional(),
+  fit: z.enum(["OVERSIZED", "RELAXED", "REGULAR", "SLIM", "TAILORED", "BOXER"]).optional(),
   gender: z.enum(["UNISEX", "MEN", "WOMEN"]).optional(),
+  ageGroup: z.enum(["adult", "kids", "toddler", "infant", "newborn"]).optional(),
+  brand: z.string().max(100).optional(),
+  material: z.string().max(150).optional(),
+  pattern: z.string().max(100).optional(),
+  condition: z.enum(["new", "refurbished", "used"]).optional(),
+  sizeSystem: z.string().max(20).optional(),
+  sizeType: z.string().max(40).optional(),
+  googleProductCategory: z.string().max(250).optional(),
+  productType: z.string().max(250).optional(),
+  countryOfOrigin: z.string().max(100).optional(),
+  weightGrams: z.number().min(0, "Weight cannot be negative").optional(),
+  imageAlts: z.array(z.string().max(250)).optional(),
+  aiGeneratedImages: z.boolean().optional(),
+  specifications: z.object({
+    pocketCount: z.string().max(100).optional(),
+    closureType: z.string().max(100).optional(),
+    lining: z.string().max(100).optional(),
+    occasion: z.string().max(150).optional(),
+    modelInfo: z.string().max(150).optional(),
+    collarType: z.string().max(100).optional(),
+    sleeveType: z.string().max(100).optional(),
+  }).optional(),
   careInstructions: z.array(z.string()).optional(),
   printTypes: z.array(z.enum(["DTG", "PU_PRINT", "EMBROIDERY", "SCREEN_PRINT"])).optional(),
   sizeGuideTable: z.array(sizeGuideRowSchema).optional(),

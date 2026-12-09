@@ -44,6 +44,111 @@ export const GEO_METADATA_OTHER = {
   "distribution": "global",
 };
 
+export function buildMerchantReturnPolicy() {
+  return {
+    "@type": "MerchantReturnPolicy",
+    applicableCountry: SITE_CONFIG.geo.country,
+    returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
+    merchantReturnDays: 7,
+    returnMethod: "https://schema.org/ReturnByMail",
+    returnFees: "https://schema.org/FreeReturn",
+  };
+}
+
+export function buildShippingDetails(options?: {
+  price?: number;
+  freeDelivery?: boolean;
+  freeShippingThreshold?: number;
+  standardShippingFee?: number;
+}) {
+  const threshold = options?.freeShippingThreshold ?? 999;
+  const standardFee = options?.standardShippingFee ?? 100;
+  const isFree =
+    options?.freeDelivery === true ||
+    threshold <= 0 ||
+    (typeof options?.price === "number" && options.price >= threshold);
+
+  return {
+    "@type": "OfferShippingDetails",
+    shippingRate: {
+      "@type": "MonetaryAmount",
+      value: String(isFree ? 0 : standardFee),
+      currency: "INR",
+    },
+    shippingDestination: {
+      "@type": "DefinedRegion",
+      addressCountry: SITE_CONFIG.geo.country,
+    },
+    deliveryTime: {
+      "@type": "ShippingDeliveryTime",
+      handlingTime: {
+        "@type": "QuantitativeValue",
+        minValue: 1,
+        maxValue: 2,
+        unitCode: "d",
+      },
+      transitTime: {
+        "@type": "QuantitativeValue",
+        minValue: 2,
+        maxValue: 5,
+        unitCode: "d",
+      },
+    },
+  };
+}
+
+function buildSellerOrganization() {
+  return {
+    "@type": "Organization",
+    "@id": `${SITE_URL}/#organization`,
+    name: SITE_CONFIG.name,
+    url: SITE_URL,
+    logo: `${SITE_URL}/logo.png`,
+  };
+}
+
+export function computeEffectiveSellingPrice(
+  basePrice: number,
+  additionalPrice = 0,
+  discount = 0
+): number {
+  const raw = Math.round(Number(basePrice || 0)) + Math.round(Number(additionalPrice || 0));
+  const pct = Number(discount || 0);
+  if (pct > 0 && pct <= 100) {
+    return Math.max(0, Math.round(raw * (1 - pct / 100)));
+  }
+  return Math.max(0, raw);
+}
+
+export function buildVariantUrl(slug: string, color?: string, size?: string): string {
+  const base = `${SITE_URL}/shop/${slug}`;
+  const params = new URLSearchParams();
+  if (color && color.trim()) params.set("color", color.trim());
+  if (size && size.trim()) params.set("size", size.trim());
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function buildProductImageAlt(params: {
+  productName: string;
+  brand?: string;
+  color?: string;
+  angle?: string;
+  index?: number;
+}): string {
+  const brandPrefix = params.brand?.trim() || SITE_CONFIG.name;
+  const baseName = params.productName.trim();
+  const hasBrand = baseName.toLowerCase().includes(brandPrefix.toLowerCase());
+  const titlePart = hasBrand ? baseName : `${brandPrefix} ${baseName}`;
+  const colorPart = params.color?.trim() ? ` in ${params.color.trim()}` : "";
+  const anglePart = params.angle?.trim()
+    ? `, ${params.angle.trim()}`
+    : typeof params.index === "number" && params.index > 0
+      ? `, view ${params.index + 1}`
+      : "";
+  return `${titlePart}${colorPart}${anglePart}`;
+}
+
 /**
  * Returns Schema.org JSON-LD for Organization & Local/Online Clothing Store.
  * Establishes Google Knowledge Graph entity and Indian geo-location trust.
@@ -90,41 +195,8 @@ export function getOrganizationJsonLd(
       areaServed: SITE_CONFIG.geo.country,
       availableLanguage: ["en", "hi"],
     },
-    hasMerchantReturnPolicy: {
-      "@type": "MerchantReturnPolicy",
-      applicableCountry: SITE_CONFIG.geo.country,
-      returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-      merchantReturnDays: 7,
-      returnMethod: "https://schema.org/ReturnByMail",
-      returnFees: "https://schema.org/FreeReturn",
-    },
-    shippingDetails: {
-      "@type": "OfferShippingDetails",
-      shippingRate: {
-        "@type": "MonetaryAmount",
-        value: "0",
-        currency: "INR",
-      },
-      shippingDestination: {
-        "@type": "DefinedRegion",
-        addressCountry: SITE_CONFIG.geo.country,
-      },
-      deliveryTime: {
-        "@type": "ShippingDeliveryTime",
-        handlingTime: {
-          "@type": "QuantitativeValue",
-          minValue: 1,
-          maxValue: 2,
-          unitCode: "d",
-        },
-        transitTime: {
-          "@type": "QuantitativeValue",
-          minValue: 2,
-          maxValue: 5,
-          unitCode: "d",
-        },
-      },
-    },
+    hasMerchantReturnPolicy: buildMerchantReturnPolicy(),
+    shippingDetails: buildShippingDetails({ price: 0, freeDelivery: true }),
     sameAs: [
       SITE_CONFIG.social.instagram,
       SITE_CONFIG.social.facebook,
@@ -192,22 +264,74 @@ export function getBreadcrumbJsonLd(items: Array<{ name: string; url: string }>)
   };
 }
 
+export interface ProductVariantJsonLdInput {
+  _id?: string;
+  sku?: string;
+  gtin?: string;
+  mpn?: string;
+  color?: string;
+  size?: string;
+  stock?: number;
+  additionalPrice?: number;
+  images?: string[];
+  isAvailable?: boolean;
+}
+
 export interface ProductJsonLdParams {
+  productGroupId?: string;
   name: string;
   slug: string;
   description?: string;
   images?: string[];
   basePrice: number;
   mrp?: number;
+  discount?: number;
   sku?: string;
+  gtin?: string;
+  mpn?: string;
+  brand?: string;
+  material?: string;
+  pattern?: string;
+  gender?: string;
+  ageGroup?: string;
+  condition?: "new" | "refurbished" | "used";
   categoryName?: string;
   averageRating?: number;
   reviewCount?: number;
   isAvailable?: boolean;
+  freeDelivery?: boolean;
+  freeShippingThreshold?: number;
+  standardShippingFee?: number;
+  variants?: ProductVariantJsonLdInput[];
+}
+
+function mapConditionToSchemaUrl(condition?: string): string {
+  if (condition === "refurbished") return "https://schema.org/RefurbishedCondition";
+  if (condition === "used") return "https://schema.org/UsedCondition";
+  return "https://schema.org/NewCondition";
+}
+
+function mapGenderToSchema(gender?: string): string | undefined {
+  const g = (gender || "").toUpperCase();
+  if (g === "MEN" || g === "MALE") return "https://schema.org/Male";
+  if (g === "WOMEN" || g === "FEMALE") return "https://schema.org/Female";
+  if (g === "UNISEX") return "unisex";
+  return undefined;
+}
+
+function buildAudience(gender?: string, ageGroup?: string) {
+  const mappedGender = mapGenderToSchema(gender);
+  if (!mappedGender && !ageGroup) return undefined;
+  return {
+    "@type": "PeopleAudience",
+    ...(mappedGender ? { suggestedGender: mappedGender } : {}),
+    ...(ageGroup ? { suggestedAgeGroup: ageGroup } : {}),
+  };
 }
 
 /**
- * Returns Schema.org JSON-LD for Product & Offers to qualify for Google Merchant & Rich Snippets.
+ * Returns Schema.org JSON-LD for ProductGroup (when multiple variants exist)
+ * or standalone Product & Offer for single-SKU/no-variant products.
  */
 export function getProductJsonLd(product: ProductJsonLdParams) {
   const productUrl = `${SITE_URL}/shop/${product.slug}`;
@@ -216,117 +340,202 @@ export function getProductJsonLd(product: ProductJsonLdParams) {
     .replace(/\s+/g, " ")
     .trim();
 
+  const productImages =
+    product.images && product.images.length > 0
+      ? product.images.map((img) => translateCloudinaryUrlToR2(img))
+      : [`${SITE_URL}/og-image.jpg`];
+
+  const brandName = product.brand?.trim() || SITE_CONFIG.fullBrand;
+  const conditionUrl = mapConditionToSchemaUrl(product.condition);
+  const audience = buildAudience(product.gender, product.ageGroup);
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  const hasMultipleVariants = variants.length > 1;
+
+  const aggregateRating =
+    typeof product.averageRating === "number" &&
+    product.averageRating > 0 &&
+    typeof product.reviewCount === "number" &&
+    product.reviewCount > 0
+      ? {
+          "@type": "AggregateRating",
+          ratingValue: product.averageRating,
+          reviewCount: product.reviewCount,
+          bestRating: 5,
+          worstRating: 1,
+        }
+      : undefined;
+
+  if (hasMultipleVariants) {
+    const groupId = product.productGroupId || product.slug;
+    const distinctColors = new Set(variants.map((v) => v.color?.trim().toLowerCase()).filter(Boolean));
+    const distinctSizes = new Set(variants.map((v) => v.size?.trim().toLowerCase()).filter(Boolean));
+    const variesBy: string[] = [];
+    if (distinctColors.size > 1 || (distinctColors.size === 1 && distinctSizes.size <= 1)) {
+      variesBy.push("https://schema.org/color");
+    }
+    if (distinctSizes.size > 1 || (distinctSizes.size === 1 && distinctColors.size <= 1)) {
+      variesBy.push("https://schema.org/size");
+    }
+    if (variesBy.length === 0) {
+      variesBy.push("https://schema.org/size");
+    }
+
+    const hasVariant = variants.map((v) => {
+      const variantUrl = buildVariantUrl(product.slug, v.color, v.size);
+      const effectivePrice = computeEffectiveSellingPrice(
+        product.basePrice,
+        v.additionalPrice || 0,
+        product.discount || 0
+      );
+      const variantInStock =
+        product.isAvailable !== false &&
+        v.isAvailable !== false &&
+        typeof v.stock === "number" &&
+        v.stock > 0;
+      const variantImages =
+        Array.isArray(v.images) && v.images.length > 0
+          ? v.images.map((img) => translateCloudinaryUrlToR2(img))
+          : productImages;
+
+      const variantNameParts = [product.name];
+      if (v.color?.trim()) variantNameParts.push(v.color.trim());
+      if (v.size?.trim()) variantNameParts.push(v.size.trim());
+
+      const variantNode: Record<string, unknown> = {
+        "@type": "Product",
+        "@id": `${variantUrl}#product`,
+        name: variantNameParts.join(" - "),
+        description: cleanDescription,
+        image: variantImages,
+        brand: {
+          "@type": "Brand",
+          name: brandName,
+        },
+        inProductGroupWithID: groupId,
+        isVariantOf: {
+          "@id": `${productUrl}#product-group`,
+        },
+        offers: {
+          "@type": "Offer",
+          url: variantUrl,
+          priceCurrency: "INR",
+          price: effectivePrice,
+          itemCondition: conditionUrl,
+          availability: variantInStock
+            ? "https://schema.org/InStock"
+            : "https://schema.org/OutOfStock",
+          seller: buildSellerOrganization(),
+          hasMerchantReturnPolicy: buildMerchantReturnPolicy(),
+          shippingDetails: buildShippingDetails({
+            price: effectivePrice,
+            freeDelivery: product.freeDelivery,
+            freeShippingThreshold: product.freeShippingThreshold,
+            standardShippingFee: product.standardShippingFee,
+          }),
+        },
+      };
+
+      if (v.sku?.trim()) variantNode.sku = v.sku.trim();
+      if (v.gtin?.trim()) variantNode.gtin = v.gtin.trim();
+      if (v.mpn?.trim()) variantNode.mpn = v.mpn.trim();
+      if (v.color?.trim()) variantNode.color = v.color.trim();
+      if (v.size?.trim()) variantNode.size = v.size.trim();
+      if (product.material?.trim()) variantNode.material = product.material.trim();
+      if (product.pattern?.trim()) variantNode.pattern = product.pattern.trim();
+      if (audience) variantNode.audience = audience;
+
+      return variantNode;
+    });
+
+    const groupSchema: Record<string, unknown> = {
+      "@context": "https://schema.org",
+      "@type": "ProductGroup",
+      "@id": `${productUrl}#product-group`,
+      productGroupID: groupId,
+      url: productUrl,
+      name: product.name,
+      description: cleanDescription,
+      image: productImages,
+      brand: {
+        "@type": "Brand",
+        name: brandName,
+      },
+      variesBy,
+      hasVariant,
+    };
+
+    if (product.categoryName) groupSchema.category = product.categoryName;
+    if (product.material?.trim()) groupSchema.material = product.material.trim();
+    if (product.pattern?.trim()) groupSchema.pattern = product.pattern.trim();
+    if (audience) groupSchema.audience = audience;
+    if (aggregateRating) groupSchema.aggregateRating = aggregateRating;
+
+    return groupSchema;
+  }
+
+  const singleVariant = variants[0];
+  const effectivePrice = computeEffectiveSellingPrice(
+    product.basePrice,
+    singleVariant?.additionalPrice || 0,
+    product.discount || 0
+  );
+  const singleAvailable =
+    product.isAvailable !== false &&
+    (!singleVariant ||
+      (singleVariant.isAvailable !== false &&
+        typeof singleVariant.stock === "number" &&
+        singleVariant.stock > 0));
+  const singleSku = singleVariant?.sku?.trim() || product.sku?.trim();
+
   const schema: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
     "@id": `${productUrl}#product`,
     name: product.name,
     image:
-      product.images && product.images.length > 0
-        ? product.images.map((img) => translateCloudinaryUrlToR2(img))
-        : [`${SITE_URL}/og-image.jpg`],
+      singleVariant?.images && singleVariant.images.length > 0
+        ? singleVariant.images.map((img) => translateCloudinaryUrlToR2(img))
+        : productImages,
     description: cleanDescription,
-    sku: product.sku || product.slug,
-    mpn: product.sku || product.slug,
     brand: {
       "@type": "Brand",
-      name: SITE_CONFIG.fullBrand,
-    },
-    author: {
-      "@type": "Organization",
-      "@id": `${SITE_URL}/#organization`,
-      name: SITE_CONFIG.name,
-      url: SITE_URL,
-    },
-    datePublished: "2026-01-15T00:00:00+05:30",
-    dateModified: "2026-11-21T00:00:00+05:30",
-    speakable: {
-      "@type": "SpeakableSpecification",
-      cssSelector: ["#pdp-product-title", "#pdp-lead-summary", ".faq-answer-snippet"],
+      name: brandName,
     },
     offers: {
       "@type": "Offer",
       "@id": `${productUrl}#offer`,
       url: productUrl,
       priceCurrency: "INR",
-      price: product.basePrice,
-      priceValidUntil: "2027-12-31",
-      itemCondition: "https://schema.org/NewCondition",
-      availability:
-        product.isAvailable !== false
-          ? "https://schema.org/InStock"
-          : "https://schema.org/OutOfStock",
-      seller: {
-        "@type": "Organization",
-        "@id": `${SITE_URL}/#organization`,
-        name: SITE_CONFIG.name,
-        url: SITE_URL,
-        logo: `${SITE_URL}/logo.png`,
-        description: SITE_CONFIG.description,
-        telephone: SITE_CONFIG.telephone,
-        email: SITE_CONFIG.email,
-        sameAs: [
-          SITE_CONFIG.social.instagram,
-          SITE_CONFIG.social.facebook,
-          SITE_CONFIG.social.twitter,
-        ],
-        contactPoint: {
-          "@type": "ContactPoint",
-          telephone: SITE_CONFIG.telephone,
-          contactType: "customer service",
-          areaServed: SITE_CONFIG.geo.country,
-          availableLanguage: ["en", "hi"],
-        },
-        address: {
-          "@type": "PostalAddress",
-          streetAddress: "Virasat Club Distribution Hub",
-          addressLocality: "Raebareli",
-          addressRegion: "Uttar Pradesh",
-          postalCode: SITE_CONFIG.geo.postalCode,
-          addressCountry: SITE_CONFIG.geo.country,
-        },
-      },
-      hasMerchantReturnPolicy: {
-        "@type": "MerchantReturnPolicy",
-        applicableCountry: SITE_CONFIG.geo.country,
-        returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-        merchantReturnDays: 7,
-        returnMethod: "https://schema.org/ReturnByMail",
-        returnFees: "https://schema.org/FreeReturn",
-      },
-      shippingDetails: {
-        "@type": "OfferShippingDetails",
-        shippingRate: {
-          "@type": "MonetaryAmount",
-          value: "0",
-          currency: "INR",
-        },
-        shippingDestination: {
-          "@type": "DefinedRegion",
-          addressCountry: SITE_CONFIG.geo.country,
-        },
-      },
+      price: effectivePrice,
+      itemCondition: conditionUrl,
+      availability: singleAvailable
+        ? "https://schema.org/InStock"
+        : "https://schema.org/OutOfStock",
+      seller: buildSellerOrganization(),
+      hasMerchantReturnPolicy: buildMerchantReturnPolicy(),
+      shippingDetails: buildShippingDetails({
+        price: effectivePrice,
+        freeDelivery: product.freeDelivery,
+        freeShippingThreshold: product.freeShippingThreshold,
+        standardShippingFee: product.standardShippingFee,
+      }),
     },
   };
 
-  if (product.categoryName) {
-    schema.category = product.categoryName;
+  if (singleSku) schema.sku = singleSku;
+  if (singleVariant?.gtin?.trim() || product.gtin?.trim()) {
+    schema.gtin = (singleVariant?.gtin || product.gtin)?.trim();
   }
-
-  if (
-    typeof product.averageRating === "number" &&
-    product.averageRating > 0 &&
-    typeof product.reviewCount === "number" &&
-    product.reviewCount > 0
-  ) {
-    schema.aggregateRating = {
-      "@type": "AggregateRating",
-      ratingValue: product.averageRating,
-      reviewCount: product.reviewCount,
-      bestRating: 5,
-      worstRating: 1,
-    };
+  if (singleVariant?.mpn?.trim() || product.mpn?.trim()) {
+    schema.mpn = (singleVariant?.mpn || product.mpn)?.trim();
   }
+  if (singleVariant?.color?.trim()) schema.color = singleVariant.color.trim();
+  if (singleVariant?.size?.trim()) schema.size = singleVariant.size.trim();
+  if (product.material?.trim()) schema.material = product.material.trim();
+  if (product.pattern?.trim()) schema.pattern = product.pattern.trim();
+  if (audience) schema.audience = audience;
+  if (product.categoryName) schema.category = product.categoryName;
+  if (aggregateRating) schema.aggregateRating = aggregateRating;
 
   return schema;
 }
@@ -542,9 +751,20 @@ export function getProductFaqs(product?: {
   const descriptor = `${product?.slug || ""} ${product?.name || ""} ${
     typeof product?.category === "string" ? product.category : product?.category?.slug || product?.category?.name || ""
   }`.toLowerCase();
-  const isSafari = /safari|modi|olive/.test(descriptor);
-  const isNehru = !isSafari && /nehru/.test(descriptor);
-  const garmentLabel = isSafari ? "Safari jacket" : isNehru ? "Nehru jacket" : "jacket";
+  const isSafari = /safari|modi|utility/.test(descriptor);
+  const isNehru = !isSafari && /nehru|coti/.test(descriptor);
+  const isWaistcoat = !isSafari && !isNehru && /waistcoat/.test(descriptor);
+  const categoryLabel =
+    typeof product?.category === "object" ? product?.category?.name?.trim() : typeof product?.category === "string" ? product.category.trim() : "";
+  const garmentLabel = isSafari
+    ? "Safari jacket"
+    : isNehru
+      ? "Nehru jacket"
+      : isWaistcoat
+        ? "waistcoat"
+        : categoryLabel
+          ? categoryLabel.toLowerCase().replace(/s$/, "")
+          : "garment";
 
   return [
     {

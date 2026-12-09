@@ -293,7 +293,28 @@ export default function ProductForm({ productId }: { productId?: string }) {
     fabric: "",
     gsm: 0,
     fit: "REGULAR",
-    gender: "UNISEX",
+    gender: "MEN",
+    ageGroup: "adult",
+    brand: "",
+    material: "",
+    pattern: "",
+    condition: "new",
+    sizeSystem: "IN",
+    sizeType: "regular",
+    googleProductCategory: "",
+    productType: "",
+    countryOfOrigin: "",
+    weightGrams: 0,
+    aiGeneratedImages: false,
+    specifications: {
+      pocketCount: "",
+      closureType: "",
+      lining: "",
+      occasion: "",
+      modelInfo: "",
+      collarType: "",
+      sleeveType: "",
+    },
     careInstructions: [] as string[],
     printTypes: [] as string[],
     sizeGuideTable: [] as Array<{ size: string; chest?: number; length?: number; shoulder?: number }>,
@@ -816,6 +837,27 @@ export default function ProductForm({ productId }: { productId?: string }) {
         gsm: Number(p.gsm) || 0,
         fit: p.fit || "REGULAR",
         gender: p.gender || "UNISEX",
+        ageGroup: p.ageGroup || "adult",
+        brand: p.brand || "",
+        material: p.material || "",
+        pattern: p.pattern || "",
+        condition: p.condition || "new",
+        sizeSystem: p.sizeSystem || "IN",
+        sizeType: p.sizeType || "regular",
+        googleProductCategory: p.googleProductCategory || "",
+        productType: p.productType || "",
+        countryOfOrigin: p.countryOfOrigin || "",
+        weightGrams: Number(p.weightGrams) || 0,
+        aiGeneratedImages: Boolean(p.aiGeneratedImages),
+        specifications: {
+          pocketCount: p.specifications?.pocketCount || "",
+          closureType: p.specifications?.closureType || "",
+          lining: p.specifications?.lining || "",
+          occasion: p.specifications?.occasion || "",
+          modelInfo: p.specifications?.modelInfo || "",
+          collarType: p.specifications?.collarType || "",
+          sleeveType: p.specifications?.sleeveType || "",
+        },
         careInstructions: Array.isArray(p.careInstructions) ? p.careInstructions : [],
         printTypes: Array.isArray(p.printTypes) ? p.printTypes : [],
         sizeGuideTable: Array.isArray(p.sizeGuideTable) ? p.sizeGuideTable : [],
@@ -939,6 +981,27 @@ export default function ProductForm({ productId }: { productId?: string }) {
       fabric: formData.fabric || undefined,
       fit: formData.fit || undefined,
       gender: formData.gender || undefined,
+      ageGroup: formData.ageGroup || undefined,
+      brand: formData.brand?.trim() || undefined,
+      material: formData.material?.trim() || undefined,
+      pattern: formData.pattern?.trim() || undefined,
+      condition: formData.condition || undefined,
+      sizeSystem: formData.sizeSystem?.trim() || undefined,
+      sizeType: formData.sizeType?.trim() || undefined,
+      googleProductCategory: formData.googleProductCategory?.trim() || undefined,
+      productType: formData.productType?.trim() || undefined,
+      countryOfOrigin: formData.countryOfOrigin?.trim() || undefined,
+      weightGrams: Number(formData.weightGrams || 0) > 0 ? Number(formData.weightGrams) : undefined,
+      aiGeneratedImages: Boolean(formData.aiGeneratedImages),
+      specifications: {
+        pocketCount: formData.specifications?.pocketCount?.trim() || undefined,
+        closureType: formData.specifications?.closureType?.trim() || undefined,
+        lining: formData.specifications?.lining?.trim() || undefined,
+        occasion: formData.specifications?.occasion?.trim() || undefined,
+        modelInfo: formData.specifications?.modelInfo?.trim() || undefined,
+        collarType: formData.specifications?.collarType?.trim() || undefined,
+        sleeveType: formData.specifications?.sleeveType?.trim() || undefined,
+      },
       careInstructions: formData.careInstructions.length > 0 ? formData.careInstructions : undefined,
       printTypes: formData.printTypes.length > 0 ? formData.printTypes : undefined,
       sizeGuideTable: formData.sizeGuideTable.length > 0 ? formData.sizeGuideTable.map(r => ({
@@ -2672,6 +2735,9 @@ export default function ProductForm({ productId }: { productId?: string }) {
                   <option value="REGULAR">Regular Fit</option>
                   <option value="TAILORED">Tailored Fit</option>
                   <option value="SLIM">Slim Fit</option>
+                  <option value="REGULAR">Regular Fit</option>
+                  <option value="TAILORED">Tailored Fit</option>
+                  <option value="SLIM">Slim Fit</option>
                   <option value="RELAXED">Relaxed Fit</option>
                   <option value="OVERSIZED">Oversized Fit</option>
                 </select>
@@ -2733,6 +2799,132 @@ export default function ProductForm({ productId }: { productId?: string }) {
                 }}
                 placeholder="e.g. Machine wash cold inside out, Do not iron directly on print, Line dry in shade"
               />
+            </div>
+
+            {/* Garment Specifications (PDP Table) */}
+            <div className="mt-6 pt-6 border-t border-outline-variant">
+              <h4 className="font-label-caps text-label-caps text-on-surface-variant mb-3 uppercase">Garment Specifications (Displayed on Product Page)</h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Pockets</label>
+                  <input
+                    type="text"
+                    className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    value={formData.specifications.pocketCount}
+                    onChange={(e) => setFormData({ ...formData, specifications: { ...formData.specifications, pocketCount: e.target.value } })}
+                    placeholder="e.g. 4 (2 chest flap, 2 lower)"
+                  />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Closure</label>
+                  <input
+                    type="text"
+                    className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    value={formData.specifications.closureType}
+                    onChange={(e) => setFormData({ ...formData, specifications: { ...formData.specifications, closureType: e.target.value } })}
+                    placeholder="e.g. 5-button placket"
+                  />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Inner Lining</label>
+                  <input
+                    type="text"
+                    className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    value={formData.specifications.lining}
+                    onChange={(e) => setFormData({ ...formData, specifications: { ...formData.specifications, lining: e.target.value } })}
+                    placeholder="e.g. Full Inner Satin Lining / Unlined"
+                  />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Collar Type</label>
+                  <input
+                    type="text"
+                    className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    value={formData.specifications.collarType}
+                    onChange={(e) => setFormData({ ...formData, specifications: { ...formData.specifications, collarType: e.target.value } })}
+                    placeholder="e.g. Mandarin / Bandhgala"
+                  />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Occasion</label>
+                  <input
+                    type="text"
+                    className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    value={formData.specifications.occasion}
+                    onChange={(e) => setFormData({ ...formData, specifications: { ...formData.specifications, occasion: e.target.value } })}
+                    placeholder="e.g. Festive & Formal Layering"
+                  />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Model Wearing</label>
+                  <input
+                    type="text"
+                    className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2 focus:outline-none focus:border-primary"
+                    value={formData.specifications.modelInfo}
+                    onChange={(e) => setFormData({ ...formData, specifications: { ...formData.specifications, modelInfo: e.target.value } })}
+                    placeholder="e.g. 6'1&quot; (185 cm) wearing size L"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Google Merchant Center & Discovery Attributes */}
+            <div className="mt-6 pt-6 border-t border-outline-variant">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h4 className="font-label-caps text-label-caps text-on-surface-variant uppercase">Google Merchant Center &amp; Feed Attributes</h4>
+                {(() => {
+                  const issues: string[] = [];
+                  if (!formData.gender) issues.push("Gender");
+                  if (!formData.ageGroup) issues.push("Age Group");
+                  if (!formData.fabric?.trim() && !formData.material?.trim()) issues.push("Fabric/Material");
+                  if (formData.variants.some((v) => !v.color?.trim() || !v.size?.trim())) issues.push("Variant Color/Size");
+                  if (issues.length === 0) {
+                    return <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Merchant Ready</span>;
+                  }
+                  return <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-amber-50 text-amber-800 border border-amber-200">Recommended: {issues.join(", ")}</span>;
+                })()}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Age Group</label>
+                  <select className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2" value={formData.ageGroup} onChange={(e) => setFormData({ ...formData, ageGroup: e.target.value })}>
+                    <option value="adult">Adult (13+ yrs)</option>
+                    <option value="kids">Kids (5–13 yrs)</option>
+                    <option value="toddler">Toddler (1–5 yrs)</option>
+                    <option value="infant">Infant (3–12 mos)</option>
+                    <option value="newborn">Newborn (0–3 mos)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Pattern</label>
+                  <input type="text" className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2" value={formData.pattern} onChange={(e) => setFormData({ ...formData, pattern: e.target.value })} placeholder="e.g. Solid, Textured, Jacquard" />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Country of Origin</label>
+                  <input type="text" className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2" value={formData.countryOfOrigin} onChange={(e) => setFormData({ ...formData, countryOfOrigin: e.target.value })} placeholder="e.g. India" />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Brand Override</label>
+                  <input type="text" className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2" value={formData.brand} onChange={(e) => setFormData({ ...formData, brand: e.target.value })} placeholder="Defaults to Virasat Club" />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Google Product Category</label>
+                  <input type="text" className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2" value={formData.googleProductCategory} onChange={(e) => setFormData({ ...formData, googleProductCategory: e.target.value })} placeholder="e.g. Apparel & Accessories > Clothing > Outerwear > Coats & Jackets" />
+                </div>
+                <div>
+                  <label className="block font-label-caps text-label-caps text-on-surface-variant mb-1.5 uppercase">Shipping Weight (grams)</label>
+                  <input type="number" min={0} className="w-full bg-surface text-on-surface font-body-md text-body-md border border-outline-variant rounded px-3 py-2" value={formData.weightGrams || ""} onChange={(e) => setFormData({ ...formData, weightGrams: Number(e.target.value) || 0 })} placeholder="e.g. 450" />
+                </div>
+              </div>
+              <label className="mt-4 flex items-center gap-2 cursor-pointer font-body-sm text-on-surface">
+                <input
+                  type="checkbox"
+                  checked={formData.aiGeneratedImages}
+                  onChange={(e) => setFormData({ ...formData, aiGeneratedImages: e.target.checked })}
+                  className="rounded text-primary focus:ring-primary border-outline-variant w-4 h-4 cursor-pointer"
+                />
+                <span>Product imagery includes AI-generated or AI-edited model photography (preserves IPTC DigitalSourceType metadata for Google Merchant Center compliance)</span>
+              </label>
             </div>
           </section>
 

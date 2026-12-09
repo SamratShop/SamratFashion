@@ -10,6 +10,7 @@ import {
   normalizeOrderNotificationEmails,
   saveStoreSettings,
 } from '../services/storeSettingsService';
+import { invalidateCatalogCache } from './catalogController';
 
 interface AuthRequest extends Request {
   user?: {
@@ -184,6 +185,7 @@ export const updateAdminStoreSettings = async (
     };
 
     const saved = await saveStoreSettings(settings, req.user?.id);
+    invalidateCatalogCache();
     const doc = await StoreSettings.findOne({ key: 'default' });
 
     if (doc) {

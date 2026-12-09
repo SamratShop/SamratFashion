@@ -1,129 +1,143 @@
 import { MetadataRoute } from "next";
-import { api } from "@/lib/api";
-import { getActiveCategories } from "@/lib/catalog";
+import { getActiveCategories, filterStorefrontCategories } from "@/lib/catalog";
 import { SITE_URL } from "@/lib/seo";
 import { translateCloudinaryUrlToR2 } from "@/lib/imageUtils";
+import { getServerApiBaseUrl } from "@/lib/serverApi";
+
+export const revalidate = 300;
+
+interface SitemapProductItem {
+  slug?: string;
+  name?: string;
+  status?: string;
+  updatedAt?: string;
+  createdAt?: string;
+  images?: string[];
+  variants?: Array<{ images?: string[] }>;
+}
+
+interface SitemapProductsResponse {
+  data?: {
+    items?: SitemapProductItem[];
+    products?: SitemapProductItem[];
+    hasNext?: boolean;
+  };
+}
+
+async function fetchAllActiveProductsForSitemap(): Promise<SitemapProductItem[]> {
+  const baseUrl = getServerApiBaseUrl();
+  const allItems: SitemapProductItem[] = [];
+  let page = 1;
+  let hasNext = true;
+  const maxPages = 100; // Up to 10,000 products per sitemap
+
+  while (hasNext && page <= maxPages) {
+    const res = await fetch(`${baseUrl}/catalog/products?page=${page}&limit=100`, {
+      next: { revalidate: 300, tags: ["catalog"] },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      throw new Error(`Sitemap products fetch failed with HTTP ${res.status} on page ${page}`);
+    }
+    const json = (await res.json()) as SitemapProductsResponse;
+    const items = json?.data?.items || json?.data?.products || [];
+    if (!Array.isArray(items) || items.length === 0) break;
+
+    allItems.push(...items);
+    hasNext = Boolean(json?.data?.hasNext);
+    page++;
+  }
+
+  return allItems;
+}
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = SITE_URL;
-  const now = new Date();
+  const seenUrls = new Set<string>();
+  const entries: MetadataRoute.Sitemap = [];
 
-  const staticRoutes: MetadataRoute.Sitemap = [
-    {
-      url: baseUrl,
-      lastModified: now,
-      changeFrequency: "daily",
-      priority: 1.0,
-    },
-    {
-      url: `${baseUrl}/shop`,
-      lastModified: now,
-      changeFrequency: "daily",
-      priority: 0.9,
-    },
-    {
-      url: `${baseUrl}/offers`,
-      lastModified: now,
-      changeFrequency: "daily",
-      priority: 0.8,
-    },
-    {
-      url: `${baseUrl}/support`,
-      lastModified: now,
-      changeFrequency: "weekly",
-      priority: 0.6,
-    },
-    {
-      url: `${baseUrl}/terms`,
-      lastModified: now,
-      changeFrequency: "monthly",
-      priority: 0.4,
-    },
-    {
-      url: `${baseUrl}/privacy`,
-      lastModified: now,
-      changeFrequency: "monthly",
-      priority: 0.4,
-    },
-    {
-      url: `${baseUrl}/shipping-returns`,
-      lastModified: now,
-      changeFrequency: "monthly",
-      priority: 0.4,
-    },
+  const pushEntry = (entry: MetadataRoute.Sitemap[number]) => {
+    if (seenUrls.has(entry.url)) return;
+    seenUrls.add(entry.url);
+    entries.push(entry);
+  };
+
+  // Static core routes (omit volatile `now` lastModified so Google only re-crawls on real changes)
+  const staticPaths: Array<{ path: string; changeFrequency: "daily" | "weekly" | "monthly"; priority: number }> = [
+    { path: "", changeFrequency: "daily", priority: 1.0 },
+    { path: "/shop", changeFrequency: "daily", priority: 0.9 },
+    { path: "/offers", changeFrequency: "daily", priority: 0.8 },
+    { path: "/support", changeFrequency: "weekly", priority: 0.6 },
+    { path: "/terms", changeFrequency: "monthly", priority: 0.4 },
+    { path: "/privacy", changeFrequency: "monthly", priority: 0.4 },
+    { path: "/shipping-returns", changeFrequency: "monthly", priority: 0.4 },
   ];
 
-  const FALLBACK_PRODUCTS = [
-    {
-      slug: "classic-mandarin-collar-textured-nehru-jacket",
-    },
-    {
-      slug: "classic-4-pocket-safari-style-modi-jacket",
-    },
-  ];
-
-  let productRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const res = await api.get("/catalog/products?limit=100");
-    const items = res.data?.data?.items || res.data?.data?.products || [];
-    if (Array.isArray(items) && items.length > 0) {
-      productRoutes = items
-        .filter((p: { slug?: string; name?: string; status?: string }) => {
-          if (!p.slug) return false;
-          if (p.slug === "testing-product") return false;
-          if (p.slug.startsWith("test-")) return false;
-          if (p.name && p.name.toLowerCase().includes("testing")) return false;
-          if (p.status && p.status !== "ACTIVE") return false;
-          return true;
-        })
-        .map((p: { slug: string; updatedAt?: string; createdAt?: string; images?: string[] }) => ({
-          url: `${baseUrl}/shop/${p.slug}`,
-          lastModified: p.updatedAt ? new Date(p.updatedAt) : p.createdAt ? new Date(p.createdAt) : now,
-          changeFrequency: "daily" as const,
-          priority: 0.8,
-          images:
-            p.images && p.images.length > 0
-              ? p.images.slice(0, 5).map((img) => translateCloudinaryUrlToR2(img))
-              : undefined,
-        }));
-    }
-  } catch (error) {
-    console.warn("Could not fetch catalog products during sitemap generation:", error);
+  for (const s of staticPaths) {
+    pushEntry({
+      url: `${baseUrl}${s.path}`,
+      changeFrequency: s.changeFrequency,
+      priority: s.priority,
+    });
   }
 
-  if (productRoutes.length === 0) {
-    productRoutes = FALLBACK_PRODUCTS.map((p) => ({
-      url: `${baseUrl}/shop/${p.slug}`,
-      lastModified: now,
-      changeFrequency: "daily" as const,
-      priority: 0.8,
-    }));
-  }
-
-  let categoryRoutes: MetadataRoute.Sitemap = [];
+  // Category landing pages (/collections/[slug])
   try {
-    const categories = await getActiveCategories();
-    if (Array.isArray(categories)) {
-      categoryRoutes = categories
-        .filter((c) => {
-          const slug = (c.slug || "").toLowerCase();
-          const hasProducts = typeof c.productCount !== "number" || c.productCount > 0;
-          return (
-            Boolean(slug) &&
-            hasProducts &&
-            !["custom-print", "custom-printing", "bulk-printing", "jersey", "corporate-jersey"].includes(slug)
-          );
-        })
-        .map((c) => ({
-          url: `${baseUrl}/shop?category=${encodeURIComponent(c.slug)}`,
-          lastModified: c.updatedAt ? new Date(c.updatedAt) : now,
-          changeFrequency: "weekly" as const,
-          priority: 0.7,
-        }));
+    const rawCategories = await getActiveCategories();
+    const categories = filterStorefrontCategories(rawCategories || []);
+    for (const c of categories) {
+      const slug = (c.slug || "").trim();
+      const hasProducts = typeof c.productCount !== "number" || c.productCount > 0;
+      if (!slug || !hasProducts) continue;
+      pushEntry({
+        url: `${baseUrl}/collections/${encodeURIComponent(slug)}`,
+        ...(c.updatedAt ? { lastModified: new Date(c.updatedAt) } : {}),
+        changeFrequency: "weekly",
+        priority: 0.8,
+      });
     }
   } catch (error) {
     console.warn("Could not fetch categories during sitemap generation:", error);
   }
 
-  return [...staticRoutes, ...categoryRoutes, ...productRoutes];
+  // All active products (paginated)
+  try {
+    const items = await fetchAllActiveProductsForSitemap();
+    for (const p of items) {
+      if (!p.slug) continue;
+      if (p.slug === "testing-product" || p.slug.startsWith("test-")) continue;
+      if (p.name && p.name.toLowerCase().includes("testing")) continue;
+      if (p.status && p.status !== "ACTIVE") continue;
+
+      const rawImages = [
+        ...(Array.isArray(p.images) ? p.images : []),
+        ...(Array.isArray(p.variants) ? p.variants.flatMap((v) => v.images || []) : []),
+      ];
+      const uniqueImages = Array.from(
+        new Set(
+          rawImages
+            .map((img) => translateCloudinaryUrlToR2(img))
+            .filter((img) => Boolean(img) && img.startsWith("https://"))
+        )
+      ).slice(0, 10);
+
+      const lastMod = p.updatedAt
+        ? new Date(p.updatedAt)
+        : p.createdAt
+          ? new Date(p.createdAt)
+          : undefined;
+
+      pushEntry({
+        url: `${baseUrl}/shop/${encodeURIComponent(p.slug)}`,
+        ...(lastMod ? { lastModified: lastMod } : {}),
+        changeFrequency: "daily",
+        priority: 0.8,
+        ...(uniqueImages.length > 0 ? { images: uniqueImages } : {}),
+      });
+    }
+  } catch (error) {
+    console.error("Could not fetch catalog products during sitemap generation:", error);
+  }
+
+  return entries;
 }
