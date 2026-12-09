@@ -12,7 +12,7 @@ import { useCartStore } from "@/store/useCartStore";
 import { useWishlistStore, isItemInWishlist } from "@/store/useWishlistStore";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import { stripProductDescriptionTags } from "@/lib/sanitizeHtml";
+import { stripProductDescriptionTags } from "@/lib/plainText";
 import { FlyToTarget, createFlyFlight, type FlyFlightData } from "@/components/catalog/FlyToTarget";
 import { MobileBackButton } from "@/components/ui/MobileBackButton";
 
