@@ -605,7 +605,6 @@ function resolveFallbackOrderItemImage(
   item: any,
   meta?: ProductOrderMetadata
 ): string | undefined {
-  if (item?.productImage) return item.productImage;
   if (!meta) return item?.productImage;
 
   const variants = Array.isArray(meta.variants) ? meta.variants : [];
@@ -614,25 +613,40 @@ function resolveFallbackOrderItemImage(
     ? variants.find((v) => String(v._id) === variantIdStr)
     : undefined;
 
-  if (matchedVariant?.images?.[0]) {
-    return matchedVariant.images[0];
-  }
+  let variantImages: string[] = Array.isArray(matchedVariant?.images)
+    ? matchedVariant.images.filter(Boolean)
+    : [];
 
-  const colorKey = (item?.selectedColor || matchedVariant?.color || "").trim().toLowerCase();
-  if (colorKey) {
-    const sameColor = variants.find(
-      (v) =>
-        v.color &&
-        v.color.trim().toLowerCase() === colorKey &&
-        Array.isArray(v.images) &&
-        v.images.length > 0
-    );
-    if (sameColor?.images?.[0]) {
-      return sameColor.images[0];
+  if (variantImages.length === 0) {
+    const colorKey = (item?.selectedColor || matchedVariant?.color || "").trim().toLowerCase();
+    if (colorKey) {
+      const sameColor = variants.find(
+        (v) =>
+          v.color &&
+          v.color.trim().toLowerCase() === colorKey &&
+          Array.isArray(v.images) &&
+          v.images.length > 0
+      );
+      if (sameColor?.images) {
+        variantImages = sameColor.images.filter(Boolean);
+      }
     }
   }
 
-  return meta.images?.[0] || item?.productImage;
+  const preferredVariantImage = variantImages[0];
+
+  // If no snapshot image was saved, use the ordered variant's first image (then product image)
+  if (!item?.productImage) {
+    return preferredVariantImage || meta.images?.[0] || item?.productImage;
+  }
+
+  // For non-customized orders, if the saved snapshot image isn't in the ordered variant's images
+  // (e.g. legacy orders that saved root product.images[0] or a deleted URL), prefer the variant's image.
+  if (!item?.isCustomized && preferredVariantImage && !variantImages.includes(item.productImage)) {
+    return preferredVariantImage;
+  }
+
+  return item.productImage;
 }
 
 function withItemSlugs<T extends { items?: unknown }>(
