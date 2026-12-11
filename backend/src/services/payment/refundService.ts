@@ -4,6 +4,7 @@ import { Order } from '../../models/Order';
 import { Payment, IPayment, IPaymentSettledRefund } from '../../models/Payment';
 import { PaymentAttempt } from '../../models/PaymentAttempt';
 import { Refund, IRefund } from '../../models/Refund';
+import { DuplicateCaptureRefund } from '../../models/DuplicateCaptureRefund';
 import { ReturnRequest, IReturnRequest } from '../../models/ReturnRequest';
 import { AuditLog } from '../../models/AuditLog';
 import { User } from '../../models/User';
@@ -4860,6 +4861,57 @@ export async function reconcileIncompleteRefundOperations(options: {
         continue;
       }
 
+      const canSafelyClearLateCaptureReconciliation = async (justSettledRefundId?: mongoose.Types.ObjectId): Promise<boolean> => {
+        const freshPay = await Payment.findById(lcPay._id);
+        if (!freshPay || (freshPay.pendingRefundAmount || 0) !== 0) return false;
+        if ((freshPay.refundedAmount || 0) !== freshPay.amount) return false;
+
+        const [allPayRefunds, conflictingAttempt, unresolvedDupRefund] = await Promise.all([
+          Refund.find({ paymentId: freshPay._id }),
+          PaymentAttempt.exists({
+            paymentId: freshPay._id,
+            $or: [
+              { failureCode: 'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED' },
+              {
+                status: 'CAPTURED',
+                razorpayPaymentId: { $exists: true, $nin: [null, '', capturedPaymentId] },
+              },
+            ],
+          }),
+          DuplicateCaptureRefund.exists({
+            paymentId: freshPay._id,
+            status: { $ne: 'PROCESSED' },
+          }),
+        ]);
+
+        if (conflictingAttempt || unresolvedDupRefund) return false;
+
+        const isRefundSettledOrJustSettled = (r: IRefund) =>
+          r.status === 'PROCESSED' &&
+          (r.accountingSettlementStatus === 'COMPLETED' ||
+            (justSettledRefundId !== undefined && r._id.toString() === justSettledRefundId.toString()));
+
+        const hasUnsettledOrInFlight = allPayRefunds.some(
+          (r: IRefund) =>
+            ['PENDING', 'PROCESSING', 'UNKNOWN'].includes(r.status) ||
+            (r.status === 'PROCESSED' && !isRefundSettledOrJustSettled(r))
+        );
+        if (hasUnsettledOrInFlight) return false;
+
+        const settledMatchingSum = allPayRefunds
+          .filter(
+            (r: IRefund) =>
+              isRefundSettledOrJustSettled(r) &&
+              r.razorpayPaymentId === capturedPaymentId
+          )
+          .reduce((sum: number, r: IRefund) => sum + r.amount, 0);
+
+        return (
+          settledMatchingSum === freshPay.amount &&
+          settledMatchingSum === (freshPay.refundedAmount || 0)
+        );
+      };
+
       const settledForCapture = await Refund.aggregate([
         {
           $match: {
@@ -4877,7 +4929,7 @@ export async function reconcileIncompleteRefundOperations(options: {
         lcPay.amount - alreadyAccounted - (lcPay.pendingRefundAmount || 0)
       );
       if (remainingRefundable <= 0) {
-        if ((lcPay.pendingRefundAmount || 0) === 0 && alreadyAccounted >= lcPay.amount) {
+        if (await canSafelyClearLateCaptureReconciliation()) {
           await Payment.updateOne(
             { _id: lcPay._id, reconciliationRequired: true },
             { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } }
@@ -4899,11 +4951,20 @@ export async function reconcileIncompleteRefundOperations(options: {
         actorId: lcOrder.userId.toString(),
         actorRole: 'SYSTEM',
       });
-      if (retriedRefund.status === 'PROCESSED') {
+      if (
+        retriedRefund.status === 'PROCESSED' &&
+        (await canSafelyClearLateCaptureReconciliation(retriedRefund._id))
+      ) {
         await Payment.updateOne(
           { _id: lcPay._id },
           { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } }
         );
+        if (retriedRefund.accountingSettlementStatus !== 'COMPLETED') {
+          await Refund.updateOne(
+            { _id: retriedRefund._id },
+            { $set: { accountingSettlementStatus: 'COMPLETED' } }
+          );
+        }
       }
       recoveredCount++;
     } catch (lcErr: unknown) {

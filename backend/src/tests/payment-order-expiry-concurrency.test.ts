@@ -1429,6 +1429,136 @@ async function run() {
         ).catch(() => {});
       }
     }
+
+    // ── 15. Reconciliation flag must NOT be cleared on over-refund, accounting mismatch, or incomplete settlement ──
+    {
+      // P5.15a: refundedAmount > amount (over-refunded)
+      const fOver = await createProductAndStaleOrder('OVER_REF', 10);
+      await Order.updateOne({ _id: fOver.order._id }, { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } });
+      await PaymentAttempt.updateOne(
+        { _id: fOver.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fOver.rzpPaymentId } }
+      );
+      await Payment.updateOne(
+        { _id: fOver.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fOver.rzpPaymentId,
+            refundedAmount: 1500, // exceeds captured 1200!
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fOver.rzpPaymentId} for expired order ${fOver.order.orderNumber}; refund required`,
+          },
+        }
+      );
+
+      // P5.15b: refund records disagree with Payment.refundedAmount (refundedAmount=1200, settledSum=800)
+      const fDisagree = await createProductAndStaleOrder('DISAGREE', 10);
+      await Order.updateOne({ _id: fDisagree.order._id }, { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } });
+      await PaymentAttempt.updateOne(
+        { _id: fDisagree.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fDisagree.rzpPaymentId } }
+      );
+      await Payment.updateOne(
+        { _id: fDisagree.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fDisagree.rzpPaymentId,
+            refundedAmount: 1200,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fDisagree.rzpPaymentId} for expired order ${fDisagree.order.orderNumber}; refund required`,
+          },
+        }
+      );
+      await Refund.create({
+        orderId: fDisagree.order._id,
+        paymentId: fDisagree.payment._id,
+        userId: fDisagree.order.userId,
+        amount: 800,
+        currency: 'INR',
+        status: 'PROCESSED',
+        accountingSettlementStatus: 'COMPLETED',
+        razorpayPaymentId: fDisagree.rzpPaymentId,
+        razorpayRefundId: `rfnd_disagree_${Date.now()}`,
+        initiatedBy: fDisagree.order.userId,
+        initiatedByRole: 'SYSTEM',
+        idempotencyKey: `disagree_${Date.now()}`,
+      });
+
+      // P5.15c: Refund settled at gateway but accountingSettlementStatus !== 'COMPLETED'
+      const fUnsettled = await createProductAndStaleOrder('UNSETTLED_ACC', 10);
+      await Order.updateOne({ _id: fUnsettled.order._id }, { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } });
+      await PaymentAttempt.updateOne(
+        { _id: fUnsettled.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fUnsettled.rzpPaymentId } }
+      );
+      await Payment.updateOne(
+        { _id: fUnsettled.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fUnsettled.rzpPaymentId,
+            refundedAmount: 1200,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fUnsettled.rzpPaymentId} for expired order ${fUnsettled.order.orderNumber}; refund required`,
+          },
+        }
+      );
+      await Refund.create({
+        orderId: fUnsettled.order._id,
+        paymentId: fUnsettled.payment._id,
+        userId: fUnsettled.order.userId,
+        amount: 1200,
+        currency: 'INR',
+        status: 'PROCESSED',
+        accountingSettlementStatus: 'RECONCILIATION_REQUIRED',
+        razorpayPaymentId: fUnsettled.rzpPaymentId,
+        razorpayRefundId: `rfnd_unsettled_${Date.now()}`,
+        initiatedBy: fUnsettled.order.userId,
+        initiatedByRole: 'SYSTEM',
+        idempotencyKey: `unsettled_${Date.now()}`,
+      });
+
+      const lock15 = `TEST_P515_LOCK_${Date.now()}`;
+      createdLockNames.push(lock15);
+      const lease15 = await RecoveryCoordinatorService.acquireWorkerLease(lock15, 'p515-worker', 30_000);
+      const fence15 = {
+        lockName: lock15,
+        ownerId: 'p515-worker',
+        fencingToken: lease15.fencingToken!,
+        leaseDurationMs: 30_000,
+      };
+      try {
+        await reconcileIncompleteRefundOperations({
+          fenceContext: fence15,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(fence15, fn),
+        });
+        const [pOverAfter, pDisagreeAfter, pUnsettledAfter] = await Promise.all([
+          Payment.findById(fOver.payment._id),
+          Payment.findById(fDisagree.payment._id),
+          Payment.findById(fUnsettled.payment._id),
+        ]);
+        check(
+          pOverAfter?.reconciliationRequired === true,
+          `P5.15a Over-refunded Payment (refundedAmount > amount) keeps reconciliationRequired=true (recon=${pOverAfter?.reconciliationRequired})`
+        );
+        check(
+          pDisagreeAfter?.reconciliationRequired === true,
+          `P5.15b Accounting mismatch (refundedAmount=1200 vs settledSum=800) keeps reconciliationRequired=true (recon=${pDisagreeAfter?.reconciliationRequired})`
+        );
+        check(
+          pUnsettledAfter?.reconciliationRequired === true,
+          `P5.15c Incomplete accounting settlement keeps reconciliationRequired=true (recon=${pUnsettledAfter?.reconciliationRequired})`
+        );
+      } finally {
+        await RecoveryCoordinatorService.releaseWorkerLease(
+          lock15,
+          'p515-worker',
+          lease15.fencingToken!
+        ).catch(() => {});
+      }
+    }
   } finally {
     if (createdWebhookEventIds.length > 0) {
       await WebhookEvent.deleteMany({ eventId: { $in: createdWebhookEventIds } });
