@@ -33,7 +33,7 @@ import {
   GatewayPaymentVerification,
 } from '../services/orderExpiryService';
 import { processPaymentSuccess } from '../services/payment/paymentProcessor';
-import { reconcileIncompleteRefundOperations } from '../services/payment/refundService';
+import { reconcileIncompleteRefundOperations, settleOfflineRefund } from '../services/payment/refundService';
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
 import { isTransactionSupported } from '../services/coupon/couponReservationService';
 import { RecoveryCoordinatorService } from '../services/recovery/recoveryCoordinatorService';
@@ -1781,6 +1781,168 @@ async function run() {
           lock16,
           'p516-worker',
           lease16.fencingToken!
+        ).catch(() => {});
+      }
+    }
+
+    // ── 17. Offline manual refund (CASH): no false Razorpay reconciliation error/flag, while real offline mismatches are still detected ──
+    {
+      const uid17 = new mongoose.Types.ObjectId();
+      const offOrder = await Order.create({
+        orderNumber: `ORD-OFF-${Date.now()}`,
+        userId: uid17,
+        items: [],
+        subtotal: 990,
+        total: 990,
+        currency: 'INR',
+        status: 'CANCELLED',
+        paymentStatus: 'PAID',
+        shippingAddress: {
+          fullName: 'Offline Test',
+          phone: '+919876543210',
+          addressLine1: '1 Street',
+          city: 'Delhi',
+          state: 'Delhi',
+          postalCode: '110001',
+          country: 'IN',
+        },
+      });
+      createdOrderIds.push(offOrder._id);
+      const offPay = await Payment.create({
+        orderId: offOrder._id,
+        userId: uid17,
+        amount: 990,
+        currency: 'INR',
+        status: 'CAPTURED',
+        provider: 'CASH',
+        isOffline: true,
+        refundedAmount: 0,
+        pendingRefundAmount: 990,
+        refundReservations: [],
+        settledRefunds: [],
+      });
+      const offRef = await Refund.create({
+        orderId: offOrder._id,
+        paymentId: offPay._id,
+        userId: uid17,
+        amount: 990,
+        currency: 'INR',
+        status: 'PENDING',
+        refundMode: 'OFFLINE_MANUAL',
+        manualPaymentMode: 'CASH',
+        submissionState: 'INTENT_CREATED',
+        accountingSettlementStatus: 'PENDING',
+        autoSubmitOnRecovery: false,
+        initiatedBy: uid17,
+        initiatedByRole: 'ADMIN',
+      });
+
+      // Legitimate offline inconsistency fixture: pendingRefundAmount=990 with 0 active refunds
+      const offBadOrder = await Order.create({
+        orderNumber: `ORD-OFF-BAD-${Date.now()}`,
+        userId: uid17,
+        items: [],
+        subtotal: 990,
+        total: 990,
+        currency: 'INR',
+        status: 'CANCELLED',
+        paymentStatus: 'PAID',
+        shippingAddress: {
+          fullName: 'Offline Bad Test',
+          phone: '+919876543210',
+          addressLine1: '1 Street',
+          city: 'Delhi',
+          state: 'Delhi',
+          postalCode: '110001',
+          country: 'IN',
+        },
+      });
+      createdOrderIds.push(offBadOrder._id);
+      const offBadPay = await Payment.create({
+        orderId: offBadOrder._id,
+        userId: uid17,
+        amount: 990,
+        currency: 'INR',
+        status: 'CAPTURED',
+        provider: 'CASH',
+        isOffline: true,
+        refundedAmount: 0,
+        pendingRefundAmount: 990,
+        refundReservations: [],
+        settledRefunds: [],
+      });
+
+      const lock17 = `TEST_P517_LOCK_${Date.now()}`;
+      createdLockNames.push(lock17);
+      const lease17 = await RecoveryCoordinatorService.acquireWorkerLease(lock17, 'p517-worker', 30_000);
+      const fence17 = {
+        lockName: lock17,
+        ownerId: 'p517-worker',
+        fencingToken: lease17.fencingToken!,
+        leaseDurationMs: 30_000,
+      };
+      try {
+        await reconcileIncompleteRefundOperations({
+          fenceContext: fence17,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(fence17, fn),
+        });
+
+        const [offPay1, offRef1, offBadPay1] = await Promise.all([
+          Payment.findById(offPay._id),
+          Refund.findById(offRef._id),
+          Payment.findById(offBadPay._id),
+        ]);
+
+        check(
+          offPay1?.reconciliationRequired === false &&
+            !offPay1?.reconciliationReason &&
+            !offRef1?.lastReconciliationError &&
+            offRef1?.status === 'PENDING' &&
+            offPay1?.pendingRefundAmount === 990,
+          `P5.17a PENDING OFFLINE_MANUAL (CASH) refund is not flagged by Razorpay reservation/gateway checks (recon=${offPay1?.reconciliationRequired}, err=${offRef1?.lastReconciliationError})`
+        );
+
+        await settleOfflineRefund({
+          orderId: offOrder._id.toString(),
+          refundId: offRef._id.toString(),
+          paymentMode: 'CASH',
+          referenceId: `CASH_REF_${Date.now()}`,
+          actorId: uid17.toString(),
+          actorRole: 'ADMIN',
+        });
+
+        await reconcileIncompleteRefundOperations({
+          fenceContext: fence17,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(fence17, fn),
+        });
+
+        const [offPay2, offRef2, offRefCount2] = await Promise.all([
+          Payment.findById(offPay._id),
+          Refund.findById(offRef._id),
+          Refund.countDocuments({ paymentId: offPay._id }),
+        ]);
+
+        check(
+          offPay2?.status === 'REFUNDED' &&
+            offPay2?.refundedAmount === 990 &&
+            offPay2?.pendingRefundAmount === 0 &&
+            offPay2?.reconciliationRequired === false &&
+            offRef2?.status === 'PROCESSED' &&
+            offRef2?.accountingSettlementStatus === 'COMPLETED' &&
+            offRefCount2 === 1,
+          `P5.17b Settled OFFLINE_MANUAL (CASH) refund stays clean across recovery cycles with zero duplicates (status=${offPay2?.status}, recon=${offPay2?.reconciliationRequired}, count=${offRefCount2})`
+        );
+
+        check(
+          offBadPay1?.reconciliationRequired === true &&
+            Boolean(offBadPay1?.reconciliationReason?.includes('exceeds')),
+          `P5.17c Legitimate offline pendingBalance mismatch without active refund is still detected (recon=${offBadPay1?.reconciliationRequired})`
+        );
+      } finally {
+        await RecoveryCoordinatorService.releaseWorkerLease(
+          lock17,
+          'p517-worker',
+          lease17.fencingToken!
         ).catch(() => {});
       }
     }

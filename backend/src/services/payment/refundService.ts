@@ -4414,6 +4414,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   await runSection('staleProcessingRefunds', async () => {
     const staleRefunds = await Refund.find({
     status: 'PROCESSING',
+    refundMode: { $ne: 'OFFLINE_MANUAL' },
     updatedAt: { $lt: staleThreshold },
     $or: [
       { submissionClaimExpiresAt: { $exists: false } },
@@ -4582,6 +4583,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   await runSection('inDoubtRefunds', async () => {
     const eligibleInDoubtRefunds = await Refund.find({
     status: { $in: ['UNKNOWN', 'PENDING'] },
+    refundMode: { $ne: 'OFFLINE_MANUAL' },
     $or: [
       { nextReconcileAt: { $exists: false } },
       { nextReconcileAt: null },
@@ -4648,6 +4650,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   await runSection('unsettledTerminalRefunds', async () => {
     const unsettledFilter: Record<string, unknown> = {
     status: { $in: ['PROCESSED', 'FAILED'] },
+    refundMode: { $ne: 'OFFLINE_MANUAL' },
     accountingSettlementStatus: { $in: ['PENDING', 'PROCESSING'] },
     $or: [
       { nextSettlementRetryAt: { $exists: false } },
@@ -5171,12 +5174,17 @@ export async function reconcileIncompleteRefundOperations(options: {
       status: { $in: ['PENDING', 'PROCESSING', 'UNKNOWN'] }
     });
 
+    const onlineActiveRefunds = activeRefunds.filter(r => r.refundMode !== 'OFFLINE_MANUAL');
+    const offlineActiveRefunds = activeRefunds.filter(r => r.refundMode === 'OFFLINE_MANUAL');
+
     const pendingReservations = (p.refundReservations || []).filter(r => r.status === 'PENDING');
     const activePendingSum = pendingReservations.reduce((sum, r) => sum + (r.amount || 0), 0);
+    const offlineActiveSum = offlineActiveRefunds.reduce((sum, r) => sum + (r.amount || 0), 0);
+    const expectedPendingTotal = activePendingSum + offlineActiveSum;
     const pendingBalance = p.pendingRefundAmount || 0;
 
-    // Find active refunds lacking reservations
-    const unreservedActive = activeRefunds.filter(actRef =>
+    // Find active online refunds lacking reservations (OFFLINE_MANUAL refunds do not use refundReservations)
+    const unreservedActive = onlineActiveRefunds.filter(actRef =>
       !pendingReservations.some(
         r => r.reservationId === actRef._id.toString() || (r.refundId && r.refundId.toString() === actRef._id.toString())
       )
@@ -5190,13 +5198,19 @@ export async function reconcileIncompleteRefundOperations(options: {
       );
     }
 
-    if (pendingBalance > activePendingSum + 0.01) {
+    if (pendingBalance > expectedPendingTotal + 0.01) {
       reasons.push(
-        `Aggregate pending balance ₹${pendingBalance.toFixed(2)} exceeds sum of active reservations ₹${activePendingSum.toFixed(2)}`
+        `Aggregate pending balance ₹${pendingBalance.toFixed(2)} exceeds sum of active reservations/offline refunds ₹${expectedPendingTotal.toFixed(2)}`
       );
-    } else if (activePendingSum > pendingBalance + 0.01) {
+    } else if (expectedPendingTotal > pendingBalance + 0.01) {
       reasons.push(
-        `Sum of active reservations ₹${activePendingSum.toFixed(2)} exceeds aggregate pending balance ₹${pendingBalance.toFixed(2)}`
+        `Sum of active reservations/offline refunds ₹${expectedPendingTotal.toFixed(2)} exceeds aggregate pending balance ₹${pendingBalance.toFixed(2)}`
+      );
+    }
+
+    if ((p.refundedAmount || 0) > (p.amount || 0) + 0.01) {
+      reasons.push(
+        `Refunded amount ₹${(p.refundedAmount || 0).toFixed(2)} exceeds captured payment amount ₹${(p.amount || 0).toFixed(2)}`
       );
     }
 
