@@ -207,7 +207,7 @@ async function runUploadSecurityTests() {
         buffer: validPngBuffer,
         size: validPngBuffer.length,
       },
-      user: { id: "admin_123", role: "ADMIN" },
+      user: { id: "507f1f77bcf86cd799439011", role: "ADMIN" },
     } as unknown as Request;
     const adminCampaignRes = createMockRes();
 
@@ -228,7 +228,7 @@ async function runUploadSecurityTests() {
         buffer: svgContent,
         size: svgContent.length,
       },
-      user: { id: "admin_123", role: "ADMIN" },
+      user: { id: "507f1f77bcf86cd799439011", role: "ADMIN" },
     } as unknown as Request;
     const svgProductRes = createMockRes();
 

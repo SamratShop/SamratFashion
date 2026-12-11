@@ -611,6 +611,8 @@ export const processPaymentSuccess = async (
   const previouslyRecordedPaymentId = attempt.razorpayPaymentId;
   const isSameAlreadyCapturedPayment = Boolean(
     razorpayPaymentId &&
+    order.status !== 'CANCELLED' &&
+    order.status !== 'EXPIRED' &&
     attempt.status === 'CAPTURED' &&
     !attempt.failureCode &&
     previouslyRecordedPaymentId === razorpayPaymentId &&
@@ -620,6 +622,26 @@ export const processPaymentSuccess = async (
   );
   if (isSameAlreadyCapturedPayment) {
     return { order, attempt, success: true };
+  }
+
+  const isSameClosedOrderLateCapture = Boolean(
+    razorpayPaymentId &&
+    (order.status === 'CANCELLED' || order.status === 'EXPIRED') &&
+    attempt.status === 'CAPTURED' &&
+    !attempt.failureCode &&
+    previouslyRecordedPaymentId === razorpayPaymentId &&
+    existingPayment &&
+    existingPayment.razorpayPaymentId === razorpayPaymentId &&
+    (existingPayment.status === 'CAPTURED' || existingPayment.status === 'REFUNDED')
+  );
+  if (isSameClosedOrderLateCapture) {
+    return {
+      order,
+      attempt,
+      success: false,
+      reconciliationRequired: Boolean(existingPayment?.reconciliationRequired),
+      reason: 'ORDER_CANCELLED',
+    };
   }
 
   const hasCaptureRefundConflict = async (): Promise<boolean> => {
@@ -951,13 +973,8 @@ export const processPaymentSuccess = async (
         }
         await recordCapturedPayment(updatedDirectAttempt, order, razorpayPaymentId, {
           session: directSession,
+          reconciliationReason: `Captured payment ${razorpayPaymentId} for ${order.status.toLowerCase()} order ${order.orderNumber}; refund required`,
         });
-        await Order.updateOne(
-          { _id: order._id },
-          { $set: { paymentStatus: 'PAID' } },
-          { session: directSession || undefined }
-        );
-        order.paymentStatus = 'PAID';
         attempt.status = updatedDirectAttempt.status;
         attempt.razorpayPaymentId = updatedDirectAttempt.razorpayPaymentId;
         attempt.failureCode = undefined;
@@ -988,27 +1005,35 @@ export const processPaymentSuccess = async (
       }
 
       if (razorpayPaymentId) {
-        try {
-          await createInternalRefund({
-            orderId: order._id.toString(),
-            operationId: `late_capture_${attempt._id}`,
-            amount: order.total,
-            reason: `AUTO_REFUND_LATE_CAPTURE_${order.status}`,
-            actorId: order.userId.toString(),
-            actorRole: 'SYSTEM',
-          });
-          console.warn(`[PAYMENT PROCESSOR] Auto-refund initiated for late capture on closed order ${order._id} (${order.status})`);
-        } catch (refundErr: unknown) {
-          console.error(`[PAYMENT PROCESSOR] Auto-refund error for late capture on closed order ${order._id}:`, refundErr);
-          await Payment.updateOne(
-            { orderId: order._id },
-            {
-              $set: {
-                reconciliationRequired: true,
-                reconciliationReason: `Auto-refund for late-capture ${order.status.toLowerCase()} order ${order._id} requires attention: ${refundErr instanceof Error ? refundErr.message : String(refundErr)}`,
-              },
-            }
-          );
+        const triggerClosedOrderAutoRefund = async () => {
+          try {
+            await createInternalRefund({
+              orderId: order._id.toString(),
+              operationId: `late_capture_${attempt._id}`,
+              amount: order.total,
+              reason: `AUTO_REFUND_LATE_CAPTURE_${order.status}`,
+              actorId: order.userId.toString(),
+              actorRole: 'SYSTEM',
+            });
+            console.warn(`[PAYMENT PROCESSOR] Auto-refund initiated for late capture on closed order ${order._id} (${order.status})`);
+          } catch (refundErr: unknown) {
+            console.error(`[PAYMENT PROCESSOR] Auto-refund error for late capture on closed order ${order._id}:`, refundErr);
+            await Payment.updateOne(
+              { orderId: order._id },
+              {
+                $set: {
+                  reconciliationRequired: true,
+                  reconciliationReason: `Captured payment ${razorpayPaymentId} for ${order.status.toLowerCase()} order ${order.orderNumber}; auto-refund requires attention: ${refundErr instanceof Error ? refundErr.message : String(refundErr)}`,
+                },
+              }
+            );
+          }
+        };
+
+        if (session?.inTransaction()) {
+          registerPostCommitHook(session, triggerClosedOrderAutoRefund);
+        } else {
+          await triggerClosedOrderAutoRefund();
         }
       }
     }

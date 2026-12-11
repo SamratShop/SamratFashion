@@ -125,9 +125,10 @@ async function createStaleOrder(params: {
   createdOrderIds.push(order._id);
 
   const staleness = params.ageMs ?? ORDER_EXPIRY_MS + 5 * 60 * 1000;
+  const backdated = new Date(Date.now() - staleness);
   await Order.collection.updateOne(
     { _id: order._id },
-    { $set: { updatedAt: new Date(Date.now() - staleness) } }
+    { $set: { createdAt: backdated, updatedAt: backdated } }
   );
   return order;
 }
