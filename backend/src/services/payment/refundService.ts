@@ -4816,7 +4816,7 @@ export async function reconcileIncompleteRefundOperations(options: {
     reconciliationRequired: true,
     $or: [
       { reconciliationReason: /late-capture/i },
-      { reconciliationReason: /Captured payment .* for (expired|cancelled) order .*; refund required/i },
+      { reconciliationReason: /Captured payment .* for (expired|cancelled) order .*; (?:refund required|auto-refund requires attention)/i },
     ],
   }).limit(20);
 
@@ -4825,23 +4825,76 @@ export async function reconcileIncompleteRefundOperations(options: {
     try {
       const lcOrder = await Order.findById(lcPay.orderId);
       if (!lcOrder || (lcOrder.status !== 'EXPIRED' && lcOrder.status !== 'CANCELLED')) continue;
-      const existingDone = await Refund.findOne({
-        orderId: lcOrder._id,
-        status: { $in: ['PROCESSED', 'PENDING', 'PROCESSING', 'UNKNOWN'] },
-      });
-      if (existingDone) continue;
 
-      const lcAttempt = await PaymentAttempt.findOne({
+      const lcAttempts = await PaymentAttempt.find({
         paymentId: lcPay._id,
         status: 'CAPTURED',
         razorpayPaymentId: { $exists: true, $nin: [null, ''] },
       }).sort({ updatedAt: -1 });
-      if (!lcAttempt) continue;
+      if (lcAttempts.length === 0) continue;
+
+      const distinctCapturedIds = new Set(
+        lcAttempts.map((a) => a.razorpayPaymentId).filter((id): id is string => Boolean(id))
+      );
+      if (distinctCapturedIds.size > 1) continue;
+
+      const lcAttempt = lcAttempts[0];
+      const capturedPaymentId = lcAttempt.razorpayPaymentId!;
+      if (
+        lcAttempt.failureCode === 'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED' ||
+        (lcPay.razorpayPaymentId && lcPay.razorpayPaymentId !== capturedPaymentId)
+      ) {
+        continue;
+      }
+
+      const activeOrUnknownRefund = await Refund.findOne({
+        paymentId: lcPay._id,
+        razorpayPaymentId: capturedPaymentId,
+        status: { $in: ['PENDING', 'PROCESSING', 'UNKNOWN'] },
+      });
+      if (activeOrUnknownRefund) {
+        if (activeOrUnknownRefund.status === 'UNKNOWN') {
+          await reconcileUnknownRefund(activeOrUnknownRefund._id.toString());
+          recoveredCount++;
+        }
+        continue;
+      }
+
+      const settledForCapture = await Refund.aggregate([
+        {
+          $match: {
+            paymentId: lcPay._id,
+            razorpayPaymentId: capturedPaymentId,
+            status: 'PROCESSED',
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]);
+      const settledByRefundRows = settledForCapture[0]?.total || 0;
+      const alreadyAccounted = Math.max(lcPay.refundedAmount || 0, settledByRefundRows);
+      const remainingRefundable = Math.max(
+        0,
+        lcPay.amount - alreadyAccounted - (lcPay.pendingRefundAmount || 0)
+      );
+      if (remainingRefundable <= 0) {
+        if ((lcPay.pendingRefundAmount || 0) === 0 && alreadyAccounted >= lcPay.amount) {
+          await Payment.updateOne(
+            { _id: lcPay._id, reconciliationRequired: true },
+            { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } }
+          );
+        }
+        continue;
+      }
+
+      const operationId =
+        alreadyAccounted > 0
+          ? `late_capture_${lcAttempt._id}_rem_${remainingRefundable}`
+          : `late_capture_${lcAttempt._id}`;
 
       const retriedRefund = await createInternalRefund({
         orderId: lcOrder._id.toString(),
-        operationId: `late_capture_${lcAttempt._id}`,
-        amount: lcOrder.total,
+        operationId,
+        amount: remainingRefundable,
         reason: `AUTO_REFUND_LATE_CAPTURE_${lcOrder.status}`,
         actorId: lcOrder.userId.toString(),
         actorRole: 'SYSTEM',

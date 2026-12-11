@@ -1174,6 +1174,261 @@ async function run() {
         ).catch(() => {});
       }
     }
+
+    // ── 14. Issue A & Issue B: auto-refund-attention pattern, partial/unrelated refunds, UNKNOWN reconciliation, and conflicting captures ──
+    {
+      const fAttn = await createProductAndStaleOrder('ATTN_PAT', 10);
+      await Order.updateOne(
+        { _id: fAttn.order._id },
+        { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } }
+      );
+      await PaymentAttempt.updateOne(
+        { _id: fAttn.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fAttn.rzpPaymentId }, $unset: { failureCode: 1, failureReason: 1 } }
+      );
+      await Payment.updateOne(
+        { _id: fAttn.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fAttn.rzpPaymentId,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fAttn.rzpPaymentId} for expired order ${fAttn.order.orderNumber}; auto-refund requires attention: pre-intent DB failure`,
+          },
+        }
+      );
+
+      // Issue B fixture: unrelated refund on same orderId + partial PROCESSED refund on exact paymentId/razorpayPaymentId
+      const fPartialRec = await createProductAndStaleOrder('PARTIAL_REC', 10);
+      await Order.updateOne(
+        { _id: fPartialRec.order._id },
+        { $set: { status: 'CANCELLED', paymentStatus: 'FAILED' } }
+      );
+      await PaymentAttempt.updateOne(
+        { _id: fPartialRec.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fPartialRec.rzpPaymentId }, $unset: { failureCode: 1, failureReason: 1 } }
+      );
+      await Payment.updateOne(
+        { _id: fPartialRec.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fPartialRec.rzpPaymentId,
+            refundedAmount: 400,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fPartialRec.rzpPaymentId} for cancelled order ${fPartialRec.order.orderNumber}; refund required`,
+          },
+        }
+      );
+      await Refund.create({
+        orderId: fPartialRec.order._id,
+        paymentId: new mongoose.Types.ObjectId(), // unrelated paymentId on same orderId
+        userId: fPartialRec.order.userId,
+        amount: 100,
+        currency: 'INR',
+        status: 'PROCESSED',
+        razorpayPaymentId: `pay_unrelated_${Date.now()}`,
+        razorpayRefundId: `rfnd_unrelated_${Date.now()}`,
+        initiatedBy: fPartialRec.order.userId,
+        initiatedByRole: 'SYSTEM',
+        accountingSettlementStatus: 'COMPLETED',
+        idempotencyKey: `unrelated_${Date.now()}`,
+      });
+      await Refund.create({
+        orderId: fPartialRec.order._id,
+        paymentId: fPartialRec.payment._id,
+        userId: fPartialRec.order.userId,
+        amount: 400,
+        currency: 'INR',
+        status: 'PROCESSED',
+        razorpayPaymentId: fPartialRec.rzpPaymentId,
+        razorpayRefundId: `rfnd_partial_${Date.now()}`,
+        initiatedBy: fPartialRec.order.userId,
+        initiatedByRole: 'SYSTEM',
+        accountingSettlementStatus: 'COMPLETED',
+        idempotencyKey: `partial_${Date.now()}`,
+      });
+
+      // UNKNOWN refund fixture on exact (paymentId, razorpayPaymentId)
+      const fUnkRec = await createProductAndStaleOrder('UNK_REC', 10);
+      const unkGatewayKey = `rfnd_op_${crypto.createHash('sha256').update(`${fUnkRec.order._id}_late_capture_${fUnkRec.attempt._id}`).digest('hex').slice(0, 24)}`;
+      await Order.updateOne(
+        { _id: fUnkRec.order._id },
+        { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } }
+      );
+      await PaymentAttempt.updateOne(
+        { _id: fUnkRec.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fUnkRec.rzpPaymentId }, $unset: { failureCode: 1, failureReason: 1 } }
+      );
+      await Payment.updateOne(
+        { _id: fUnkRec.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fUnkRec.rzpPaymentId,
+            pendingRefundAmount: 1200,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fUnkRec.rzpPaymentId} for expired order ${fUnkRec.order.orderNumber}; auto-refund requires attention: timeout`,
+          },
+        }
+      );
+      const unkRefundDoc = await Refund.create({
+        orderId: fUnkRec.order._id,
+        paymentId: fUnkRec.payment._id,
+        userId: fUnkRec.order.userId,
+        amount: 1200,
+        currency: 'INR',
+        status: 'UNKNOWN',
+        razorpayPaymentId: fUnkRec.rzpPaymentId,
+        initiatedBy: fUnkRec.order.userId,
+        initiatedByRole: 'SYSTEM',
+        gatewayIdempotencyKey: unkGatewayKey,
+        idempotencyKey: `${unkGatewayKey}_att1`,
+        submissionState: 'SUBMITTED',
+      });
+
+      // Conflicting capture fixture: 2 distinct CAPTURED attempts on same Payment
+      const fConfCap = await createProductAndStaleOrder('CONF_CAP', 10);
+      await Order.updateOne(
+        { _id: fConfCap.order._id },
+        { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } }
+      );
+      await PaymentAttempt.updateOne(
+        { _id: fConfCap.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fConfCap.rzpPaymentId } }
+      );
+      await PaymentAttempt.create({
+        orderId: fConfCap.order._id,
+        paymentId: fConfCap.payment._id,
+        razorpayOrderId: `ord_conf_2_${Date.now()}`,
+        razorpayPaymentId: `pay_conf_2_${Date.now()}`,
+        amount: 1200,
+        currency: 'INR',
+        status: 'CAPTURED',
+      });
+      await Payment.updateOne(
+        { _id: fConfCap.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fConfCap.rzpPaymentId,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fConfCap.rzpPaymentId} for expired order ${fConfCap.order.orderNumber}; refund required`,
+          },
+        }
+      );
+
+      const lock14 = `TEST_P514_LOCK_${Date.now()}`;
+      createdLockNames.push(lock14);
+      const lease14 = await RecoveryCoordinatorService.acquireWorkerLease(lock14, 'p514-worker', 30_000);
+      const fence14 = {
+        lockName: lock14,
+        ownerId: 'p514-worker',
+        fencingToken: lease14.fencingToken!,
+        leaseDurationMs: 30_000,
+      };
+      const origCreateRefund14 = razorpayProvider.createRefund;
+      const origFetchPayment14 = razorpayProvider.fetchPayment;
+      const origGetClient14 = razorpayProvider.getClient;
+      let createRefundAmounts: number[] = [];
+
+      try {
+        razorpayProvider.fetchPayment = async (pid: string) => ({
+          id: pid,
+          order_id: 'ord_mock',
+          amount: 120000,
+          currency: 'INR',
+          status: 'captured',
+          captured: true,
+        });
+        razorpayProvider.createRefund = async (_pid, amt) => {
+          createRefundAmounts.push(amt);
+          return {
+            id: `rfnd_p514_${Date.now()}_${createRefundAmounts.length}`,
+            entity: 'refund',
+            amount: amt,
+            status: 'processed',
+          };
+        };
+        razorpayProvider.getClient = (() => ({
+          payments: {
+            refunds: async () => ({
+              items: [
+                {
+                  id: `rfnd_unk_settled_${Date.now()}`,
+                  status: 'processed',
+                  amount: 120000,
+                  currency: 'INR',
+                  payment_id: fUnkRec.rzpPaymentId,
+                  notes: { internal_refund_id: unkRefundDoc._id.toString() },
+                },
+              ],
+            }),
+          },
+          refunds: {
+            fetch: async () => {
+              throw new Error('not needed');
+            },
+          },
+        })) as any;
+
+        await reconcileIncompleteRefundOperations({
+          fenceContext: fence14,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(fence14, fn),
+        });
+
+        const [attnRefunds, attnPay, partialRefundsForPay, partialPay, unkRefunds, confRefunds, confPay] =
+          await Promise.all([
+            Refund.find({ orderId: fAttn.order._id }),
+            Payment.findById(fAttn.payment._id),
+            Refund.find({ paymentId: fPartialRec.payment._id }),
+            Payment.findById(fPartialRec.payment._id),
+            Refund.find({ orderId: fUnkRec.order._id }),
+            Refund.find({ orderId: fConfCap.order._id }),
+            Payment.findById(fConfCap.payment._id),
+          ]);
+
+        check(
+          attnRefunds.length === 1 &&
+            attnRefunds[0].status === 'PROCESSED' &&
+            attnRefunds[0].amount === 1200 &&
+            attnPay?.reconciliationRequired === false &&
+            (await fAttn.getStock()) === 10,
+          `P5.14a 'auto-refund requires attention' reason without Refund doc recovers automatically without webhook (refunds=${attnRefunds.length}, amt=${attnRefunds[0]?.amount})`
+        );
+
+        const partialSettledSum = partialRefundsForPay
+          .filter((r) => r.status === 'PROCESSED')
+          .reduce((sum, r) => sum + r.amount, 0);
+        check(
+          partialRefundsForPay.length === 2 &&
+            partialSettledSum === 1200 &&
+            partialRefundsForPay.some((r) => r.amount === 800 && r.status === 'PROCESSED') &&
+            partialPay?.reconciliationRequired === false &&
+            (await fPartialRec.getStock()) === 10,
+          `P5.14b Unrelated order refund and prior partial refund do not block or over-refund; remaining 800 refunded (count=${partialRefundsForPay.length}, settledSum=${partialSettledSum}, createCalls=${createRefundAmounts.join(',')})`
+        );
+
+        check(
+          unkRefunds.length === 1 && unkRefunds[0].status === 'PROCESSED',
+          `P5.14c UNKNOWN refund on exact (paymentId, razorpayPaymentId) reconciles safely without duplicate refund (count=${unkRefunds.length}, status=${unkRefunds[0]?.status})`
+        );
+
+        check(
+          confRefunds.length === 0 && confPay?.reconciliationRequired === true,
+          `P5.14d Conflicting distinct captures on closed order are not auto-refunded and stay flagged for reconciliation (refunds=${confRefunds.length}, recon=${confPay?.reconciliationRequired})`
+        );
+      } finally {
+        razorpayProvider.createRefund = origCreateRefund14;
+        razorpayProvider.fetchPayment = origFetchPayment14;
+        razorpayProvider.getClient = origGetClient14;
+        await RecoveryCoordinatorService.releaseWorkerLease(
+          lock14,
+          'p514-worker',
+          lease14.fencingToken!
+        ).catch(() => {});
+      }
+    }
   } finally {
     if (createdWebhookEventIds.length > 0) {
       await WebhookEvent.deleteMany({ eventId: { $in: createdWebhookEventIds } });
