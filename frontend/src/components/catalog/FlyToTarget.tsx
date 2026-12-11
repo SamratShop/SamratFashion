@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { ShoppingBag } from "lucide-react";
 
 export type FlyTargetType = "cart-bag" | "wishlist-heart";
@@ -332,7 +332,7 @@ export function FlyToTarget({ flight, onComplete, onBagClick }: FlyToTargetProps
     <>
       {/* 2-stage transient floating bag (Virasat Club styling, cart-bag only) */}
       {flight.twoStageBag && (
-        <motion.button
+        <m.button
           key={`bag-${flight.id}`}
           type="button"
           aria-label="View shopping bag"
@@ -395,12 +395,12 @@ export function FlyToTarget({ flight, onComplete, onBagClick }: FlyToTargetProps
           className="flex items-center justify-center rounded-2xl bg-surface-container-lowest border border-outline-variant text-brand cursor-pointer focus:outline-none"
         >
           <ShoppingBag className="w-6 h-6 stroke-[1.75]" />
-        </motion.button>
+        </m.button>
       )}
 
       {/* Cloned product image */}
       {showClone && (
-        <motion.img
+        <m.img
           key={`clone-${flight.id}`}
           src={flight.imageSrc}
           alt=""

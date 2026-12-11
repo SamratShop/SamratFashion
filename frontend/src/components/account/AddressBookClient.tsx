@@ -7,7 +7,7 @@ import { AccountNav } from "@/components/account/AccountNav";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import {
   Plus,
   Home,
@@ -400,7 +400,7 @@ export function AddressBookClient() {
       {/* Toast Feedback Notification */}
       <AnimatePresence>
         {toast && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: -16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -16, scale: 0.98 }}
@@ -435,7 +435,7 @@ export function AddressBookClient() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -666,7 +666,7 @@ export function AddressBookClient() {
         {isDrawerOpen && (
           <div className="fixed inset-0 z-[120] overflow-hidden flex justify-end">
             {/* Backdrop */}
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -677,7 +677,7 @@ export function AddressBookClient() {
             />
 
             {/* Slide-over Panel */}
-            <motion.div
+            <m.div
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
@@ -1118,7 +1118,7 @@ export function AddressBookClient() {
                   )}
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           </div>
         )}
       </AnimatePresence>
@@ -1128,7 +1128,7 @@ export function AddressBookClient() {
         {addressToDelete && (
           <div className="fixed inset-0 z-[140] overflow-y-auto flex items-center justify-center p-4">
             {/* Modal Backdrop */}
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -1139,7 +1139,7 @@ export function AddressBookClient() {
             />
 
             {/* Modal Box */}
-            <motion.div
+            <m.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
@@ -1208,7 +1208,7 @@ export function AddressBookClient() {
                   )}
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           </div>
         )}
       </AnimatePresence>

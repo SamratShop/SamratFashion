@@ -16,7 +16,7 @@ import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import {
   Package,
   ChevronRight,
@@ -1034,7 +1034,7 @@ export function OrdersClient() {
 
           {/* VIEW ALL ORDERS BANNER (Visible only when orders > 5 and not in infinite mode) */}
           {canExpandToAll && orders.length > 5 && (
-            <motion.div
+            <m.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               className="mt-8 p-6 sm:p-8 bg-surface-container-lowest border border-on-surface rounded-2xl shadow-sm flex flex-col sm:flex-row items-center justify-between gap-5 text-center sm:text-left"
@@ -1057,7 +1057,7 @@ export function OrdersClient() {
                 <span>View All Orders ({primaryOrders.length})</span>
                 <ChevronDown className="w-4 h-4" />
               </button>
-            </motion.div>
+            </m.div>
           )}
 
           {/* INFINITE SCROLL SENTINEL & LAZY LOADING INDICATOR (Gated on orders.length > 5) */}

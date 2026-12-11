@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import { SlidersHorizontal, X } from "lucide-react";
 
 interface ShopMobileFilterDrawerProps {
@@ -46,7 +46,7 @@ export function ShopMobileFilterDrawer({
       {isOpen && (
         <div className="fixed inset-0 z-[100] flex lg:hidden">
           {/* Backdrop overlay */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -57,7 +57,7 @@ export function ShopMobileFilterDrawer({
           />
 
           {/* Drawer sheet sliding in from the left */}
-          <motion.div
+          <m.div
             role="dialog"
             aria-modal="true"
             aria-labelledby="mobile-filter-heading"
@@ -117,7 +117,7 @@ export function ShopMobileFilterDrawer({
                 View Drops
               </button>
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

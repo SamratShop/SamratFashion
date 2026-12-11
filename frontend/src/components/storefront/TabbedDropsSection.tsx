@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { ProductCard, ProductCardProps } from "@/components/catalog/ProductCard";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 
 interface TabbedDropsSectionProps {
   trendingProducts: ProductCardProps[];
@@ -119,7 +119,7 @@ export function TabbedDropsSection({
 
         {/* Product Grid */}
         <AnimatePresence mode="wait">
-          <motion.div
+          <m.div
             key={activeTab}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -130,7 +130,7 @@ export function TabbedDropsSection({
             {activeProducts.slice(0, 8).map((product: ProductCardProps) => (
               <ProductCard key={product._id} {...product} autoRotateVariants />
             ))}
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       </div>
     </section>

@@ -25,7 +25,7 @@ import { api } from "@/lib/api";
 import { useStoreSettings } from "@/lib/useStoreSettings";
 import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import { FLY_LANDED_EVENT, type FlyLandedDetail } from "@/components/catalog/FlyToTarget";
 
 export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
@@ -353,7 +353,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
 
                   <AnimatePresence>
                     {isOpen && (
-                      <motion.div
+                      <m.div
                         initial={{ opacity: 0, y: 8, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 6, scale: 0.98 }}
@@ -376,7 +376,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                             {sub.name}
                           </Link>
                         ))}
-                      </motion.div>
+                      </m.div>
                     )}
                   </AnimatePresence>
                 </div>
@@ -420,7 +420,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
               title={isGuest ? "Sign in to view wishlist" : "Saved Wishlist"}
               className="w-12 h-12 items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-lg transition-colors active:scale-95 relative hidden sm:flex"
             >
-              <motion.span
+              <m.span
                 className="inline-flex items-center justify-center"
                 animate={
                   wishlistPulse.active && !wishlistPulse.reducedMotion
@@ -430,9 +430,9 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
               >
                 <Heart className="w-5 h-5" />
-              </motion.span>
+              </m.span>
               {wishlistCount > 0 && (
-                <motion.span
+                <m.span
                   animate={
                     wishlistPulse.active
                       ? wishlistPulse.reducedMotion
@@ -444,7 +444,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   className="absolute top-1.5 right-1.5 bg-secondary text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-sans text-[10px] font-bold tabular-nums"
                 >
                   {wishlistCount > 99 ? "99+" : wishlistCount}
-                </motion.span>
+                </m.span>
               )}
             </Link>
             <Link
@@ -454,7 +454,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
               title={isGuest ? "Sign in to view bag" : "Shopping Bag"}
               className="w-12 h-12 items-center justify-center text-on-surface hover:bg-surface-container rounded-lg transition-colors active:scale-95 relative flex"
             >
-              <motion.span
+              <m.span
                 className="inline-flex items-center justify-center"
                 animate={
                   bagPulse.active && !bagPulse.reducedMotion
@@ -464,9 +464,9 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
               >
                 <ShoppingBag className="w-5 h-5" />
-              </motion.span>
+              </m.span>
               {cartCount > 0 && (
-                <motion.span
+                <m.span
                   animate={
                     bagPulse.active
                       ? bagPulse.reducedMotion
@@ -478,7 +478,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   className="absolute top-1.5 right-1.5 bg-brand text-white min-w-4 h-4 px-1 rounded-full flex items-center justify-center font-sans text-[10px] font-bold tabular-nums"
                 >
                   {cartCount > 99 ? "99+" : cartCount}
-                </motion.span>
+                </m.span>
               )}
             </Link>
           </div>
@@ -487,7 +487,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
         {/* Search Drawer */}
         <AnimatePresence>
           {isSearchOpen && (
-            <motion.div
+            <m.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
@@ -555,7 +555,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   ))}
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </header>
@@ -565,7 +565,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
         {isMobileDrawerOpen && (
           <div className="fixed inset-0 z-[100] flex lg:hidden">
             {/* Backdrop Overlay */}
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -576,7 +576,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
             />
 
             {/* Drawer Sheet */}
-            <motion.div
+            <m.div
               role="dialog"
               aria-modal="true"
               aria-label="Navigation Menu"
@@ -665,7 +665,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
 
                         <AnimatePresence initial={false}>
                           {isOpen && (
-                            <motion.div
+                            <m.div
                               initial={{ height: 0, opacity: 0 }}
                               animate={{ height: "auto", opacity: 1 }}
                               exit={{ height: 0, opacity: 0 }}
@@ -690,7 +690,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                                   {sub.name}
                                 </Link>
                               ))}
-                            </motion.div>
+                            </m.div>
                           )}
                         </AnimatePresence>
                       </div>
@@ -787,7 +787,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                   </div>
                 )}
               </div>
-            </motion.div>
+            </m.div>
           </div>
         )}
       </AnimatePresence>
@@ -862,7 +862,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                 : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            <motion.span
+            <m.span
               className="inline-flex items-center justify-center"
               animate={
                 wishlistPulse.active && !wishlistPulse.reducedMotion
@@ -872,9 +872,9 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
               {pendingBottomNav === "/account/wishlist" ? <Loader2 className="w-5 h-5 animate-spin" /> : <Heart className="w-5 h-5" />}
-            </motion.span>
+            </m.span>
             {wishlistCount > 0 && (
-              <motion.span
+              <m.span
                 animate={
                   wishlistPulse.active
                     ? wishlistPulse.reducedMotion
@@ -886,7 +886,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
                 className="absolute top-1 right-3 bg-secondary text-white min-w-3.5 h-3.5 px-0.5 rounded-full flex items-center justify-center font-sans text-[10px] font-bold tabular-nums"
               >
                 {wishlistCount > 99 ? "99+" : wishlistCount}
-              </motion.span>
+              </m.span>
             )}
             <span className="font-sans text-xs uppercase mt-0.5">Wishlist</span>
           </Link>

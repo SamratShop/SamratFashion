@@ -32,24 +32,9 @@ export default function CartPage() {
   const [loyaltyBalance, setLoyaltyBalance] = useState<number>(0);
   const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
 
-  // Parallel fetch on mount: initiate cart fetch immediately
-  // alongside the auth check with skipAuthExpired flag to prevent unauthenticated
-  // 401s from triggering an auth-expired redirect to /login.
-  useEffect(() => {
-    fetchCart({ skipAuthExpired: true });
-    api
-      .get("/store-settings")
-      .then((res) => {
-        if (res.data?.success && typeof res.data.data?.customerLoyaltyEarnPercent === "number") {
-          setLoyaltyEarnRatePercent((prev) => prev ?? res.data.data.customerLoyaltyEarnPercent);
-        }
-      })
-      .catch(() => {});
-  }, [fetchCart]);
-
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
-      if (items.length === 0) fetchCart();
+      if (items.length === 0 && !useCartStore.getState().isLoading) fetchCart({ skipAuthExpired: true });
       api
         .get("/loyalty/me")
         .then((res) => {
@@ -81,38 +66,12 @@ export default function CartPage() {
 
   if (authLoading || (isLoading && items.length === 0)) {
     return (
-      <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 outline-none">
-        <div className="flex items-baseline justify-between mb-8 border-b border-outline-variant/30 pb-4">
-          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface uppercase tracking-tight">SHOPPING BAG</h1>
-          <div className="h-4 w-16 bg-surface-container rounded animate-pulse" />
-        </div>
-        <div className="flex flex-col lg:flex-row gap-12">
-          <div className="w-full lg:w-2/3 flex flex-col gap-6">
-            {[1, 2].map((skeletonIdx) => (
-              <div key={skeletonIdx} className="flex gap-3 sm:gap-6 bg-surface-container-lowest border border-outline-variant/20 rounded-lg p-3 sm:p-4 min-h-[160px] animate-pulse">
-                <div className="w-20 sm:w-28 md:w-32 aspect-[3/4] rounded bg-surface-container shrink-0" />
-                <div className="flex flex-col flex-grow gap-3 justify-between py-1">
-                  <div className="space-y-2">
-                    <div className="h-5 w-3/4 bg-surface-container rounded" />
-                    <div className="h-4 w-1/4 bg-surface-container rounded" />
-                  </div>
-                  <div className="h-8 w-1/3 bg-surface-container rounded mt-4" />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="w-full lg:w-1/3">
-            <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-lg p-6 min-h-[380px] animate-pulse flex flex-col gap-4">
-              <div className="h-5 w-36 bg-surface-container rounded mb-2" />
-              <div className="h-10 w-full bg-surface-container rounded" />
-              <div className="space-y-3 pt-3">
-                <div className="h-4 w-full bg-surface-container rounded" />
-                <div className="h-4 w-full bg-surface-container rounded" />
-                <div className="h-6 w-full bg-surface-container rounded pt-2" />
-              </div>
-              <div className="h-12 w-full bg-surface-container-high rounded mt-auto" />
-            </div>
-          </div>
+      <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-12 sm:py-16 pb-28 lg:pb-16 flex items-center justify-center outline-none">
+        <div className="w-full max-w-md min-h-[340px] rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 sm:p-8 flex flex-col items-center justify-center gap-4 animate-pulse">
+          <div className="w-12 h-12 rounded-full bg-surface-container" />
+          <div className="h-6 w-44 bg-surface-container rounded" />
+          <div className="h-4 w-64 bg-surface-container-low rounded" />
+          <div className="h-11 w-48 bg-surface-container-high rounded-md mt-2" />
         </div>
       </main>
     );

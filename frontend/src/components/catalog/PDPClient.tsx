@@ -1430,7 +1430,7 @@ export function PDPClient({
     </div>
 
     {/* ─── Customer Reviews & Photo Showcase Section ─── */}
-    <ProductReviewsSection productId={product._id} />
+    <ProductReviewsSection productId={product._id} initialReviewCount={product.reviewCount || 0} />
 
     {/* ─── Frequently Asked Questions Section ─── */}
     <section className="w-full mt-8 sm:mt-12 pt-8 sm:pt-12 border-t border-outline-variant/40 max-w-container-max mx-auto">

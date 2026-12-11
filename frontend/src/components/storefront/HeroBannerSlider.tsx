@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import { api } from "@/lib/api";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 
@@ -168,7 +168,7 @@ export function HeroBannerSlider({
       {/* Animated Slide Canvas */}
       {slideCount > 1 ? (
         <AnimatePresence initial={false} custom={direction}>
-          <motion.div
+          <m.div
             key={currentIndex}
             custom={direction}
             variants={{
@@ -297,7 +297,7 @@ export function HeroBannerSlider({
                 </div>
               </div>
             )}
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       ) : (
         <div className="absolute inset-0 w-full h-full">

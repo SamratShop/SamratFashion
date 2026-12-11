@@ -116,6 +116,7 @@ const allowedOrigins = [
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
+  exposedHeaders: ["X-Session-Refreshable"],
 }));
 
 // Webhook routes need raw body before standard JSON parsing

@@ -37,19 +37,27 @@ interface ReviewSummary {
   histogram: Record<number, number>;
 }
 
-export default function ProductReviewsSection({ productId }: { productId: string }) {
+export default function ProductReviewsSection({
+  productId,
+  initialReviewCount = 0,
+}: {
+  productId: string;
+  initialReviewCount?: number;
+}) {
   const [reviews, setReviews] = useState<PublicReview[]>([]);
   const [summary, setSummary] = useState<ReviewSummary>({
     averageRating: 0,
-    totalReviews: 0,
+    totalReviews: initialReviewCount,
     histogram: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
   });
   const [photos, setPhotos] = useState<CustomerPhoto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(initialReviewCount > 0);
 
   useEffect(() => {
     async function fetchReviews() {
-      setIsLoading(true);
+      if (initialReviewCount > 0) {
+        setIsLoading(true);
+      }
       try {
         const res = await api.get(`/reviews/product/${productId}`);
         if (res.data?.success) {
@@ -70,7 +78,7 @@ export default function ProductReviewsSection({ productId }: { productId: string
       }
     }
     if (productId) fetchReviews();
-  }, [productId]);
+  }, [productId, initialReviewCount]);
 
   if (isLoading) {
     return (
@@ -78,9 +86,25 @@ export default function ProductReviewsSection({ productId }: { productId: string
         id="reviews"
         className="w-full mt-2 sm:mt-4 pt-8 sm:pt-12 border-t border-outline-variant/40 max-w-container-max mx-auto"
       >
-        <div className="animate-pulse space-y-6">
-          <div className="h-6 bg-surface-container rounded-md w-48" />
-          <div className="h-32 bg-surface-container-low rounded-2xl w-full" />
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+          <div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-2 h-2 rounded-full bg-on-surface" />
+              <span className="font-sans text-xs uppercase tracking-[0.08em] text-on-surface-variant font-bold">
+                VERIFIED BUYER FEEDBACK
+              </span>
+            </div>
+            <h2 className="font-headline-lg text-2xl sm:text-3xl font-semibold text-on-surface tracking-normal">
+              Customer Reviews &amp; Ratings
+            </h2>
+            <p className="font-body-md text-xs sm:text-sm text-on-surface-variant max-w-xl mt-1">
+              Real impressions on fabric drape, tailored silhouette, and sizing from verified patrons.
+            </p>
+          </div>
+        </div>
+        <div className="animate-pulse space-y-6 min-h-[420px]">
+          <div className="h-44 bg-surface-container-low rounded-2xl w-full" />
+          <div className="h-40 bg-surface-container-low rounded-2xl w-full" />
         </div>
       </section>
     );

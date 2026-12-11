@@ -27,7 +27,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ]);
       } catch (error: any) {
         const status = error?.response?.status;
-        if (status === 401) {
+        const refreshable = error?.response?.headers?.["x-session-refreshable"] !== "false";
+        if (status === 401 && refreshable) {
           // Access token may have expired while refresh cookie is still valid; attempt silent refresh once.
           try {
             await api.post("/auth/refresh", {}, {

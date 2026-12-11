@@ -29,6 +29,9 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       token = req.cookies.accessToken || req.cookies.token;
     }
     if (!token) {
+      if (!req.cookies?.refreshToken) {
+        res.setHeader("X-Session-Refreshable", "false");
+      }
       return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
     }
     // Pin the algorithm so an attacker cannot slip in a "none" or asymmetric algorithm.

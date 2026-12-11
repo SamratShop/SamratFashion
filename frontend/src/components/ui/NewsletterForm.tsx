@@ -13,7 +13,14 @@ export function NewsletterForm() {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const [shouldLoadCaptcha, setShouldLoadCaptcha] = useState(false);
   const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+
+  const activateCaptcha = () => {
+    if (captchaRequired && !shouldLoadCaptcha) {
+      setShouldLoadCaptcha(true);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +36,7 @@ export function NewsletterForm() {
       return;
     }
     if (captchaRequired && !captchaToken) {
+      setShouldLoadCaptcha(true);
       setError("Please complete the security verification below.");
       return;
     }
@@ -82,6 +90,7 @@ export function NewsletterForm() {
       id="newsletter-subscription-form"
       name="newsletterSubscription"
       onSubmit={handleSubmit}
+      onPointerDown={activateCaptcha}
       noValidate
       className="space-y-1.5 mt-1"
       toolname="subscribeNewsletter"
@@ -95,7 +104,9 @@ export function NewsletterForm() {
           name="email"
           type="email"
           value={email}
+          onFocus={activateCaptcha}
           onChange={(e) => {
+            activateCaptcha();
             setEmail(e.target.value);
             if (error) setError("");
           }}
@@ -117,14 +128,21 @@ export function NewsletterForm() {
           {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "JOIN"}
         </button>
       </div>
-      {captchaRequired && (
-        <div className="pt-1">
+      {captchaRequired && shouldLoadCaptcha && (
+        <div className="pt-1 min-h-[65px]">
           <TurnstileWidget
             action="newsletter"
             resetKey={captchaResetKey}
             onToken={(tok) => {
               setCaptchaToken(tok);
               if (error) setError("");
+            }}
+            onExpire={() => {
+              setCaptchaToken("");
+            }}
+            onError={(msg) => {
+              setCaptchaToken("");
+              setError(msg);
             }}
           />
         </div>
