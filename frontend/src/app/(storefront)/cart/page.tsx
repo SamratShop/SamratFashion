@@ -8,16 +8,11 @@ import { Trash2, ShoppingBag, ShieldCheck, Heart } from "lucide-react";
 import { useCartStore } from "@/store/useCartStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useWishlistStore } from "@/store/useWishlistStore";
-import dynamic from "next/dynamic";
+import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { useEffect, useState } from "react";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-
-const SignInRequiredState = dynamic(
-  () => import("@/components/auth/SignInRequiredState").then((m) => m.SignInRequiredState),
-  { ssr: false }
-);
 
 export default function CartPage() {
   const router = useRouter();
@@ -66,8 +61,8 @@ export default function CartPage() {
 
   if (authLoading || (isLoading && items.length === 0)) {
     return (
-      <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-12 sm:py-16 pb-28 lg:pb-16 flex items-center justify-center outline-none">
-        <div className="w-full max-w-md min-h-[340px] rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 sm:p-8 flex flex-col items-center justify-center gap-4 animate-pulse">
+      <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-16 sm:py-24 flex items-center justify-center min-h-[720px] outline-none">
+        <div className="w-full max-w-md min-h-[380px] rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-6 sm:p-8 flex flex-col items-center justify-center gap-4 animate-pulse">
           <div className="w-12 h-12 rounded-full bg-surface-container" />
           <div className="h-6 w-44 bg-surface-container rounded" />
           <div className="h-4 w-64 bg-surface-container-low rounded" />
@@ -83,7 +78,7 @@ export default function CartPage() {
 
   if (!isLoading && items.length === 0) {
     return (
-      <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-24 flex flex-col items-center justify-center outline-none">
+      <main id="main-content" tabIndex={-1} className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-24 flex flex-col items-center justify-center min-h-[720px] outline-none">
         <div className="w-24 h-24 bg-surface-container rounded-full flex items-center justify-center mb-6 text-on-surface-variant">
           <ShoppingBag className="w-10 h-10" />
         </div>

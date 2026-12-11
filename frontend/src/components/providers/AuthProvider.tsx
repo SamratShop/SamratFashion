@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } catch {
             setUser(null);
           }
-        } else if (status === 403) {
+        } else if (status === 401 || status === 403) {
           setUser(null);
         } else {
           // Transient error (e.g. cold-start timeout): retry once before giving up
