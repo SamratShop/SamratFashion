@@ -4316,6 +4316,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   leaseGuard?: () => Promise<boolean> | boolean;
   executionMode?: 'WORKER' | 'ADMINISTRATIVE';
   allowUnfencedAdmin?: boolean;
+  onBeforeLateCaptureClear?: (paymentId: mongoose.Types.ObjectId) => Promise<void>;
 } = {}): Promise<{ recoveredCount: number }> {
   let recoveredCount = 0;
   const thresholdMs = options.staleThresholdMs !== undefined ? options.staleThresholdMs : 60_000;
@@ -4868,9 +4869,10 @@ export async function reconcileIncompleteRefundOperations(options: {
       };
 
       const canSafelyClearLateCaptureReconciliation = async (
-        justSettledRefundId?: mongoose.Types.ObjectId
-      ): Promise<{ safe: boolean; paymentAmount?: number }> => {
-        const freshPay = await Payment.findById(lcPay._id);
+        justSettledRefundId?: mongoose.Types.ObjectId,
+        session?: mongoose.ClientSession
+      ): Promise<{ safe: boolean; paymentAmount?: number; version?: number }> => {
+        const freshPay = await Payment.findById(lcPay._id).session(session || null);
         if (!freshPay) return { safe: false };
         const payAmtPaise = toPaise(freshPay.amount);
         const refundedPaise = toPaise(freshPay.refundedAmount || 0);
@@ -4890,21 +4892,30 @@ export async function reconcileIncompleteRefundOperations(options: {
         }
 
         const [allPayRefunds, conflictingAttempt, unresolvedDupRefund] = await Promise.all([
-          Refund.find({ paymentId: freshPay._id }),
+          Refund.find({ paymentId: freshPay._id }).session(session || null),
           PaymentAttempt.exists({
             paymentId: freshPay._id,
             $or: [
-              { failureCode: 'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED' },
+              {
+                failureCode: {
+                  $in: [
+                    'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED',
+                    'PAYMENT_RECONCILIATION_REQUIRED',
+                    'DUPLICATE_CAPTURE_REFUND_PENDING',
+                    'DUPLICATE_CAPTURE_REFUND_UNKNOWN',
+                  ],
+                },
+              },
               {
                 status: 'CAPTURED',
                 razorpayPaymentId: { $exists: true, $nin: [null, '', capturedPaymentId] },
               },
             ],
-          }),
+          }).session(session || null),
           DuplicateCaptureRefund.exists({
             paymentId: freshPay._id,
             status: { $ne: 'PROCESSED' },
-          }),
+          }).session(session || null),
         ]);
 
         if (conflictingAttempt || unresolvedDupRefund) return { safe: false };
@@ -4953,7 +4964,7 @@ export async function reconcileIncompleteRefundOperations(options: {
           settledMatchingPaise === payAmtPaise &&
           settledMatchingPaise === refundedPaise &&
           settledLedgerPaise === payAmtPaise;
-        return { safe, paymentAmount: freshPay.amount };
+        return { safe, paymentAmount: freshPay.amount, version: freshPay.__v };
       };
 
       const settledForCapture = await Refund.find({
@@ -4977,22 +4988,25 @@ export async function reconcileIncompleteRefundOperations(options: {
       );
       const remainingRefundable = remainingRefundablePaise / 100;
       if (remainingRefundablePaise <= 0) {
-        const clearCheck = await canSafelyClearLateCaptureReconciliation();
-        if (clearCheck.safe) {
-          await runWithFence(async (session) => {
-            await Payment.findOneAndUpdate(
-              {
-                _id: lcPay._id,
-                reconciliationRequired: true,
-                reconciliationReason: lcPay.reconciliationReason,
-                pendingRefundAmount: 0,
-                refundedAmount: clearCheck.paymentAmount,
-              },
-              { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } },
-              { session: session || undefined }
-            );
-          });
+        if (options.onBeforeLateCaptureClear) {
+          await options.onBeforeLateCaptureClear(lcPay._id);
         }
+        await runWithFence(async (session) => {
+          const clearCheck = await canSafelyClearLateCaptureReconciliation(undefined, session);
+          if (!clearCheck.safe) return;
+          await Payment.findOneAndUpdate(
+            {
+              _id: lcPay._id,
+              reconciliationRequired: true,
+              reconciliationReason: lcPay.reconciliationReason,
+              pendingRefundAmount: 0,
+              refundedAmount: clearCheck.paymentAmount,
+              ...(clearCheck.version !== undefined ? { __v: clearCheck.version } : {}),
+            },
+            { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } },
+            { session: session || undefined }
+          );
+        });
         continue;
       }
 
@@ -5010,30 +5024,33 @@ export async function reconcileIncompleteRefundOperations(options: {
         actorRole: 'SYSTEM',
       });
       if (retriedRefund.status === 'PROCESSED') {
-        const clearCheck = await canSafelyClearLateCaptureReconciliation(retriedRefund._id);
-        if (clearCheck.safe) {
-          await runWithFence(async (session) => {
-            const clearedPay = await Payment.findOneAndUpdate(
-              {
-                _id: lcPay._id,
-                reconciliationRequired: true,
-                reconciliationReason: lcPay.reconciliationReason,
-                status: { $in: ['CAPTURED', 'REFUNDED'] },
-                pendingRefundAmount: 0,
-                refundedAmount: clearCheck.paymentAmount,
-              },
-              { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } },
-              { session: session || undefined, returnDocument: 'after' }
-            );
-            if (clearedPay && retriedRefund.accountingSettlementStatus !== 'COMPLETED') {
-              await Refund.updateOne(
-                { _id: retriedRefund._id, status: 'PROCESSED' },
-                { $set: { accountingSettlementStatus: 'COMPLETED' } },
-                { session: session || undefined }
-              );
-            }
-          });
+        if (options.onBeforeLateCaptureClear) {
+          await options.onBeforeLateCaptureClear(lcPay._id);
         }
+        await runWithFence(async (session) => {
+          const clearCheck = await canSafelyClearLateCaptureReconciliation(retriedRefund._id, session);
+          if (!clearCheck.safe) return;
+          const clearedPay = await Payment.findOneAndUpdate(
+            {
+              _id: lcPay._id,
+              reconciliationRequired: true,
+              reconciliationReason: lcPay.reconciliationReason,
+              status: { $in: ['CAPTURED', 'REFUNDED'] },
+              pendingRefundAmount: 0,
+              refundedAmount: clearCheck.paymentAmount,
+              ...(clearCheck.version !== undefined ? { __v: clearCheck.version } : {}),
+            },
+            { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } },
+            { session: session || undefined, returnDocument: 'after' }
+          );
+          if (clearedPay && retriedRefund.accountingSettlementStatus !== 'COMPLETED') {
+            await Refund.updateOne(
+              { _id: retriedRefund._id, status: 'PROCESSED' },
+              { $set: { accountingSettlementStatus: 'COMPLETED' } },
+              { session: session || undefined }
+            );
+          }
+        });
       }
       recoveredCount++;
     } catch (lcErr: unknown) {

@@ -1694,6 +1694,96 @@ async function run() {
         ).catch(() => {});
       }
     }
+
+    // ── 16. Conflicting capture arriving right before fenced reconciliation-clearing tx must NOT be cleared ──
+    {
+      const fRaceClear = await createProductAndStaleOrder('RACE_CLEAR', 10);
+      await Order.updateOne(
+        { _id: fRaceClear.order._id },
+        { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } }
+      );
+      await PaymentAttempt.updateOne(
+        { _id: fRaceClear.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fRaceClear.rzpPaymentId } }
+      );
+      const origReason = `Captured payment ${fRaceClear.rzpPaymentId} for expired order ${fRaceClear.order.orderNumber}; refund required`;
+      await Payment.updateOne(
+        { _id: fRaceClear.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fRaceClear.rzpPaymentId,
+            reconciliationRequired: true,
+            reconciliationReason: origReason,
+          },
+        }
+      );
+
+      const lock16 = `TEST_P516_LOCK_${Date.now()}`;
+      createdLockNames.push(lock16);
+      const lease16 = await RecoveryCoordinatorService.acquireWorkerLease(lock16, 'p516-worker', 30_000);
+      const fence16 = {
+        lockName: lock16,
+        ownerId: 'p516-worker',
+        fencingToken: lease16.fencingToken!,
+        leaseDurationMs: 30_000,
+      };
+      const origFetch16 = razorpayProvider.fetchPayment;
+      const origCreate16 = razorpayProvider.createRefund;
+      let injectedConflict = false;
+
+      try {
+        razorpayProvider.fetchPayment = async (pid: string) => ({
+          id: pid,
+          order_id: fRaceClear.rzpOrderId,
+          amount: 120000,
+          currency: 'INR',
+          status: 'captured',
+          captured: true,
+        });
+        razorpayProvider.createRefund = async (_pid, amt) => ({
+          id: `rfnd_race_clear_${Date.now()}`,
+          entity: 'refund',
+          amount: amt,
+          status: 'processed',
+        });
+
+        await reconcileIncompleteRefundOperations({
+          fenceContext: fence16,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(fence16, fn),
+          onBeforeLateCaptureClear: async (paymentId) => {
+            if (!injectedConflict && paymentId.toString() === fRaceClear.payment._id.toString()) {
+              injectedConflict = true;
+              // Simulate conflicting distinct capture arriving right before the fenced clearing tx executes
+              await processPaymentSuccess(fRaceClear.rzpOrderId, `pay_race_conflict_${Date.now()}`);
+            }
+          },
+        });
+
+        const [pRaceAfter, raceRefunds, raceAttempts] = await Promise.all([
+          Payment.findById(fRaceClear.payment._id),
+          Refund.find({ paymentId: fRaceClear.payment._id }),
+          PaymentAttempt.find({ paymentId: fRaceClear.payment._id }),
+        ]);
+
+        check(
+          injectedConflict &&
+            pRaceAfter?.reconciliationRequired === true &&
+            Boolean(pRaceAfter?.reconciliationReason) &&
+            raceRefunds.length === 1 &&
+            raceAttempts.some((a) => a.failureCode === 'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED' || a.failureCode === 'PAYMENT_RECONCILIATION_REQUIRED'),
+          `P5.16 Conflicting capture arriving before fenced clearing tx is revalidated and NOT cleared (recon=${pRaceAfter?.reconciliationRequired}, refunds=${raceRefunds.length})`
+        );
+      } finally {
+        razorpayProvider.fetchPayment = origFetch16;
+        razorpayProvider.createRefund = origCreate16;
+        await RecoveryCoordinatorService.releaseWorkerLease(
+          lock16,
+          'p516-worker',
+          lease16.fencingToken!
+        ).catch(() => {});
+      }
+    }
   } finally {
     if (createdWebhookEventIds.length > 0) {
       await WebhookEvent.deleteMany({ eventId: { $in: createdWebhookEventIds } });
