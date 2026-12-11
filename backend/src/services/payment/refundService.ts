@@ -4814,7 +4814,10 @@ export async function reconcileIncompleteRefundOperations(options: {
     const lateCapturePayments = await Payment.find({
     status: 'CAPTURED',
     reconciliationRequired: true,
-    reconciliationReason: /late-capture/i,
+    $or: [
+      { reconciliationReason: /late-capture/i },
+      { reconciliationReason: /Captured payment .* for (expired|cancelled) order .*; refund required/i },
+    ],
   }).limit(20);
 
   for (const lcPay of lateCapturePayments) {
@@ -4824,7 +4827,7 @@ export async function reconcileIncompleteRefundOperations(options: {
       if (!lcOrder || (lcOrder.status !== 'EXPIRED' && lcOrder.status !== 'CANCELLED')) continue;
       const existingDone = await Refund.findOne({
         orderId: lcOrder._id,
-        status: { $in: ['PROCESSED', 'PENDING', 'PROCESSING'] },
+        status: { $in: ['PROCESSED', 'PENDING', 'PROCESSING', 'UNKNOWN'] },
       });
       if (existingDone) continue;
 

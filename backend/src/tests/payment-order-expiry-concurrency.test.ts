@@ -17,6 +17,7 @@ process.env.RAZORPAY_KEY_SECRET = 'mock_secret_test';
 process.env.ALLOW_PAYMENT_MOCK = 'true';
 
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 import { connectSafeTestDb, createTestProduct } from './testHelpers';
 import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
@@ -32,6 +33,8 @@ import {
   GatewayPaymentVerification,
 } from '../services/orderExpiryService';
 import { processPaymentSuccess } from '../services/payment/paymentProcessor';
+import { reconcileIncompleteRefundOperations } from '../services/payment/refundService';
+import { razorpayProvider } from '../services/payment/RazorpayProvider';
 import { isTransactionSupported } from '../services/coupon/couponReservationService';
 import { RecoveryCoordinatorService } from '../services/recovery/recoveryCoordinatorService';
 import '../models/Cart';
@@ -923,7 +926,7 @@ async function run() {
           convStock,
           convSaleTxCount,
           convWebhook,
-          convRefundCount,
+          convRefunds,
           convDupRefundCount,
         ] = await Promise.all([
           Order.findById(fConv.order._id),
@@ -932,7 +935,7 @@ async function run() {
           fConv.getStock(),
           InventoryTransaction.countDocuments({ orderId: fConv.order._id, type: 'SALE' }),
           WebhookEvent.findOne({ provider: 'RAZORPAY', eventId: convWebhookEventId }),
-          Refund.countDocuments({ orderId: fConv.order._id }),
+          Refund.find({ orderId: fConv.order._id }),
           DuplicateCaptureRefund.countDocuments({ orderId: fConv.order._id }),
         ]);
 
@@ -941,10 +944,17 @@ async function run() {
             `order=${convOrder?.status}/${convOrder?.paymentStatus} ` +
             `attempt=${convAttempt?.status}(${convAttempt?.razorpayPaymentId}) ` +
             `payment=${convPayment?.status}(${convPayment?.razorpayPaymentId}, reconciliationRequired=${convPayment?.reconciliationRequired}, reason=${convPayment?.reconciliationReason}) ` +
-            `stock=${convStock} saleTxCount=${convSaleTxCount} refunds=${convRefundCount} dupRefunds=${convDupRefundCount} ` +
+            `stock=${convStock} saleTxCount=${convSaleTxCount} refunds=${convRefunds.length} dupRefunds=${convDupRefundCount} ` +
             `webhook=${convWebhook?.status}(attempts=${convWebhook?.processingAttempts}, lastError=${convWebhook?.lastError ?? 'none'}, nextRetryAt=${convWebhook?.nextRetryAt?.toISOString() || 'none'}, processedAt=${convWebhook?.processedAt?.toISOString() || 'none'})`
         );
 
+        const convRefund = convRefunds[0];
+        const expectedOpHash = crypto
+          .createHash('sha256')
+          .update(`${fConv.order._id}_late_capture_${fConv.attempt._id}`)
+          .digest('hex')
+          .slice(0, 24);
+        const expectedGatewayKey = `rfnd_op_${expectedOpHash}`;
         check(
           convOrder?.status === 'EXPIRED' &&
             convOrder?.paymentStatus === 'FAILED' &&
@@ -956,9 +966,16 @@ async function run() {
             Boolean(convPayment?.reconciliationReason?.includes(fConv.rzpPaymentId)) &&
             convStock === 10 &&
             convSaleTxCount === 0 &&
-            convRefundCount === 0 &&
+            convRefunds.length === 1 &&
+            convRefund?.paymentId?.toString() === fConv.payment._id.toString() &&
+            convRefund?.razorpayPaymentId === fConv.rzpPaymentId &&
+            convRefund?.amount === fConv.order.total &&
+            convRefund?.currency === (fConv.order.currency || 'INR') &&
+            convRefund?.gatewayIdempotencyKey === expectedGatewayKey &&
+            Boolean(convRefund?.idempotencyKey?.startsWith(expectedGatewayKey)) &&
+            convRefund?.status === 'UNKNOWN' &&
             convDupRefundCount === 0,
-          `P5.12c Converged persistence keeps Order EXPIRED/FAILED, retains CAPTURED PaymentAttempt & Payment with reconciliationRequired=true, stock=10, zero SALE/refund rows`
+          `P5.12c Converged persistence keeps Order EXPIRED/FAILED, retains CAPTURED PaymentAttempt & Payment with reconciliationRequired=true, stock=10, zero SALE rows, and 1 deterministic UNKNOWN auto-refund record`
         );
 
         check(
@@ -987,7 +1004,7 @@ async function run() {
           repeatStock,
           repeatSaleTxCount,
           repeatWebhook,
-          repeatRefundCount,
+          repeatRefunds,
           repeatDupRefundCount,
         ] = await Promise.all([
           Order.findById(fConv.order._id),
@@ -996,7 +1013,7 @@ async function run() {
           fConv.getStock(),
           InventoryTransaction.countDocuments({ orderId: fConv.order._id, type: 'SALE' }),
           WebhookEvent.findOne({ provider: 'RAZORPAY', eventId: convWebhookEventId }),
-          Refund.countDocuments({ orderId: fConv.order._id }),
+          Refund.find({ orderId: fConv.order._id }),
           DuplicateCaptureRefund.countDocuments({ orderId: fConv.order._id }),
         ]);
 
@@ -1016,16 +1033,144 @@ async function run() {
             repeatPayment?.reconciliationRequired === true &&
             repeatStock === 10 &&
             repeatSaleTxCount === 0 &&
-            repeatRefundCount === 0 &&
+            repeatRefunds.length === 1 &&
+            repeatRefunds[0]?._id?.toString() === convRefund?._id?.toString() &&
             repeatDupRefundCount === 0,
           `P5.12e Repeat inbox sweep after PROCESSED is strictly idempotent (batch=${repeatReplay.processedCount}/${repeatReplay.failedCount}, ` +
-            `attempts=${repeatWebhook?.processingAttempts}, stock=${repeatStock}, saleRows=${repeatSaleTxCount}, refunds=${repeatRefundCount}/${repeatDupRefundCount})`
+            `attempts=${repeatWebhook?.processingAttempts}, stock=${repeatStock}, saleRows=${repeatSaleTxCount}, refunds=${repeatRefunds.length}/${repeatDupRefundCount})`
         );
       } finally {
         await RecoveryCoordinatorService.releaseWorkerLease(
           convLockName,
           'webhook-conv-worker',
           convLease.fencingToken!
+        ).catch(() => {});
+      }
+    }
+
+    // ── 13. Durable refund recovery: crash before post-commit hook + no webhook + mocked gateway + conflicting capture safety ──
+    {
+      const fCrashRec = await createProductAndStaleOrder('CRASH_REC', 10);
+      // Simulate mid-flight expiry (Order EXPIRED/FAILED) with capture committed BEFORE post-commit auto-refund ran (zero Refund rows, no webhook)
+      await Order.updateOne(
+        { _id: fCrashRec.order._id },
+        { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } }
+      );
+      await PaymentAttempt.updateOne(
+        { _id: fCrashRec.attempt._id },
+        { $set: { status: 'CAPTURED', razorpayPaymentId: fCrashRec.rzpPaymentId }, $unset: { failureCode: 1, failureReason: 1 } }
+      );
+      await Payment.updateOne(
+        { _id: fCrashRec.payment._id },
+        {
+          $set: {
+            status: 'CAPTURED',
+            razorpayPaymentId: fCrashRec.rzpPaymentId,
+            reconciliationRequired: true,
+            reconciliationReason: `Captured payment ${fCrashRec.rzpPaymentId} for expired order ${fCrashRec.order.orderNumber}; refund required`,
+          },
+        }
+      );
+
+      const recLockName = `TEST_CRASH_REC_LOCK_${Date.now()}`;
+      createdLockNames.push(recLockName);
+      const recLease = await RecoveryCoordinatorService.acquireWorkerLease(
+        recLockName,
+        'crash-rec-worker',
+        30_000
+      );
+      const recFenceContext = {
+        lockName: recLockName,
+        ownerId: 'crash-rec-worker',
+        fencingToken: recLease.fencingToken!,
+        leaseDurationMs: 30_000,
+      };
+      const origCreateRefund = razorpayProvider.createRefund;
+      const origFetchPayment = razorpayProvider.fetchPayment;
+      let gatewayRefundCalls = 0;
+
+      try {
+        razorpayProvider.fetchPayment = async () => ({
+          id: fCrashRec.rzpPaymentId,
+          order_id: fCrashRec.rzpOrderId,
+          amount: 120000,
+          currency: 'INR',
+          status: 'captured',
+          captured: true,
+        });
+        razorpayProvider.createRefund = async (_payId, amt) => {
+          gatewayRefundCalls++;
+          return {
+            id: `rfnd_crash_rec_${Date.now()}_${gatewayRefundCalls}`,
+            entity: 'refund',
+            amount: amt,
+            status: 'processed',
+          };
+        };
+
+        // Run recovery worker WITHOUT any webhook
+        await reconcileIncompleteRefundOperations({
+          fenceContext: recFenceContext,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(recFenceContext, fn),
+        });
+
+        const [recRefunds, recPayment, recOrder] = await Promise.all([
+          Refund.find({ orderId: fCrashRec.order._id }),
+          Payment.findById(fCrashRec.payment._id),
+          Order.findById(fCrashRec.order._id),
+        ]);
+
+        const expectedCrashOpHash = crypto
+          .createHash('sha256')
+          .update(`${fCrashRec.order._id}_late_capture_${fCrashRec.attempt._id}`)
+          .digest('hex')
+          .slice(0, 24);
+        const expectedCrashGatewayKey = `rfnd_op_${expectedCrashOpHash}`;
+        check(
+          recRefunds.length === 1 &&
+            recRefunds[0].status === 'PROCESSED' &&
+            recRefunds[0].amount === fCrashRec.order.total &&
+            recRefunds[0].razorpayPaymentId === fCrashRec.rzpPaymentId &&
+            recRefunds[0].gatewayIdempotencyKey === expectedCrashGatewayKey &&
+            Boolean(recRefunds[0].idempotencyKey?.startsWith(expectedCrashGatewayKey)) &&
+            recPayment?.reconciliationRequired === false &&
+            recOrder?.status === 'EXPIRED' &&
+            recOrder?.paymentStatus === 'REFUNDED',
+          `P5.13a Recovery worker discovers crash-orphaned closed-order capture without webhook and settles 1 PROCESSED refund (refunds=${recRefunds.length}, status=${recRefunds[0]?.status}, recon=${recPayment?.reconciliationRequired})`
+        );
+
+        // Concurrent / repeat recovery sweep + same-capture replay must NOT create duplicate refunds
+        await reconcileIncompleteRefundOperations({
+          fenceContext: recFenceContext,
+          withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(recFenceContext, fn),
+        });
+        const sameReplay = await processPaymentSuccess(fCrashRec.rzpOrderId, fCrashRec.rzpPaymentId);
+        const recRefundsAfter = await Refund.find({ orderId: fCrashRec.order._id });
+        check(
+          recRefundsAfter.length === 1 &&
+            gatewayRefundCalls === 1 &&
+            sameReplay?.success === false &&
+            sameReplay?.reason === 'ORDER_CANCELLED',
+          `P5.13b Repeat recovery worker and same-capture replay produce zero duplicate refunds (refunds=${recRefundsAfter.length}, gatewayCalls=${gatewayRefundCalls}, replaySuccess=${sameReplay?.success}, replayReason=${sameReplay?.reason})`
+        );
+
+        // Conflicting distinct capture ID must NOT be swallowed by isSameClosedOrderLateCapture
+        const distinctConflictId = `pay_conflict_${Date.now()}`;
+        const conflictRes = await processPaymentSuccess(fCrashRec.rzpOrderId, distinctConflictId);
+        const payAfterConflict = await Payment.findById(fCrashRec.payment._id);
+        check(
+          conflictRes?.success === false &&
+            conflictRes?.reason !== 'ORDER_CANCELLED' &&
+            payAfterConflict?.razorpayPaymentId === fCrashRec.rzpPaymentId,
+          `P5.13c Conflicting distinct capture ID on closed order is not hidden by isSameClosedOrderLateCapture (reason=${conflictRes?.reason})`
+        );
+      } finally {
+        razorpayProvider.createRefund = origCreateRefund;
+        razorpayProvider.fetchPayment = origFetchPayment;
+        await RecoveryCoordinatorService.releaseWorkerLease(
+          recLockName,
+          'crash-rec-worker',
+          recLease.fencingToken!
         ).catch(() => {});
       }
     }
