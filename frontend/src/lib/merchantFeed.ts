@@ -2,7 +2,7 @@ import {
   SITE_CONFIG,
   SITE_URL,
   buildVariantUrl,
-  computeEffectiveSellingPrice,
+  computeEffectiveMerchantPricing,
 } from "./seo.ts";
 import { translateCloudinaryUrlToR2 } from "./imageUtils.ts";
 
@@ -106,6 +106,20 @@ export function mapAgeGroupForMerchant(ageGroup?: string): string {
   return VALID_AGE_GROUPS.has(normalized) ? normalized : "adult";
 }
 
+export function formatMerchantColor(color?: string): string {
+  const trimmed = (color || "").trim();
+  if (!trimmed) return "";
+  return trimmed
+    .split(/\s+/)
+    .map((word) =>
+      word
+        .split("-")
+        .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : ""))
+        .join("-")
+    )
+    .join(" ");
+}
+
 function normalizeImageUrl(url: string): string | null {
   const translated = translateCloudinaryUrlToR2(url).trim();
   if (!translated) return null;
@@ -194,28 +208,28 @@ export function buildGoogleMerchantXml(
       }
       const additionalImages = allImages.slice(1, 11);
 
-      const rawPrice =
-        Math.round(Number(product.basePrice || 0)) +
-        Math.round(Number(variant.additionalPrice || 0));
-      const sellingPrice = computeEffectiveSellingPrice(
-        product.basePrice,
-        variant.additionalPrice || 0,
-        product.discount || 0
-      );
+      const pricing = computeEffectiveMerchantPricing({
+        basePrice: product.basePrice,
+        additionalPrice: variant.additionalPrice || 0,
+        discount: product.discount || 0,
+        mrp: product.mrp,
+      });
+      const sellingPrice = pricing.sellingPrice;
       if (sellingPrice <= 0) {
         skippedCount++;
         continue;
       }
 
-      const hasSaleDiscount = Number(product.discount || 0) > 0 && sellingPrice < rawPrice;
+      const hasSaleDiscount = pricing.hasSaleDiscount;
       const inStock =
         variant.isAvailable !== false &&
         typeof variant.stock === "number" &&
         variant.stock > 0;
       const availability = inStock ? "in_stock" : "out_of_stock";
 
+      const formattedColor = formatMerchantColor(variant.color);
       const variantTitleParts = [product.name.trim()];
-      if (variant.color?.trim()) variantTitleParts.push(variant.color.trim());
+      if (formattedColor) variantTitleParts.push(formattedColor);
       if (variant.size?.trim()) variantTitleParts.push(variant.size.trim());
       const itemTitle = variantTitleParts.join(" - ").slice(0, 150);
 
@@ -245,14 +259,21 @@ export function buildGoogleMerchantXml(
           (img) => `      <g:additional_image_link>${escapeXml(img)}</g:additional_image_link>`
         ),
         `      <g:availability>${availability}</g:availability>`,
-        `      <g:price>${escapeXml(formatInrPrice(hasSaleDiscount ? rawPrice : sellingPrice))}</g:price>`,
+        `      <g:price>${escapeXml(formatInrPrice(hasSaleDiscount ? pricing.rawPrice : sellingPrice))}</g:price>`,
         ...(hasSaleDiscount
           ? [`      <g:sale_price>${escapeXml(formatInrPrice(sellingPrice))}</g:sale_price>`]
           : []),
+        ...(pricing.hasMaximumRetailPrice
+          ? [
+              `      <g:maximum_retail_price>${escapeXml(
+                formatInrPrice(pricing.mrpPrice)
+              )}</g:maximum_retail_price>`,
+            ]
+          : []),
         `      <g:brand>${escapeXml(brandName)}</g:brand>`,
         `      <g:condition>${escapeXml(condition)}</g:condition>`,
-        ...(variant.color?.trim()
-          ? [`      <g:color>${escapeXml(variant.color.trim().slice(0, 100))}</g:color>`]
+        ...(formattedColor
+          ? [`      <g:color>${escapeXml(formattedColor.slice(0, 100))}</g:color>`]
           : []),
         ...(variant.size?.trim()
           ? [`      <g:size>${escapeXml(variant.size.trim().slice(0, 100))}</g:size>`]

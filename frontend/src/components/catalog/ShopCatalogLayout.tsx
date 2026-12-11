@@ -542,8 +542,24 @@ export function ShopCatalogLayout({
     </div>
   );
 
+  const pageHeading = activeQuery
+    ? `Results for "${activeQuery}"`
+    : optimisticCategory
+      ? categoryList.find((c) => c.slug.toLowerCase() === optimisticCategory.toLowerCase())?.name ||
+        "Tailored Menswear"
+      : optimisticTheme
+        ? themeList.find((t) => t.slug.toLowerCase() === optimisticTheme.toLowerCase())?.name ||
+          "Tailored Menswear"
+        : "Tailored Menswear";
+
   return (
     <div className="space-y-3 sm:space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 pt-1">
+        <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface tracking-[-0.02em] leading-tight">
+          {pageHeading}
+        </h1>
+      </div>
+
       {/* ─── MENSWEAR COLLECTION SHORTCUTS ──────────────────────────── */}
       <nav
         aria-label="Quick Category Filter"

@@ -120,6 +120,52 @@ export function computeEffectiveSellingPrice(
   return Math.max(0, raw);
 }
 
+export interface MerchantPricingBreakdown {
+  rawPrice: number;
+  sellingPrice: number;
+  mrpPrice: number;
+  hasSaleDiscount: boolean;
+  hasMaximumRetailPrice: boolean;
+}
+
+/**
+ * Computes consistent regular vs selling vs MRP pricing across storefront, JSON-LD, and Google Merchant Feed (India).
+ * - `rawPrice` is the regular selling price (`basePrice + additionalPrice`).
+ * - `hasSaleDiscount` is true ONLY when `discount > 0` genuinely reduces `sellingPrice` below `rawPrice`.
+ * - `hasMaximumRetailPrice` is true when a valid printed `mrp` (`>= sellingPrice` and `> 0`) is configured.
+ *   Per Google Merchant Center India policy, MRP is emitted via `g:maximum_retail_price`, never as an inflated `g:price`.
+ */
+export function computeEffectiveMerchantPricing(params: {
+  basePrice: number;
+  additionalPrice?: number;
+  discount?: number;
+  mrp?: number;
+}): MerchantPricingBreakdown {
+  const rawPrice = Math.max(
+    0,
+    Math.round(Number(params.basePrice || 0)) + Math.round(Number(params.additionalPrice || 0))
+  );
+  const sellingPrice = computeEffectiveSellingPrice(
+    params.basePrice,
+    params.additionalPrice || 0,
+    params.discount || 0
+  );
+  const pct = Number(params.discount || 0);
+  const hasSaleDiscount = pct > 0 && pct <= 100 && sellingPrice > 0 && sellingPrice < rawPrice;
+
+  const parsedMrp = Number(params.mrp || 0);
+  const mrpPrice = Number.isFinite(parsedMrp) && parsedMrp > 0 ? Math.round(parsedMrp) : 0;
+  const hasMaximumRetailPrice = mrpPrice > 0 && mrpPrice >= sellingPrice && mrpPrice > rawPrice;
+
+  return {
+    rawPrice,
+    sellingPrice,
+    mrpPrice,
+    hasSaleDiscount,
+    hasMaximumRetailPrice,
+  };
+}
+
 export function buildVariantUrl(slug: string, color?: string, size?: string): string {
   const base = `${SITE_URL}/shop/${slug}`;
   const params = new URLSearchParams();

@@ -427,3 +427,75 @@ test("variants with undefined stock are marked out_of_stock in Merchant XML and 
   });
   assert.strictEqual((ld.offers as Record<string, unknown>).availability, "https://schema.org/OutOfStock");
 });
+
+test("buildGoogleMerchantXml distinguishes MRP (g:maximum_retail_price) from active percentage discount (g:sale_price) and normalizes color casing", () => {
+  const xmlRes = buildGoogleMerchantXml(
+    [
+      {
+        _id: "grp-mrp-only",
+        name: "Textured Nehru Jacket",
+        slug: "textured-nehru-jacket",
+        images: ["https://cdn.virasatclub.com/nehru.webp"],
+        basePrice: 999,
+        mrp: 1999,
+        discount: 0,
+        gender: "MEN",
+        googleProductCategory: "Apparel & Accessories > Clothing > Outerwear > Vests",
+        material: "Textured Linen-Cotton Blend",
+        status: "ACTIVE",
+        variants: [{ sku: "NRJ-STL-M", color: "steel grey", size: "M", additionalPrice: 50, stock: 5, isAvailable: true }],
+      },
+      {
+        _id: "grp-active-sale",
+        name: "Festive Safari Jacket",
+        slug: "festive-safari-jacket",
+        images: ["https://cdn.virasatclub.com/safari.webp"],
+        basePrice: 1200,
+        mrp: 1800,
+        discount: 15,
+        status: "ACTIVE",
+        variants: [{ sku: "FSJ-BLK-L", color: "Charcoal Black", size: "L", additionalPrice: 100, stock: 3, isAvailable: true }],
+      },
+      {
+        _id: "grp-no-sale",
+        name: "Classic Jacket",
+        slug: "classic-jacket",
+        images: ["https://cdn.virasatclub.com/classic.webp"],
+        basePrice: 1100,
+        status: "ACTIVE",
+        variants: [{ sku: "CLJ-NVY-M", color: "Navy Blue", size: "M", stock: 2, isAvailable: true }],
+      },
+    ],
+    { freeShippingThreshold: 999, standardShippingFee: 99 }
+  );
+
+  assert.strictEqual(xmlRes.itemCount, 3);
+  // Item 1: MRP > regular selling price with discount=0 -> emits g:price=1049.00 INR + g:maximum_retail_price=1999.00 INR, NO g:sale_price
+  assert.ok(xmlRes.xml.includes("<g:price>1049.00 INR</g:price>"));
+  assert.ok(xmlRes.xml.includes("<g:maximum_retail_price>1999.00 INR</g:maximum_retail_price>"));
+  assert.ok(xmlRes.xml.includes("<g:color>Steel Grey</g:color>"));
+  assert.ok(xmlRes.xml.includes("color=steel+grey"));
+  assert.ok(xmlRes.xml.includes("<g:gender>male</g:gender>"));
+
+  // Item 2: discount=15% on (1200+100=1300) -> 1105.00 INR sale_price, 1300.00 INR regular price, 1800.00 INR MRP
+  assert.ok(xmlRes.xml.includes("<g:price>1300.00 INR</g:price>"));
+  assert.ok(xmlRes.xml.includes("<g:sale_price>1105.00 INR</g:sale_price>"));
+  assert.ok(xmlRes.xml.includes("<g:maximum_retail_price>1800.00 INR</g:maximum_retail_price>"));
+
+  // Item 3: non-discounted -> only 1100.00 INR g:price, only 1 g:sale_price in entire feed
+  assert.ok(xmlRes.xml.includes("<g:price>1100.00 INR</g:price>"));
+  assert.strictEqual((xmlRes.xml.match(/<g:sale_price>/g) || []).length, 1);
+  assert.strictEqual((xmlRes.xml.match(/<g:maximum_retail_price>/g) || []).length, 2);
+});
+
+test("ShopCatalogLayout renders semantic h1 and next.config.ts protects auth reset/verify routes with noindex", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const shopLayout = fs.readFileSync(path.resolve("src/components/catalog/ShopCatalogLayout.tsx"), "utf8");
+  const nextConfig = fs.readFileSync(path.resolve("next.config.ts"), "utf8");
+
+  assert.ok(/<h1\b/.test(shopLayout), "ShopCatalogLayout must render a semantic <h1>");
+  for (const route of ["/forgot-password", "/reset-password", "/verify-email"]) {
+    assert.ok(nextConfig.includes(`source: "${route}"`), `next.config.ts must include X-Robots-Tag rule for ${route}`);
+  }
+});
