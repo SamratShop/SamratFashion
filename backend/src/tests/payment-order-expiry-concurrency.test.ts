@@ -1234,7 +1234,7 @@ async function run() {
         accountingSettlementStatus: 'COMPLETED',
         idempotencyKey: `unrelated_${Date.now()}`,
       });
-      await Refund.create({
+      const partialRefundDoc = await Refund.create({
         orderId: fPartialRec.order._id,
         paymentId: fPartialRec.payment._id,
         userId: fPartialRec.order.userId,
@@ -1248,6 +1248,20 @@ async function run() {
         accountingSettlementStatus: 'COMPLETED',
         idempotencyKey: `partial_${Date.now()}`,
       });
+      await Payment.updateOne(
+        { _id: fPartialRec.payment._id },
+        {
+          $push: {
+            settledRefunds: {
+              refundId: partialRefundDoc._id,
+              amount: 400,
+              currency: 'INR',
+              razorpayRefundId: partialRefundDoc.razorpayRefundId,
+              settledAt: new Date(),
+            },
+          },
+        }
+      );
 
       // UNKNOWN refund fixture on exact (paymentId, razorpayPaymentId)
       const fUnkRec = await createProductAndStaleOrder('UNK_REC', 10);
@@ -1550,6 +1564,127 @@ async function run() {
         check(
           pUnsettledAfter?.reconciliationRequired === true,
           `P5.15c Incomplete accounting settlement keeps reconciliationRequired=true (recon=${pUnsettledAfter?.reconciliationRequired})`
+        );
+
+        // P5.15d: Missing durable settledRefunds ledger entry keeps reconciliationRequired=true
+        const fMissingLedger = await createProductAndStaleOrder('MISS_LEDGER', 10);
+        await Order.updateOne({ _id: fMissingLedger.order._id }, { $set: { status: 'EXPIRED', paymentStatus: 'FAILED' } });
+        await PaymentAttempt.updateOne(
+          { _id: fMissingLedger.attempt._id },
+          { $set: { status: 'CAPTURED', razorpayPaymentId: fMissingLedger.rzpPaymentId } }
+        );
+        await Payment.updateOne(
+          { _id: fMissingLedger.payment._id },
+          {
+            $set: {
+              status: 'CAPTURED',
+              razorpayPaymentId: fMissingLedger.rzpPaymentId,
+              refundedAmount: 1200,
+              reconciliationRequired: true,
+              reconciliationReason: `Captured payment ${fMissingLedger.rzpPaymentId} for expired order ${fMissingLedger.order.orderNumber}; refund required`,
+            },
+          }
+        );
+        await Refund.create({
+          orderId: fMissingLedger.order._id,
+          paymentId: fMissingLedger.payment._id,
+          userId: fMissingLedger.order.userId,
+          amount: 1200,
+          currency: 'INR',
+          status: 'PROCESSED',
+          accountingSettlementStatus: 'COMPLETED',
+          razorpayPaymentId: fMissingLedger.rzpPaymentId,
+          razorpayRefundId: `rfnd_miss_ledger_${Date.now()}`,
+          initiatedBy: fMissingLedger.order.userId,
+          initiatedByRole: 'SYSTEM',
+          idempotencyKey: `miss_ledger_${Date.now()}`,
+        });
+
+        // P5.15e: Fractional currency (120.30 with 100.10 settled -> remaining 20.20) settles & clears without IEEE-754 drift
+        const fFrac = await createProductAndStaleOrder('FRAC_INR', 10);
+        await Order.updateOne({ _id: fFrac.order._id }, { $set: { status: 'EXPIRED', paymentStatus: 'FAILED', total: 120.3 } });
+        await PaymentAttempt.updateOne(
+          { _id: fFrac.attempt._id },
+          { $set: { status: 'CAPTURED', razorpayPaymentId: fFrac.rzpPaymentId, amount: 120.3 } }
+        );
+        const fracPartialRzpRefundId = `rfnd_frac_part_${Date.now()}`;
+        const fracPartialDoc = await Refund.create({
+          orderId: fFrac.order._id,
+          paymentId: fFrac.payment._id,
+          userId: fFrac.order.userId,
+          amount: 100.1,
+          currency: 'INR',
+          status: 'PROCESSED',
+          accountingSettlementStatus: 'COMPLETED',
+          razorpayPaymentId: fFrac.rzpPaymentId,
+          razorpayRefundId: fracPartialRzpRefundId,
+          initiatedBy: fFrac.order.userId,
+          initiatedByRole: 'SYSTEM',
+          idempotencyKey: `frac_part_${Date.now()}`,
+        });
+        await Payment.updateOne(
+          { _id: fFrac.payment._id },
+          {
+            $set: {
+              status: 'CAPTURED',
+              razorpayPaymentId: fFrac.rzpPaymentId,
+              amount: 120.3,
+              refundedAmount: 100.1,
+              reconciliationRequired: true,
+              reconciliationReason: `Captured payment ${fFrac.rzpPaymentId} for expired order ${fFrac.order.orderNumber}; refund required`,
+              settledRefunds: [
+                {
+                  refundId: fracPartialDoc._id,
+                  amount: 100.1,
+                  currency: 'INR',
+                  razorpayRefundId: fracPartialRzpRefundId,
+                  settledAt: new Date(),
+                },
+              ],
+            },
+          }
+        );
+
+        const origFetchFrac = razorpayProvider.fetchPayment;
+        const origCreateFrac = razorpayProvider.createRefund;
+        try {
+          razorpayProvider.fetchPayment = async (pid: string) => ({
+            id: pid,
+            order_id: fFrac.rzpOrderId,
+            amount: 12030,
+            currency: 'INR',
+            status: 'captured',
+            captured: true,
+          });
+          razorpayProvider.createRefund = async (_pid, amt) => ({
+            id: `rfnd_frac_rem_${Date.now()}`,
+            entity: 'refund',
+            amount: amt,
+            status: 'processed',
+          });
+          await reconcileIncompleteRefundOperations({
+            fenceContext: fence15,
+            withFence: (fn) => RecoveryCoordinatorService.withRecoveryLeaseFence(fence15, fn),
+          });
+        } finally {
+          razorpayProvider.fetchPayment = origFetchFrac;
+          razorpayProvider.createRefund = origCreateFrac;
+        }
+
+        const [pMissingLedgerAfter, pFracAfter, fracRefunds] = await Promise.all([
+          Payment.findById(fMissingLedger.payment._id),
+          Payment.findById(fFrac.payment._id),
+          Refund.find({ paymentId: fFrac.payment._id }),
+        ]);
+        check(
+          pMissingLedgerAfter?.reconciliationRequired === true,
+          `P5.15d Missing durable Payment.settledRefunds ledger entry keeps reconciliationRequired=true (recon=${pMissingLedgerAfter?.reconciliationRequired})`
+        );
+        check(
+          fracRefunds.length === 2 &&
+            fracRefunds.some((r) => Math.abs(r.amount - 20.2) < 1e-6 && r.status === 'PROCESSED' && r.accountingSettlementStatus === 'COMPLETED') &&
+            pFracAfter?.reconciliationRequired === false,
+          `P5.15e Fractional INR (120.30 - 100.10 = 20.20) settles remaining balance and clears reconciliationRequired cleanly (count=${fracRefunds.length}, recon=${pFracAfter?.reconciliationRequired})`
         );
       } finally {
         await RecoveryCoordinatorService.releaseWorkerLease(
