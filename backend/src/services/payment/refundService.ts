@@ -4,6 +4,7 @@ import { Order } from '../../models/Order';
 import { Payment, IPayment, IPaymentSettledRefund } from '../../models/Payment';
 import { PaymentAttempt } from '../../models/PaymentAttempt';
 import { Refund, IRefund } from '../../models/Refund';
+import { DuplicateCaptureRefund } from '../../models/DuplicateCaptureRefund';
 import { ReturnRequest, IReturnRequest } from '../../models/ReturnRequest';
 import { AuditLog } from '../../models/AuditLog';
 import { User } from '../../models/User';
@@ -4315,6 +4316,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   leaseGuard?: () => Promise<boolean> | boolean;
   executionMode?: 'WORKER' | 'ADMINISTRATIVE';
   allowUnfencedAdmin?: boolean;
+  onBeforeLateCaptureClear?: (paymentId: mongoose.Types.ObjectId) => Promise<void>;
 } = {}): Promise<{ recoveredCount: number }> {
   let recoveredCount = 0;
   const thresholdMs = options.staleThresholdMs !== undefined ? options.staleThresholdMs : 60_000;
@@ -4412,6 +4414,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   await runSection('staleProcessingRefunds', async () => {
     const staleRefunds = await Refund.find({
     status: 'PROCESSING',
+    refundMode: { $ne: 'OFFLINE_MANUAL' },
     updatedAt: { $lt: staleThreshold },
     $or: [
       { submissionClaimExpiresAt: { $exists: false } },
@@ -4580,6 +4583,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   await runSection('inDoubtRefunds', async () => {
     const eligibleInDoubtRefunds = await Refund.find({
     status: { $in: ['UNKNOWN', 'PENDING'] },
+    refundMode: { $ne: 'OFFLINE_MANUAL' },
     $or: [
       { nextReconcileAt: { $exists: false } },
       { nextReconcileAt: null },
@@ -4646,6 +4650,7 @@ export async function reconcileIncompleteRefundOperations(options: {
   await runSection('unsettledTerminalRefunds', async () => {
     const unsettledFilter: Record<string, unknown> = {
     status: { $in: ['PROCESSED', 'FAILED'] },
+    refundMode: { $ne: 'OFFLINE_MANUAL' },
     accountingSettlementStatus: { $in: ['PENDING', 'PROCESSING'] },
     $or: [
       { nextSettlementRetryAt: { $exists: false } },
@@ -4814,7 +4819,10 @@ export async function reconcileIncompleteRefundOperations(options: {
     const lateCapturePayments = await Payment.find({
     status: 'CAPTURED',
     reconciliationRequired: true,
-    reconciliationReason: /late-capture/i,
+    $or: [
+      { reconciliationReason: /late-capture/i },
+      { reconciliationReason: /Captured payment .* for (expired|cancelled) order .*; (?:refund required|auto-refund requires attention)/i },
+    ],
   }).limit(20);
 
   for (const lcPay of lateCapturePayments) {
@@ -4822,32 +4830,230 @@ export async function reconcileIncompleteRefundOperations(options: {
     try {
       const lcOrder = await Order.findById(lcPay.orderId);
       if (!lcOrder || (lcOrder.status !== 'EXPIRED' && lcOrder.status !== 'CANCELLED')) continue;
-      const existingDone = await Refund.findOne({
-        orderId: lcOrder._id,
-        status: { $in: ['PROCESSED', 'PENDING', 'PROCESSING'] },
-      });
-      if (existingDone) continue;
 
-      const lcAttempt = await PaymentAttempt.findOne({
+      const lcAttempts = await PaymentAttempt.find({
         paymentId: lcPay._id,
         status: 'CAPTURED',
         razorpayPaymentId: { $exists: true, $nin: [null, ''] },
       }).sort({ updatedAt: -1 });
-      if (!lcAttempt) continue;
+      if (lcAttempts.length === 0) continue;
+
+      const distinctCapturedIds = new Set(
+        lcAttempts.map((a) => a.razorpayPaymentId).filter((id): id is string => Boolean(id))
+      );
+      if (distinctCapturedIds.size > 1) continue;
+
+      const lcAttempt = lcAttempts[0];
+      const capturedPaymentId = lcAttempt.razorpayPaymentId!;
+      if (
+        lcAttempt.failureCode === 'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED' ||
+        (lcPay.razorpayPaymentId && lcPay.razorpayPaymentId !== capturedPaymentId)
+      ) {
+        continue;
+      }
+
+      const activeOrUnknownRefund = await Refund.findOne({
+        paymentId: lcPay._id,
+        razorpayPaymentId: capturedPaymentId,
+        status: { $in: ['PENDING', 'PROCESSING', 'UNKNOWN'] },
+      });
+      if (activeOrUnknownRefund) {
+        if (activeOrUnknownRefund.status === 'UNKNOWN') {
+          await reconcileUnknownRefund(activeOrUnknownRefund._id.toString());
+          recoveredCount++;
+        }
+        continue;
+      }
+
+      const toPaise = (val: unknown): number | null => {
+        if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+        const paise = Math.round(val * 100);
+        return Number.isSafeInteger(paise) ? paise : null;
+      };
+
+      const canSafelyClearLateCaptureReconciliation = async (
+        justSettledRefundId?: mongoose.Types.ObjectId,
+        session?: mongoose.ClientSession
+      ): Promise<{ safe: boolean; paymentAmount?: number; version?: number }> => {
+        const freshPay = await Payment.findById(lcPay._id).session(session || null);
+        if (!freshPay) return { safe: false };
+        const payAmtPaise = toPaise(freshPay.amount);
+        const refundedPaise = toPaise(freshPay.refundedAmount || 0);
+        const pendingPaise = toPaise(freshPay.pendingRefundAmount || 0);
+        if (
+          payAmtPaise === null ||
+          refundedPaise === null ||
+          pendingPaise === null ||
+          payAmtPaise <= 0 ||
+          pendingPaise !== 0 ||
+          refundedPaise !== payAmtPaise
+        ) {
+          return { safe: false };
+        }
+        if (freshPay.refundReservations?.some((res) => res.status === 'PENDING')) {
+          return { safe: false };
+        }
+
+        const [allPayRefunds, conflictingAttempt, unresolvedDupRefund] = await Promise.all([
+          Refund.find({ paymentId: freshPay._id }).session(session || null),
+          PaymentAttempt.exists({
+            paymentId: freshPay._id,
+            $or: [
+              {
+                failureCode: {
+                  $in: [
+                    'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED',
+                    'PAYMENT_RECONCILIATION_REQUIRED',
+                    'DUPLICATE_CAPTURE_REFUND_PENDING',
+                    'DUPLICATE_CAPTURE_REFUND_UNKNOWN',
+                  ],
+                },
+              },
+              {
+                status: 'CAPTURED',
+                razorpayPaymentId: { $exists: true, $nin: [null, '', capturedPaymentId] },
+              },
+            ],
+          }).session(session || null),
+          DuplicateCaptureRefund.exists({
+            paymentId: freshPay._id,
+            status: { $ne: 'PROCESSED' },
+          }).session(session || null),
+        ]);
+
+        if (conflictingAttempt || unresolvedDupRefund) return { safe: false };
+
+        const isRefundSettledOrJustSettled = (r: IRefund) =>
+          r.status === 'PROCESSED' &&
+          (r.accountingSettlementStatus === 'COMPLETED' ||
+            (justSettledRefundId !== undefined && r._id.toString() === justSettledRefundId.toString()));
+
+        const hasUnsettledOrInFlight = allPayRefunds.some(
+          (r: IRefund) =>
+            ['PENDING', 'PROCESSING', 'UNKNOWN'].includes(r.status) ||
+            (r.status === 'PROCESSED' && !isRefundSettledOrJustSettled(r))
+        );
+        if (hasUnsettledOrInFlight) return { safe: false };
+
+        const matchingSettledRefunds = allPayRefunds.filter(
+          (r: IRefund) => isRefundSettledOrJustSettled(r) && r.razorpayPaymentId === capturedPaymentId
+        );
+
+        let settledMatchingPaise = 0;
+        for (const r of matchingSettledRefunds) {
+          const rPaise = toPaise(r.amount);
+          if (rPaise === null || rPaise <= 0) return { safe: false };
+          settledMatchingPaise += rPaise;
+          const ledgerCheck = findExactSettlementRecord(
+            freshPay.settledRefunds,
+            r._id,
+            r.amount,
+            freshPay.currency || r.currency || 'INR',
+            r.razorpayRefundId
+          );
+          if (ledgerCheck.conflict || !ledgerCheck.match) {
+            return { safe: false };
+          }
+        }
+
+        let settledLedgerPaise = 0;
+        for (const s of freshPay.settledRefunds || []) {
+          const sPaise = toPaise(s.amount);
+          if (sPaise === null || sPaise <= 0) return { safe: false };
+          settledLedgerPaise += sPaise;
+        }
+
+        const safe =
+          settledMatchingPaise === payAmtPaise &&
+          settledMatchingPaise === refundedPaise &&
+          settledLedgerPaise === payAmtPaise;
+        return { safe, paymentAmount: freshPay.amount, version: freshPay.__v };
+      };
+
+      const settledForCapture = await Refund.find({
+        paymentId: lcPay._id,
+        razorpayPaymentId: capturedPaymentId,
+        status: 'PROCESSED',
+      }).select('amount');
+      const settledByRefundPaise = settledForCapture.reduce(
+        (sum: number, r: { amount: number }) => sum + (toPaise(r.amount) || 0),
+        0
+      );
+      const lcPayAmountPaise = toPaise(lcPay.amount);
+      const lcPayRefundedPaise = toPaise(lcPay.refundedAmount || 0) || 0;
+      const lcPayPendingPaise = toPaise(lcPay.pendingRefundAmount || 0) || 0;
+      if (lcPayAmountPaise === null || lcPayAmountPaise <= 0) continue;
+
+      const alreadyAccountedPaise = Math.max(lcPayRefundedPaise, settledByRefundPaise);
+      const remainingRefundablePaise = Math.max(
+        0,
+        lcPayAmountPaise - alreadyAccountedPaise - lcPayPendingPaise
+      );
+      const remainingRefundable = remainingRefundablePaise / 100;
+      if (remainingRefundablePaise <= 0) {
+        if (options.onBeforeLateCaptureClear) {
+          await options.onBeforeLateCaptureClear(lcPay._id);
+        }
+        await runWithFence(async (session) => {
+          const clearCheck = await canSafelyClearLateCaptureReconciliation(undefined, session);
+          if (!clearCheck.safe) return;
+          await Payment.findOneAndUpdate(
+            {
+              _id: lcPay._id,
+              reconciliationRequired: true,
+              reconciliationReason: lcPay.reconciliationReason,
+              pendingRefundAmount: 0,
+              refundedAmount: clearCheck.paymentAmount,
+              ...(clearCheck.version !== undefined ? { __v: clearCheck.version } : {}),
+            },
+            { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } },
+            { session: session || undefined }
+          );
+        });
+        continue;
+      }
+
+      const operationId =
+        alreadyAccountedPaise > 0
+          ? `late_capture_${lcAttempt._id}_rem_${remainingRefundablePaise}`
+          : `late_capture_${lcAttempt._id}`;
 
       const retriedRefund = await createInternalRefund({
         orderId: lcOrder._id.toString(),
-        operationId: `late_capture_${lcAttempt._id}`,
-        amount: lcOrder.total,
+        operationId,
+        amount: remainingRefundable,
         reason: `AUTO_REFUND_LATE_CAPTURE_${lcOrder.status}`,
         actorId: lcOrder.userId.toString(),
         actorRole: 'SYSTEM',
       });
       if (retriedRefund.status === 'PROCESSED') {
-        await Payment.updateOne(
-          { _id: lcPay._id },
-          { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } }
-        );
+        if (options.onBeforeLateCaptureClear) {
+          await options.onBeforeLateCaptureClear(lcPay._id);
+        }
+        await runWithFence(async (session) => {
+          const clearCheck = await canSafelyClearLateCaptureReconciliation(retriedRefund._id, session);
+          if (!clearCheck.safe) return;
+          const clearedPay = await Payment.findOneAndUpdate(
+            {
+              _id: lcPay._id,
+              reconciliationRequired: true,
+              reconciliationReason: lcPay.reconciliationReason,
+              status: { $in: ['CAPTURED', 'REFUNDED'] },
+              pendingRefundAmount: 0,
+              refundedAmount: clearCheck.paymentAmount,
+              ...(clearCheck.version !== undefined ? { __v: clearCheck.version } : {}),
+            },
+            { $set: { reconciliationRequired: false }, $unset: { reconciliationReason: 1 } },
+            { session: session || undefined, returnDocument: 'after' }
+          );
+          if (clearedPay && retriedRefund.accountingSettlementStatus !== 'COMPLETED') {
+            await Refund.updateOne(
+              { _id: retriedRefund._id, status: 'PROCESSED' },
+              { $set: { accountingSettlementStatus: 'COMPLETED' } },
+              { session: session || undefined }
+            );
+          }
+        });
       }
       recoveredCount++;
     } catch (lcErr: unknown) {
@@ -4968,12 +5174,17 @@ export async function reconcileIncompleteRefundOperations(options: {
       status: { $in: ['PENDING', 'PROCESSING', 'UNKNOWN'] }
     });
 
+    const onlineActiveRefunds = activeRefunds.filter(r => r.refundMode !== 'OFFLINE_MANUAL');
+    const offlineActiveRefunds = activeRefunds.filter(r => r.refundMode === 'OFFLINE_MANUAL');
+
     const pendingReservations = (p.refundReservations || []).filter(r => r.status === 'PENDING');
     const activePendingSum = pendingReservations.reduce((sum, r) => sum + (r.amount || 0), 0);
+    const offlineActiveSum = offlineActiveRefunds.reduce((sum, r) => sum + (r.amount || 0), 0);
+    const expectedPendingTotal = activePendingSum + offlineActiveSum;
     const pendingBalance = p.pendingRefundAmount || 0;
 
-    // Find active refunds lacking reservations
-    const unreservedActive = activeRefunds.filter(actRef =>
+    // Find active online refunds lacking reservations (OFFLINE_MANUAL refunds do not use refundReservations)
+    const unreservedActive = onlineActiveRefunds.filter(actRef =>
       !pendingReservations.some(
         r => r.reservationId === actRef._id.toString() || (r.refundId && r.refundId.toString() === actRef._id.toString())
       )
@@ -4987,13 +5198,19 @@ export async function reconcileIncompleteRefundOperations(options: {
       );
     }
 
-    if (pendingBalance > activePendingSum + 0.01) {
+    if (pendingBalance > expectedPendingTotal + 0.01) {
       reasons.push(
-        `Aggregate pending balance ₹${pendingBalance.toFixed(2)} exceeds sum of active reservations ₹${activePendingSum.toFixed(2)}`
+        `Aggregate pending balance ₹${pendingBalance.toFixed(2)} exceeds sum of active reservations/offline refunds ₹${expectedPendingTotal.toFixed(2)}`
       );
-    } else if (activePendingSum > pendingBalance + 0.01) {
+    } else if (expectedPendingTotal > pendingBalance + 0.01) {
       reasons.push(
-        `Sum of active reservations ₹${activePendingSum.toFixed(2)} exceeds aggregate pending balance ₹${pendingBalance.toFixed(2)}`
+        `Sum of active reservations/offline refunds ₹${expectedPendingTotal.toFixed(2)} exceeds aggregate pending balance ₹${pendingBalance.toFixed(2)}`
+      );
+    }
+
+    if ((p.refundedAmount || 0) > (p.amount || 0) + 0.01) {
+      reasons.push(
+        `Refunded amount ₹${(p.refundedAmount || 0).toFixed(2)} exceeds captured payment amount ₹${(p.amount || 0).toFixed(2)}`
       );
     }
 
