@@ -254,6 +254,102 @@ async function runTests() {
       assert.equal(manifest[0].status, 'failed');
       console.log('PASS: 4. Concurrent modification caught by IfMatch and recorded in durable manifest');
     }
+
+    // 7. Refuse reuse of backup directory with existing rollback-manifest.json
+    {
+      const reuseDir = path.join(tmpRoot, 'reuse-guard');
+      fs.mkdirSync(reuseDir, { recursive: true });
+      fs.writeFileSync(path.join(reuseDir, 'rollback-manifest.json'), '[]');
+      const mock = createMockR2({ [key1]: { Body: largeAiWebp, ETag: '"orig-etag-reuse"' } });
+      await assert.rejects(
+        () =>
+          runOptimizer(
+            {
+              apply: true,
+              feedUrl: 'https://virasatclub.com/feeds/google-merchant.xml',
+              thresholdBytes,
+              backupDir: reuseDir,
+              bucket: 'test-bucket',
+            },
+            { storage: mock.storage, fetchUrls: async () => [url1] }
+          ),
+        /Refusing to reuse backup directory/
+      );
+      console.log('PASS: 5. Refuses reuse of backup directory containing existing rollback-manifest.json');
+    }
+
+    // 8. Pending entry without optimizedETag & ambiguous failed entry (PutObject succeeded before post-write headObject failed)
+    {
+      const key3 = 'samrat-fashion/products/ambiguous-3.webp';
+      const url3 = `https://pub-test.r2.dev/${key3}`;
+      const mock = createMockR2({
+        [key3]: { Body: largeAiWebp, ETag: '"orig-etag-3"', CacheControl: 'public, max-age=3600' },
+      });
+      let headCalls = 0;
+      const flakyPostHeadStorage: R2StorageLike = {
+        ...mock.storage,
+        async headObject(params) {
+          headCalls++;
+          if (headCalls === 1) {
+            throw new Error('Transient post-write HeadObject failure');
+          }
+          return mock.storage.headObject(params);
+        },
+      };
+
+      const ambigDir = path.join(tmpRoot, 'ambiguous');
+      const ambigSummary = await runOptimizer(
+        {
+          apply: true,
+          feedUrl: 'https://virasatclub.com/feeds/google-merchant.xml',
+          thresholdBytes,
+          backupDir: ambigDir,
+          bucket: 'test-bucket',
+        },
+        { storage: flakyPostHeadStorage, fetchUrls: async () => [url3] }
+      );
+      assert.equal(ambigSummary.errorCount, 1);
+      const ambigManifest = JSON.parse(fs.readFileSync(ambigSummary.manifestPath!, 'utf8'));
+      assert.equal(ambigManifest[0].status, 'failed');
+      assert.equal(ambigManifest[0].optimizedETag, undefined);
+
+      // Recovery via rollback succeeds because current R2 Body SHA-256 matches sha256Optimized
+      const recovered = await runRollback(ambigSummary.manifestPath!, mock.storage, 'test-bucket', false);
+      assert.equal(recovered.restored, 1);
+      assert.equal(recovered.failed, 0);
+      assert.equal(sha256Hex(mock.store.get(key3)!.Body), sha256Hex(largeAiWebp));
+
+      // Also test pending entry without optimizedETag where remote object was replaced with unknown third-party bytes
+      const pendingDir = path.join(tmpRoot, 'pending-unknown');
+      fs.mkdirSync(pendingDir, { recursive: true });
+      const backupFile = path.join(pendingDir, 'backup.webp');
+      fs.writeFileSync(backupFile, largeAiWebp);
+      const pendingManifestPath = path.join(pendingDir, 'rollback-manifest.json');
+      fs.writeFileSync(
+        pendingManifestPath,
+        JSON.stringify([
+          {
+            key: key3,
+            url: url3,
+            backupFile,
+            sha256Original: sha256Hex(largeAiWebp),
+            sha256Optimized: ambigManifest[0].sha256Optimized,
+            originalETag: '"orig-etag-3"',
+            originalHeaders: { contentType: 'image/webp' },
+            status: 'pending',
+          },
+        ])
+      );
+      mock.store.set(key3, {
+        Body: Buffer.from('third-party-untracked-upload'),
+        ETag: '"unknown-etag"',
+        ContentType: 'image/webp',
+      });
+      const refusedUnknown = await runRollback(pendingManifestPath, mock.storage, 'test-bucket', false);
+      assert.equal(refusedUnknown.failed, 1);
+      assert.equal(refusedUnknown.restored, 0);
+      console.log('PASS: 6. Recovers ambiguous failed/pending writes via SHA-256 and refuses unknown remote hashes');
+    }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

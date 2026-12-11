@@ -233,7 +233,7 @@ export async function runRollback(
   let failed = 0;
 
   for (const entry of entries) {
-    if (entry.status !== 'applied' && entry.status !== 'pending') {
+    if (entry.status === 'rolled_back') {
       skipped++;
       continue;
     }
@@ -244,21 +244,29 @@ export async function runRollback(
         throw new Error(`Backup SHA-256 mismatch for ${entry.key}`);
       }
 
-      const currentHead = await storage.headObject({ Bucket: bucket, Key: entry.key });
-      if (!currentHead.ETag) {
+      const currentObj = await storage.getObject({ Bucket: bucket, Key: entry.key });
+      if (!currentObj.ETag) {
         throw new Error(`Missing remote ETag during rollback for ${entry.key}`);
       }
+      const currentHash = sha256Hex(currentObj.Body);
 
-      if (currentHead.ETag === entry.originalETag) {
+      if (currentHash === entry.sha256Original && currentObj.ETag === entry.originalETag) {
         entry.status = 'rolled_back';
         flushManifest(manifestPath, entries);
         skipped++;
         continue;
       }
 
-      if (entry.optimizedETag && currentHead.ETag !== entry.optimizedETag && !forceRollback) {
+      const matchesOptimizedHash = Boolean(entry.sha256Optimized && currentHash === entry.sha256Optimized);
+      if (!matchesOptimizedHash && currentHash !== entry.sha256Original && !forceRollback) {
         throw new Error(
-          `Refusing rollback for ${entry.key}: remote ETag ${currentHead.ETag} differs from optimized ETag ${entry.optimizedETag} (independently modified)`
+          `Refusing rollback for ${entry.key}: remote object SHA-256 (${currentHash}) matches neither original nor optimized hash`
+        );
+      }
+
+      if (entry.optimizedETag && currentObj.ETag !== entry.optimizedETag && !forceRollback) {
+        throw new Error(
+          `Refusing rollback for ${entry.key}: remote ETag ${currentObj.ETag} differs from optimized ETag ${entry.optimizedETag} (independently modified)`
         );
       }
 
@@ -269,7 +277,7 @@ export async function runRollback(
         ContentType: entry.originalHeaders.contentType || 'image/webp',
         CacheControl: entry.originalHeaders.cacheControl,
         Metadata: entry.originalHeaders.metadata,
-        IfMatch: currentHead.ETag,
+        IfMatch: currentObj.ETag,
       });
 
       const postHead = await storage.headObject({ Bucket: bucket, Key: entry.key });
@@ -325,6 +333,9 @@ export async function runOptimizer(
       throw new Error('Authenticated R2 storage adapter and bucket are required in --apply mode');
     }
     fs.mkdirSync(opts.backupDir, { recursive: true });
+    if (fs.existsSync(manifestPath)) {
+      throw new Error(`Refusing to reuse backup directory containing existing manifest: ${manifestPath}`);
+    }
   }
 
   for (const url of urls) {
