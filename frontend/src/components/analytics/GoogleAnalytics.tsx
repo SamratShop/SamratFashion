@@ -2,7 +2,7 @@
 
 import Script from "next/script";
 import { usePathname } from "next/navigation";
-import { useEffect, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { GA_MEASUREMENT_ID, trackPageView } from "@/lib/analytics";
 
 function AnalyticsNavigationTracker() {
@@ -35,6 +35,21 @@ function AnalyticsNavigationTracker() {
 export function GoogleAnalytics() {
   const pathname = usePathname();
   const isAdminRoute = pathname?.startsWith("/admin");
+  const [shouldLoadGtag, setShouldLoadGtag] = useState(false);
+
+  useEffect(() => {
+    if (!GA_MEASUREMENT_ID || isAdminRoute || shouldLoadGtag) return;
+
+    const activate = () => setShouldLoadGtag(true);
+    const events: (keyof WindowEventMap)[] = ["pointerdown", "keydown", "scroll", "touchstart"];
+    events.forEach((ev) => window.addEventListener(ev, activate, { once: true, passive: true }));
+    const timer = window.setTimeout(activate, 3500);
+
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, activate));
+    };
+  }, [isAdminRoute, shouldLoadGtag]);
 
   if (!GA_MEASUREMENT_ID || isAdminRoute) {
     return (
@@ -47,12 +62,8 @@ export function GoogleAnalytics() {
   return (
     <>
       <Script
-        strategy="lazyOnload"
-        src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
-      />
-      <Script
-        id="google-analytics"
-        strategy="lazyOnload"
+        id="google-analytics-queue"
+        strategy="afterInteractive"
         dangerouslySetInnerHTML={{
           __html: `
             window.dataLayer = window.dataLayer || [];
@@ -65,6 +76,12 @@ export function GoogleAnalytics() {
           `,
         }}
       />
+      {shouldLoadGtag && (
+        <Script
+          strategy="afterInteractive"
+          src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
+        />
+      )}
       <Suspense fallback={null}>
         <AnalyticsNavigationTracker />
       </Suspense>

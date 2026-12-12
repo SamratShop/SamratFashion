@@ -141,8 +141,8 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
             &copy; {new Date().getFullYear()} VIRASAT CLUB. ALL RIGHTS RESERVED.
           </p>
           <div className="flex flex-wrap justify-center md:justify-end gap-x-4 gap-y-2 sm:gap-6 font-sans text-xs">
-            <Link href="/support#about" aria-label="About Virasat Club brand" className="hover:text-white transition-colors">About Us</Link>
-            <Link href="/support" aria-label="Contact Virasat Club support" className="hover:text-white transition-colors">Contact Us</Link>
+            <Link href="/support#about" aria-label="About Us — Virasat Club" className="hover:text-white transition-colors">About Us</Link>
+            <Link href="/support" aria-label="Contact Us — Virasat Club Support" className="hover:text-white transition-colors">Contact Us</Link>
             <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
             <Link href="/shipping-returns" className="hover:text-white transition-colors">Shipping &amp; Returns</Link>

@@ -700,7 +700,11 @@ export default function ProductForm({ productId }: { productId?: string }) {
         }
         return v;
       });
-      setFormData((prev) => ({ ...prev, variants: newVariants }));
+      setFormData((prev) => ({
+        ...prev,
+        productAccuracyVerified: false,
+        variants: newVariants,
+      }));
 
       // Auto-sync root product images if empty
       if (!formData.images || formData.images.length === 0) {
@@ -1601,24 +1605,39 @@ export default function ProductForm({ productId }: { productId?: string }) {
                       const nextUri = getDigitalSourceUri(nextSource);
                       const sourceChanged = (imgProv?.sourceType || "unknown") !== nextSource;
                       if (sourceChanged) setConfirmFreshAccuracyVerification(false);
-                      setFormData((prev) => ({
-                        ...prev,
-                        productAccuracyVerified: sourceChanged ? false : prev.productAccuracyVerified,
-                        aiGeneratedImages:
-                          nextSource === "ai_model_real_product" || nextSource === "ai_edited_composite"
-                            ? true
-                            : prev.aiGeneratedImages,
-                        imageProvenance: [
-                          ...(prev.imageProvenance || []).filter((p) => p.url !== imgUrl),
-                          {
-                            url: imgUrl,
-                            sourceType: nextSource,
-                            digitalSourceTypeUri: nextUri,
-                            metadataVerified: sourceChanged ? false : Boolean(imgProv?.metadataVerified),
-                            productAccuracyVerified: false,
-                          },
-                        ],
-                      }));
+                      setFormData((prev) => {
+                        const updatedEntry: ImageProvenanceEntry = {
+                          url: imgUrl,
+                          sourceType: nextSource,
+                          digitalSourceTypeUri: nextUri,
+                          metadataVerified: sourceChanged ? false : Boolean(imgProv?.metadataVerified),
+                          productAccuracyVerified: false,
+                        };
+                        return {
+                          ...prev,
+                          productAccuracyVerified: sourceChanged ? false : prev.productAccuracyVerified,
+                          aiGeneratedImages:
+                            nextSource === "ai_model_real_product" || nextSource === "ai_edited_composite"
+                              ? true
+                              : prev.aiGeneratedImages,
+                          imageProvenance: [
+                            ...(prev.imageProvenance || []).filter((p) => p.url !== imgUrl),
+                            updatedEntry,
+                          ],
+                          // Keep provenance consistent across shared URLs on variants
+                          variants: prev.variants.map((v) => {
+                            const hasShared = Array.isArray(v.images) && v.images.includes(imgUrl);
+                            if (!hasShared) return v;
+                            const vList: ImageProvenanceEntry[] = Array.isArray((v as any).imageProvenance)
+                              ? (v as any).imageProvenance
+                              : [];
+                            return {
+                              ...v,
+                              imageProvenance: [...vList.filter((p) => p.url !== imgUrl), updatedEntry],
+                            };
+                          }),
+                        };
+                      });
                     }}
                     className="w-full bg-surface text-on-surface text-[11px] font-sans border border-outline-variant rounded px-2 py-1"
                   >
@@ -2705,6 +2724,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                     const sourceChanged = vCurrentSource !== nextSource;
                                     if (sourceChanged) setConfirmFreshAccuracyVerification(false);
                                     setFormData((prev) => {
+                                      const updatedEntry: ImageProvenanceEntry = {
+                                        url: imgUrl,
+                                        sourceType: nextSource,
+                                        digitalSourceTypeUri: nextUri,
+                                        metadataVerified: sourceChanged ? false : Boolean(vProv?.metadataVerified),
+                                        productAccuracyVerified: false,
+                                      };
                                       const newVariants = [...prev.variants];
                                       group.indices.forEach((gi) => {
                                         const gv = newVariants[gi];
@@ -2716,19 +2742,18 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                           ...gv,
                                           imageProvenance: [
                                             ...existingList.filter((p) => p.url !== imgUrl),
-                                            {
-                                              url: imgUrl,
-                                              sourceType: nextSource,
-                                              digitalSourceTypeUri: nextUri,
-                                              metadataVerified: sourceChanged ? false : Boolean(vProv?.metadataVerified),
-                                              productAccuracyVerified: false,
-                                            },
+                                            updatedEntry,
                                           ],
                                         };
                                       });
+                                      // Sync product-level imageProvenance if shared URL exists there
+                                      const hasInProduct = prev.images.includes(imgUrl);
                                       return {
                                         ...prev,
                                         productAccuracyVerified: sourceChanged ? false : prev.productAccuracyVerified,
+                                        imageProvenance: hasInProduct
+                                          ? [...(prev.imageProvenance || []).filter((p) => p.url !== imgUrl), updatedEntry]
+                                          : prev.imageProvenance,
                                         variants: newVariants,
                                       };
                                     });

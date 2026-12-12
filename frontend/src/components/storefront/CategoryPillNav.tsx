@@ -25,7 +25,7 @@ export function CategoryPillNav({
     >
       <Link
         href="/shop"
-        className="shrink-0 px-4 py-2 rounded-full border border-on-surface bg-on-surface text-white font-sans text-xs uppercase tracking-wider font-bold transition-all hover:bg-secondary focus-visible:outline-2 focus-visible:outline-primary"
+        className="shrink-0 px-4 py-2 min-h-[44px] inline-flex items-center rounded-full border border-on-surface bg-on-surface text-white font-sans text-xs uppercase tracking-wider font-bold transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-primary"
       >
         ALL CATALOG
       </Link>
@@ -33,7 +33,7 @@ export function CategoryPillNav({
         <Link
           key={cat._id}
           href={getHref(cat)}
-          className="shrink-0 px-4 py-2 rounded-full border border-outline-variant/60 bg-surface-container-lowest text-on-surface font-sans text-xs uppercase tracking-wider font-semibold transition-all hover:border-on-surface hover:bg-secondary hover:text-white focus-visible:outline-2 focus-visible:outline-primary"
+          className="shrink-0 px-4 py-2 min-h-[44px] inline-flex items-center rounded-full border border-outline-variant/60 bg-surface-container-lowest text-on-surface font-sans text-xs uppercase tracking-wider font-semibold transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] hover:border-on-surface hover:bg-secondary hover:text-white focus-visible:outline-2 focus-visible:outline-primary"
         >
           {cat.name}
           {typeof cat.productCount === "number" && cat.productCount > 0 && (
@@ -45,7 +45,7 @@ export function CategoryPillNav({
       ))}
       <Link
         href="/offers"
-        className="shrink-0 px-4 py-2 rounded-full border border-amber-600/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 font-sans text-xs uppercase tracking-wider font-bold transition-all hover:bg-amber-500/20"
+        className="shrink-0 px-4 py-2 min-h-[44px] inline-flex items-center rounded-full border border-amber-600/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 font-sans text-xs uppercase tracking-wider font-bold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] hover:bg-amber-500/20"
       >
         OFFERS & VOUCHERS
       </Link>

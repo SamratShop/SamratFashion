@@ -8,6 +8,13 @@ import {
   PutObjectCommand,
   HeadObjectCommand,
 } from '@aws-sdk/client-s3';
+import {
+  buildXmpWithDigitalSource,
+  extractAllDigitalSourceUrisFromXmp,
+  getDigitalSourceUri,
+  IMAGE_SOURCE_TYPES,
+  ImageSourceType,
+} from '../utils/contentProvenance';
 
 const DEFAULT_FEED_URL = 'https://virasatclub.com/feeds/google-merchant.xml';
 const ALLOWED_KEY_PREFIXES = ['samrat-fashion/products/', 'samrat-fashion/banners/'];
@@ -87,6 +94,8 @@ export interface OptimizerOptions {
   bucket?: string;
   allowedHosts?: string[];
   allowedPrefixes?: string[];
+  provenanceMap?: Record<string, ImageSourceType>;
+  allowOverwriteConflict?: boolean;
 }
 
 export function sha256Hex(buf: Buffer): string {
@@ -328,6 +337,26 @@ export async function runOptimizer(
   const manifestPath = path.join(opts.backupDir, 'rollback-manifest.json');
   const cdnPurgeRequiredUrls: string[] = [];
 
+  // Validate provenanceMap values and detect conflicting classifications across URLs sharing a key
+  const keyProvenance = new Map<string, ImageSourceType>();
+  if (opts.provenanceMap) {
+    for (const [mapUrl, rawSource] of Object.entries(opts.provenanceMap)) {
+      if (!IMAGE_SOURCE_TYPES.includes(rawSource)) {
+        throw new Error(`Invalid provenanceMap sourceType "${String(rawSource)}" for ${mapUrl}`);
+      }
+      const mapKey = validateR2UrlAndKey(mapUrl, opts.allowedHosts, opts.allowedPrefixes);
+      const existing = keyProvenance.get(mapKey);
+      if (existing && existing !== 'unknown' && rawSource !== 'unknown' && existing !== rawSource) {
+        throw new Error(
+          `Conflicting provenanceMap classifications for shared key ${mapKey}: "${existing}" vs "${rawSource}"`
+        );
+      }
+      if (!existing || existing === 'unknown') {
+        keyProvenance.set(mapKey, rawSource);
+      }
+    }
+  }
+
   if (opts.apply) {
     if (!deps?.storage || !opts.bucket) {
       throw new Error('Authenticated R2 storage adapter and bucket are required in --apply mode');
@@ -338,10 +367,19 @@ export async function runOptimizer(
     }
   }
 
+  const seenKeys = new Set<string>();
   for (const url of urls) {
     let key = '';
     try {
       key = validateR2UrlAndKey(url, opts.allowedHosts, opts.allowedPrefixes);
+      if (seenKeys.has(key)) {
+        continue;
+      }
+      seenKeys.add(key);
+
+      const confirmedSource = opts.provenanceMap?.[url] ?? keyProvenance.get(key);
+      const expectedConfirmedUri = getDigitalSourceUri(confirmedSource);
+
       let originalBuf: Buffer;
       let originalETag: string | undefined;
       let originalContentType = 'image/webp';
@@ -362,45 +400,79 @@ export async function runOptimizer(
       } else {
         if (deps?.fetchPublicImage) {
           const fetched = await deps.fetchPublicImage(url);
-          if (fetched.headLength > 0 && fetched.headLength <= opts.thresholdBytes) continue;
+          if (!expectedConfirmedUri && fetched.headLength > 0 && fetched.headLength <= opts.thresholdBytes) continue;
           originalBuf = fetched.buffer;
         } else {
-          const head = await fetch(url, { method: 'HEAD' });
-          const contentLength = Number(head.headers.get('content-length') || 0);
-          if (contentLength > 0 && contentLength <= opts.thresholdBytes) continue;
+          if (!expectedConfirmedUri) {
+            const head = await fetch(url, { method: 'HEAD' });
+            const contentLength = Number(head.headers.get('content-length') || 0);
+            if (contentLength > 0 && contentLength <= opts.thresholdBytes) continue;
+          }
           const imgRes = await fetch(url);
           if (!imgRes.ok) throw new Error(`HTTP ${imgRes.status}`);
           originalBuf = Buffer.from(await imgRes.arrayBuffer());
         }
       }
 
-      if (originalBuf.length <= opts.thresholdBytes) {
+      const isOversized = originalBuf.length > opts.thresholdBytes;
+
+      if (!isOversized && !expectedConfirmedUri) {
         continue;
       }
 
       const origMeta = await sharp(originalBuf).metadata();
       const hadXmpOrIptc = Boolean(origMeta.xmp || origMeta.iptc || origMeta.exif);
       const digitalSourceValue = inspectDigitalSource(origMeta);
+      const existingUris = extractAllDigitalSourceUrisFromXmp(origMeta.xmp);
+      const alreadyHasExactConfirmedUri =
+        Boolean(expectedConfirmedUri) &&
+        existingUris.length === 1 &&
+        existingUris[0] === expectedConfirmedUri;
+
+      if (!isOversized && alreadyHasExactConfirmedUri) {
+        continue;
+      }
+
       const sha256Original = sha256Hex(originalBuf);
 
-      const optimizedBuf = await sharp(originalBuf)
+      let pipeline = sharp(originalBuf)
         .rotate()
         .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
-        .keepMetadata()
-        .webp({ quality: 80 })
-        .toBuffer();
+        .keepMetadata();
+
+      if (expectedConfirmedUri) {
+        const xmpPacket = buildXmpWithDigitalSource(expectedConfirmedUri, origMeta.xmp, {
+          allowOverwriteConflict: opts.allowOverwriteConflict,
+        });
+        pipeline = pipeline.withXmp(xmpPacket);
+      }
+
+      // Single-pass encode: quality 80 for oversized, lossless (or q92 fallback if inflated) for already-small metadata-only updates
+      let optimizedBuf: Buffer;
+      if (isOversized) {
+        optimizedBuf = await pipeline.clone().webp({ quality: 80 }).toBuffer();
+      } else {
+        const losslessBuf = await pipeline.clone().webp({ lossless: true }).toBuffer();
+        optimizedBuf =
+          losslessBuf.length <= opts.thresholdBytes
+            ? losslessBuf
+            : await pipeline.clone().webp({ quality: 92 }).toBuffer();
+      }
 
       const optMeta = await sharp(optimizedBuf).metadata();
       const preservedXmpOrIptc = !hadXmpOrIptc || Boolean(optMeta.xmp || optMeta.iptc || optMeta.exif);
+      const optUris = extractAllDigitalSourceUrisFromXmp(optMeta.xmp);
       const optDigitalSource = inspectDigitalSource(optMeta);
-      const preservedDigitalSource = !digitalSourceValue || optDigitalSource === digitalSourceValue;
+      const preservedDigitalSource = expectedConfirmedUri
+        ? optUris.length === 1 && optUris[0] === expectedConfirmedUri
+        : !digitalSourceValue || optDigitalSource === digitalSourceValue;
       const sha256Optimized = sha256Hex(optimizedBuf);
 
       // Safety gates before any write
       if (!preservedXmpOrIptc || !preservedDigitalSource) {
-        throw new Error(`Required metadata/DigitalSourceType lost for ${key}`);
+        throw new Error(`Required metadata/DigitalSourceType lost or unverified for ${key}`);
       }
-      if (optimizedBuf.length >= originalBuf.length) {
+      if (isOversized && optimizedBuf.length >= originalBuf.length) {
         throw new Error(
           `Optimized image (${optimizedBuf.length}B) is not smaller than original (${originalBuf.length}B) for ${key}`
         );
@@ -553,6 +625,10 @@ function parseArgs(argv: string[]): OptimizerOptions {
     thresholdBytes: Number(getVal('--threshold-kb') || 400) * 1024,
     backupDir: getVal('--backup-dir') || path.resolve(process.cwd(), 'backups', `r2-opt-${Date.now()}`),
     samplesDir: getVal('--save-samples-dir'),
+    allowOverwriteConflict: args.has('--allow-overwrite-conflict'),
+    provenanceMap: getVal('--provenance-map')
+      ? JSON.parse(fs.readFileSync(getVal('--provenance-map')!, 'utf8'))
+      : undefined,
   };
 }
 

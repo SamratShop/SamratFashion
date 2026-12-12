@@ -80,8 +80,15 @@ export function analyzeProductCompliance(
     }
   }
 
-  if (p.aiGeneratedImages && allProvEntries.some((x) => x.sourceType === 'original_photo')) {
-    conflicts.push('Product has aiGeneratedImages=true while some images are marked original_photo');
+  const hasAnyAiImage = allProvEntries.some(
+    (x) => x.sourceType === 'ai_model_real_product' || x.sourceType === 'ai_edited_composite'
+  );
+  const hasAnyOriginalImage = allProvEntries.some((x) => x.sourceType === 'original_photo');
+  if (p.aiGeneratedImages && hasAnyOriginalImage && !hasAnyAiImage) {
+    conflicts.push('Product has aiGeneratedImages=true while all classified images are original_photo');
+  }
+  if (!p.aiGeneratedImages && hasAnyAiImage) {
+    conflicts.push('Product has aiGeneratedImages=false while some images are classified as AI-generated/composite');
   }
 
   const unclassifiedImages = allUniqueImages.filter((u) => {

@@ -28,7 +28,13 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { m, AnimatePresence } from "motion/react";
 import { FLY_LANDED_EVENT, type FlyLandedDetail } from "@/components/catalog/FlyToTarget";
 
-export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
+export function Navbar({
+  categories = [],
+  initialAnnouncementBanner,
+}: {
+  categories?: CategoryItem[];
+  initialAnnouncementBanner?: { title: string; subtitle?: string; ctaUrl?: string } | null;
+}) {
   const { isAuthenticated, isLoading: authLoading } = useAuthStore();
   const { freeShippingThreshold } = useStoreSettings();
   const cartItems = useCartStore((state) => state.items);
@@ -49,7 +55,9 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [openMobileCategories, setOpenMobileCategories] = useState<string[]>([]);
-  const [announcementBanner, setAnnouncementBanner] = useState<{ title: string; subtitle?: string; ctaUrl?: string } | null>(null);
+  const [announcementBanner, setAnnouncementBanner] = useState<{ title: string; subtitle?: string; ctaUrl?: string } | null>(
+    initialAnnouncementBanner ?? null
+  );
   const [isHeaderHidden, setIsHeaderHidden] = useState(false);
   const lastScrollYRef = useRef(0);
   const [bagPulse, setBagPulse] = useState<{ active: boolean; reducedMotion: boolean }>({ active: false, reducedMotion: false });
@@ -103,8 +111,9 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
     );
   };
 
-  // Fetch active announcement bar banner
+  // Fetch active announcement bar banner only if not already provided by SSR layout
   useEffect(() => {
+    if (initialAnnouncementBanner !== undefined) return;
     async function fetchAnnouncement() {
       try {
         const res = await api.get("/catalog/banners?position=ANNOUNCEMENT_BAR");
@@ -116,7 +125,7 @@ export function Navbar({ categories = [] }: { categories?: CategoryItem[] }) {
       }
     }
     fetchAnnouncement();
-  }, []);
+  }, [initialAnnouncementBanner]);
   // Prevent background scroll when mobile drawer is open
   useEffect(() => {
     if (isMobileDrawerOpen) {
