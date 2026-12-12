@@ -122,7 +122,7 @@ export function NewsletterForm() {
           type="submit"
           disabled={isSubmitting}
           aria-busy={isSubmitting}
-          aria-label="Subscribe to exclusive drops"
+          aria-label="Join newsletter for exclusive drops"
           className="bg-brand text-white px-5 h-11 rounded-r-md font-sans text-xs font-bold uppercase tracking-wider hover:bg-brand-hover active:scale-[0.97] transition-transform duration-150 ease-out shrink-0 min-h-[44px] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
         >
           {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "JOIN"}
