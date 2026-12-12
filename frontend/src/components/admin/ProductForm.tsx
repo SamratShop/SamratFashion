@@ -700,7 +700,11 @@ export default function ProductForm({ productId }: { productId?: string }) {
         }
         return v;
       });
-      setFormData((prev) => ({ ...prev, variants: newVariants }));
+      setFormData((prev) => ({
+        ...prev,
+        productAccuracyVerified: false,
+        variants: newVariants,
+      }));
 
       // Auto-sync root product images if empty
       if (!formData.images || formData.images.length === 0) {

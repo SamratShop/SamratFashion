@@ -73,25 +73,52 @@ Measured against `http://localhost:3000` (`next start` + isolated backend on por
 
 ## 4. Automated Test & Security Audit Results
 
-- **Backend TypeScript Build (`npm run build`):** `0` errors (re-run after final test edit).
-- **Backend Provenance & R2 Optimizer Tests (re-run after final test edit):**
-  - `node dist/tests/r2-image-optimizer.test.js`: `7/7` passed (`0` failed).
+- **Backend TypeScript Build (`npm run build`):** `0` errors.
+- **Backend Provenance & R2 Optimizer Tests:**
+  - `node dist/tests/r2-image-optimizer.test.js`: `8/8` passed (`0` failed), including dry-run/apply parity for `<= thresholdBytes` metadata-only updates, shared-key deduplication, and fail-closed `provenanceMap` validation.
   - `node dist/tests/content-provenance.test.js`: `7/7` passed (`0` failed).
-- **Full Backend Regression Suite (`npm test` against isolated MongoDB 8.2 `rs0` `127.0.0.1:27018`, run after Commit 3):**
+- **Full Backend Regression Suite (`npm test` against isolated MongoDB 8.2 `rs0` `127.0.0.1:27018` with `TEST_MONGODB_URI`):**
   - `33/33` suites passed (`0` failures), including `43/43` in `payment-order-expiry-concurrency.test.js`.
-- **Frontend Verification (run after Commit 3; no frontend files modified afterward):**
+- **Frontend Verification:**
   - `npx tsc --noEmit`: `0` errors.
   - `npm run lint`: `0` errors.
   - `npm test`: `162/162` passed (`0` failed, `0` skipped).
-  - `npx next build`: succeeded.
+  - `npx next build`: succeeded (`59/59` static pages generated).
+- **Targeted `/login` Axe-core WCAG 2.2 AA Verification (`http://localhost:3000/login`):**
+  - `LOGIN_AXE_VIOLATIONS: []` (`0` violations).
 - **Dependency Security (`npm audit --omit=dev`):**
-  - Backend: `3` total (`0` critical, `2` high, `1` moderate, `0` low).
-  - Frontend: `1` total (`0` critical, `1` high, `0` moderate, `0` low).
+  - **Backend:** `0` total (`0` critical, `0` high, `0` moderate, `0` low) — patched `dompurify` `3.4.17 -> 3.5.1` (`isomorphic-dompurify@4.7.0`), `mongoose` `9.12.1 -> 9.13.4`, and `mongodb` `7.8.0 -> 7.9.1`. *(Dev-only remaining: 3 moderate in `ts-node-dev -> rimraf -> glob <=14.0.5`, not shipped in production.)*
+  - **Frontend:** `0` total (`0` critical, `0` high, `0` moderate, `0` low) — patched `dompurify` `3.4.17 -> 3.5.1` (`isomorphic-dompurify@4.7.0`).
 
 ---
 
-## 5. Remaining Items & Operational Notes
+## 5. Release Blocker Fixes & Proposed MongoDB Indexes
 
-- **R2 Production Image Migration:** `optimizeOversizedR2Images.ts` was NOT executed against production R2 (`--apply` / `--rollback` / `--force` were not run). Run with `--provenance-map` and confirmed image classifications only after explicit approval and backup verification.
-- **`/login` Axe `target-size`:** `1` serious `target-size` node remains on `/login`.
+1. **Dependency Security (`backend/package-lock.json`, `frontend/package-lock.json`):**
+   - **Backend pre-patch (`3` prod vulnerabilities):**
+     - `dompurify@3.4.17` (`isomorphic-dompurify@4.7.0 -> dompurify@3.4.17`): `GHSA-qm7q-q8h9-jg8q` (moderate), `GHSA-hrxw-jjj6-2g2j` (high, `SAFE_FOR_TEMPLATES` bypass) -> patched to `3.5.1` via `npm audit fix` (no `--force`).
+     - `mongoose@9.12.1`: `GHSA-25v4-hrwm-qj9f` (moderate, `sanitizeFilter` bypass), `GHSA-xfcm-rmv3-crmq` (high, `sanitizeProjection` `select: false` bypass), `GHSA-5554-xpxf-j3jr` (moderate, `sanitizeProjection` expression leak) -> patched to `9.13.4`.
+     - `mongodb@7.8.0` (`mongoose@9.12.1 -> mongodb@7.8.0`): `GHSA-c5cf-gf4q-92vj` (moderate, OIDC `ALLOWED_HOSTS` bypass) -> patched to `7.9.1`.
+   - **Frontend pre-patch (`1` prod vulnerability):**
+     - `dompurify@3.4.17` (`isomorphic-dompurify@4.7.0 -> dompurify@3.4.17`): `GHSA-qm7q-q8h9-jg8q` / `GHSA-hrxw-jjj6-2g2j` -> patched to `3.5.1`.
+2. **MongoDB Index Safety (`backend/src/models/Product.ts`):**
+   - Removed the three unapproved compound indexes (`{ status: 1, categoryId: 1, createdAt: -1 }`, `{ status: 1, isBestSeller: 1, categoryId: 1 }`, `{ status: 1, basePrice: 1 }`) so `Product.init()` cannot trigger unapproved index builds on production startup. Existing integrity indexes (`uniq_variants_sku`, text index, single-field indexes) remain intact.
+   - **Proposed Future Indexes (for off-peak Atlas rolling build after `explain("executionStats")` review on production data):**
+     - `db.products.createIndex({ status: 1, categoryId: 1, createdAt: -1 }, { background: true })` — targets `/shop?category=...` default newest-first listing.
+     - `db.products.createIndex({ status: 1, isBestSeller: 1, categoryId: 1 }, { background: true })` — targets homepage/shop best-seller category filters.
+     - `db.products.createIndex({ status: 1, basePrice: 1 }, { background: true })` — targets `/shop` price-range filtering and price sorting.
+3. **R2 Migration Dry-Run Parity (`backend/src/scripts/optimizeOversizedR2Images.ts`, `backend/src/tests/r2-image-optimizer.test.ts`):**
+   - Moved `provenanceMap` lookup before the public `HEAD` `<= thresholdBytes` early exit so metadata-only updates on `<= 400 KB` images are planned identically in `--dry-run` and `--apply`.
+   - Added upfront `IMAGE_SOURCE_TYPES` validation, shared object-key deduplication (`seenKeys`), and fail-closed conflict detection across URLs sharing an R2 object key.
+4. **Admin, Accessibility & Analytics (`ProductForm.tsx`, `login/page.tsx`, `analytics.ts`):**
+   - `ProductForm.tsx`: `handleVariantImageUpload` now immediately resets `productAccuracyVerified: false` alongside `setConfirmFreshAccuracyVerification(false)`.
+   - `login/page.tsx`: Increased password visibility toggle button to `h-11 w-11` (`44x44px`, input `pr-12`) and `Forgot password?` link to `min-h-[28px]`, resolving the `/login` Axe `target-size` violation (`0` violations).
+   - `GoogleAnalytics.tsx` & `analytics.ts`: Verified `window.dataLayer` + `window.gtag` queue upfront, `trackPageView` strips query tokens (`url.split("?")[0]`), `/admin` routes are excluded, `sanitizeAnalyticsParams` strips PII/secrets, and `trackPurchase` is idempotent.
+
+---
+
+## 6. Remaining Limitations & Final Release Verdict
+
+- **R2 Production Image Migration:** `optimizeOversizedR2Images.ts` was NOT executed against production R2. Execute only after explicit approval with confirmed `--provenance-map` and backup verification.
 - **Untouched CI/CD Files:** The four untracked `.github/` files remain untouched and uncommitted.
+- **Final Release Verdict:** **READY FOR MERGE & CONTROLLED DEPLOYMENT** (all release blockers resolved; `0` production dependency vulnerabilities; `33/33` backend suites, `8/8` R2 optimizer tests, `7/7` provenance tests, `162/162` frontend tests, and `0` Axe violations on `/`, `/shop`, `/shop/[slug]`, `/cart`, `/login`, `/forgot-password`).

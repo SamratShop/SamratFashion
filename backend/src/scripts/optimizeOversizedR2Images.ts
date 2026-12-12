@@ -12,6 +12,7 @@ import {
   buildXmpWithDigitalSource,
   extractAllDigitalSourceUrisFromXmp,
   getDigitalSourceUri,
+  IMAGE_SOURCE_TYPES,
   ImageSourceType,
 } from '../utils/contentProvenance';
 
@@ -336,6 +337,26 @@ export async function runOptimizer(
   const manifestPath = path.join(opts.backupDir, 'rollback-manifest.json');
   const cdnPurgeRequiredUrls: string[] = [];
 
+  // Validate provenanceMap values and detect conflicting classifications across URLs sharing a key
+  const keyProvenance = new Map<string, ImageSourceType>();
+  if (opts.provenanceMap) {
+    for (const [mapUrl, rawSource] of Object.entries(opts.provenanceMap)) {
+      if (!IMAGE_SOURCE_TYPES.includes(rawSource)) {
+        throw new Error(`Invalid provenanceMap sourceType "${String(rawSource)}" for ${mapUrl}`);
+      }
+      const mapKey = validateR2UrlAndKey(mapUrl, opts.allowedHosts, opts.allowedPrefixes);
+      const existing = keyProvenance.get(mapKey);
+      if (existing && existing !== 'unknown' && rawSource !== 'unknown' && existing !== rawSource) {
+        throw new Error(
+          `Conflicting provenanceMap classifications for shared key ${mapKey}: "${existing}" vs "${rawSource}"`
+        );
+      }
+      if (!existing || existing === 'unknown') {
+        keyProvenance.set(mapKey, rawSource);
+      }
+    }
+  }
+
   if (opts.apply) {
     if (!deps?.storage || !opts.bucket) {
       throw new Error('Authenticated R2 storage adapter and bucket are required in --apply mode');
@@ -346,10 +367,19 @@ export async function runOptimizer(
     }
   }
 
+  const seenKeys = new Set<string>();
   for (const url of urls) {
     let key = '';
     try {
       key = validateR2UrlAndKey(url, opts.allowedHosts, opts.allowedPrefixes);
+      if (seenKeys.has(key)) {
+        continue;
+      }
+      seenKeys.add(key);
+
+      const confirmedSource = opts.provenanceMap?.[url] ?? keyProvenance.get(key);
+      const expectedConfirmedUri = getDigitalSourceUri(confirmedSource);
+
       let originalBuf: Buffer;
       let originalETag: string | undefined;
       let originalContentType = 'image/webp';
@@ -370,20 +400,20 @@ export async function runOptimizer(
       } else {
         if (deps?.fetchPublicImage) {
           const fetched = await deps.fetchPublicImage(url);
-          if (fetched.headLength > 0 && fetched.headLength <= opts.thresholdBytes) continue;
+          if (!expectedConfirmedUri && fetched.headLength > 0 && fetched.headLength <= opts.thresholdBytes) continue;
           originalBuf = fetched.buffer;
         } else {
-          const head = await fetch(url, { method: 'HEAD' });
-          const contentLength = Number(head.headers.get('content-length') || 0);
-          if (contentLength > 0 && contentLength <= opts.thresholdBytes) continue;
+          if (!expectedConfirmedUri) {
+            const head = await fetch(url, { method: 'HEAD' });
+            const contentLength = Number(head.headers.get('content-length') || 0);
+            if (contentLength > 0 && contentLength <= opts.thresholdBytes) continue;
+          }
           const imgRes = await fetch(url);
           if (!imgRes.ok) throw new Error(`HTTP ${imgRes.status}`);
           originalBuf = Buffer.from(await imgRes.arrayBuffer());
         }
       }
 
-      const confirmedSource = opts.provenanceMap?.[url];
-      const expectedConfirmedUri = getDigitalSourceUri(confirmedSource);
       const isOversized = originalBuf.length > opts.thresholdBytes;
 
       if (!isOversized && !expectedConfirmedUri) {

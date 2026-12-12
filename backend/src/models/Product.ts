@@ -318,9 +318,6 @@ productSchema.index({ status: 1 });
 productSchema.index({ isFeatured: 1 });
 productSchema.index({ isNewArrival: 1 });
 productSchema.index({ isBestSeller: 1 });
-productSchema.index({ status: 1, categoryId: 1, createdAt: -1 });
-productSchema.index({ status: 1, isBestSeller: 1, categoryId: 1 });
-productSchema.index({ status: 1, basePrice: 1 });
 productSchema.index({ tags: 1 });
 // One SKU = one variant, catalog-wide. The explicit name keeps this index
 // distinct from the legacy non-unique `variants.sku_1` found in older

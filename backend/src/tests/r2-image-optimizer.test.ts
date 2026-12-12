@@ -393,6 +393,59 @@ async function runTests() {
       assert.equal(rb.restored, 1);
       assert.equal(sha256Hex(mock.store.get(smallKey)!.Body), sha256Hex(smallWebp));
       console.log('PASS: 7. Single-pass provenanceMap metadata embedding on <= threshold image');
+
+      // 10. Dry-run & apply parity for <= thresholdBytes metadata-only update, shared-key dedup, and provenanceMap validation
+      const dryRunParitySummary = await runOptimizer(
+        {
+          apply: false,
+          feedUrl: 'https://virasatclub.com/feeds/google-merchant.xml',
+          thresholdBytes,
+          backupDir: path.join(tmpRoot, 'prov-dry-parity'),
+          provenanceMap: { [smallUrl]: 'ai_model_real_product' },
+        },
+        {
+          fetchUrls: async () => [smallUrl, `${smallUrl}?v=2`], // same R2 key twice
+          fetchPublicImage: async () => ({ buffer: smallWebp, headLength: smallWebp.length }),
+        }
+      );
+      assert.equal(dryRunParitySummary.errorCount, 0);
+      assert.equal(dryRunParitySummary.results.length, 1, 'shared object key must be processed once');
+      assert.equal(dryRunParitySummary.results[0].status, 'would-optimize');
+      assert.equal(dryRunParitySummary.results[0].key, smallKey);
+
+      await assert.rejects(
+        () =>
+          runOptimizer(
+            {
+              apply: false,
+              feedUrl: 'https://virasatclub.com/feeds/google-merchant.xml',
+              thresholdBytes,
+              backupDir: path.join(tmpRoot, 'prov-invalid'),
+              provenanceMap: { [smallUrl]: 'not_a_valid_source' as any },
+            },
+            { fetchUrls: async () => [smallUrl] }
+          ),
+        /Invalid provenanceMap sourceType/
+      );
+
+      await assert.rejects(
+        () =>
+          runOptimizer(
+            {
+              apply: false,
+              feedUrl: 'https://virasatclub.com/feeds/google-merchant.xml',
+              thresholdBytes,
+              backupDir: path.join(tmpRoot, 'prov-conflict'),
+              provenanceMap: {
+                [smallUrl]: 'original_photo',
+                [`${smallUrl}?v=2`]: 'ai_model_real_product',
+              },
+            },
+            { fetchUrls: async () => [smallUrl] }
+          ),
+        /Conflicting provenanceMap classifications/
+      );
+      console.log('PASS: 8. Dry-run/apply parity for <= threshold metadata updates, shared-key dedup, and fail-closed provenanceMap validation');
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
