@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { Order } from '../models/Order';
 import { Product } from '../models/Product';
 import { Invoice } from '../models/Invoice';
-import { CreditNote, generateCreditNoteNumber } from '../models/CreditNote';
+import { CreditNote } from '../models/CreditNote';
 import { ReturnRequest, IReturnRequest } from '../models/ReturnRequest';
 import { ReverseShipment } from '../models/ReverseShipment';
 import { Shipment } from '../models/Shipment';
@@ -890,23 +890,18 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
       if (invoice) {
         const existingCn = await CreditNote.findOne({ refundId: refund._id });
         if (!existingCn) {
-          const cnNumber = await generateCreditNoteNumber();
-          await CreditNote.create({
-            creditNoteNumber: cnNumber,
-            invoiceId: invoice._id,
-            invoiceNumber: invoice.invoiceNumber,
+          const { createIdempotentCreditNoteFromInvoice } = await import('../services/gst/creditNoteService');
+          await createIdempotentCreditNoteFromInvoice({
+            invoice,
             orderId: order._id,
             orderNumber: order.orderNumber,
             userId: order.userId,
             operationId: `RETURN-${claimedReturn._id}`,
             refundId: refund._id,
-            status: 'ISSUED',
             items: returnLinePlans,
             subtotalRefunded: totalReturnSubtotalPaise / 100,
             discountAdjusted: totalReturnDiscountPaise / 100,
-            taxRefunded: 0,
             totalRefundAmount: calculatedRefund,
-            currency: order.currency || 'INR',
             reason: `Return refund for Return #${claimedReturn._id}`,
           });
         }

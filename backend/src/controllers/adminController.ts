@@ -2743,6 +2743,76 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
     const shipping = freeShipping || allItemsFreeDelivery ? 0 : calculateShipping(subtotal, discount, storeSettings, { allItemsFreeDelivery });
     const total = Math.max(1, subtotal - discount + shipping);
 
+    // Authoritative GST-inclusive calculation & Composition interstate restriction
+    const { calculateOrderGst } = await import('../services/gst/gstCalculationEngine');
+    const gstProducts = await Product.find({
+      _id: { $in: orderItems.map((it: any) => it.productId) },
+    });
+    const productById = new Map(gstProducts.map((p) => [p._id.toString(), p]));
+    const gstLineInputs = orderItems.map((it: any) => {
+      const prod = productById.get(it.productId.toString())!;
+      const rawUnit = (it.pricingSnapshot?.basePrice || 0) + (it.pricingSnapshot?.variantPrice || 0);
+      const prodDisc = Math.max(0, (rawUnit - it.unitPrice) * it.quantity);
+      return {
+        product: prod,
+        variantIdOrSku: it.variantId || it.sku,
+        productId: it.productId.toString(),
+        productName: it.productName,
+        sku: it.sku,
+        selectedSize: it.selectedSize,
+        selectedColor: it.selectedColor,
+        quantity: it.quantity,
+        effectiveUnitPrice: it.unitPrice,
+        productDiscountAmount: prodDisc,
+      };
+    });
+    const customerGstinInput =
+      typeof req.body?.customerGstin === 'string' ? req.body.customerGstin.trim() : undefined;
+    const gstResult = await calculateOrderGst(
+      {
+        items: gstLineInputs,
+        orderDiscount: discount,
+        shipping,
+        shippingAddress: {
+          fullName: shippingAddress.fullName.trim(),
+          addressLine1: shippingAddress.addressLine1.trim(),
+          addressLine2: shippingAddress.addressLine2?.trim() || undefined,
+          city: shippingAddress.city.trim(),
+          state: shippingAddress.state.trim(),
+          postalCode: String(shippingAddress.postalCode).trim(),
+          country: 'India',
+        },
+        customerGstin: customerGstinInput,
+      },
+      storeSettings.gstConfig
+    );
+    for (let i = 0; i < orderItems.length; i++) {
+      const g = gstResult.items[i];
+      if (g) {
+        (orderItems[i] as any).gstSnapshot = {
+          hsnCode: g.hsnCode,
+          uqc: g.uqc,
+          productDiscount: g.productDiscount,
+          allocatedOrderDiscount: g.allocatedOrderDiscount,
+          supplyValue: g.supplyValue,
+          taxableValue: g.taxableValue,
+          gstRate: g.gstRate,
+          cgstRate: g.cgstRate,
+          cgstAmount: g.cgstAmount,
+          sgstRate: g.sgstRate,
+          sgstAmount: g.sgstAmount,
+          utgstRate: g.utgstRate,
+          utgstAmount: g.utgstAmount,
+          igstRate: g.igstRate,
+          igstAmount: g.igstAmount,
+          cessAmount: g.cessAmount,
+          totalGst: g.totalGst,
+          taxConfigSource: g.taxConfigSource,
+          taxConfigVersion: g.taxConfigVersion,
+        };
+      }
+    }
+
     const orderId = new mongoose.Types.ObjectId();
     const { tokenHash, expiresAt: trackingExpiresAt } = generateTrackingToken();
     const year = new Date().getFullYear();
@@ -2785,8 +2855,34 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       subtotal,
       discount,
       shipping,
-      tax: 0,
+      tax: gstResult.totals.customerTaxShown,
       total,
+      customerGstin: gstResult.customerGstin,
+      gstSummarySnapshot: {
+        registrationMode: gstResult.registrationMode,
+        documentType: gstResult.documentType,
+        financialYear: gstResult.financialYear,
+        isB2B: gstResult.isB2B,
+        customerGstin: gstResult.customerGstin,
+        supplierState: gstResult.supplierState,
+        supplierStateCode: gstResult.supplierStateCode,
+        placeOfSupply: gstResult.placeOfSupply,
+        placeOfSupplyStateCode: gstResult.placeOfSupplyStateCode,
+        isInterState: gstResult.isInterState,
+        isUtgst: gstResult.isUtgst,
+        taxableValue: gstResult.totals.taxableValue,
+        cgst: gstResult.totals.cgst,
+        sgst: gstResult.totals.sgst,
+        utgst: gstResult.totals.utgst,
+        igst: gstResult.totals.igst,
+        cess: gstResult.totals.cess,
+        totalGst: gstResult.totals.totalGst,
+        shippingTaxable: gstResult.totals.shippingTaxable,
+        shippingGst: gstResult.totals.shippingGst,
+        compositionLiabilityWorking: gstResult.totals.compositionLiabilityWorking,
+        configVersion: gstResult.supplierSnapshot.configVersion,
+        exceptions: gstResult.exceptions,
+      },
       initialSubtotal: subtotal,
       initialDiscount: discount,
       initialShipping: shipping,

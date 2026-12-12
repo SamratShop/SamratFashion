@@ -412,34 +412,30 @@ async function issueFullCancelCreditNote(
     const existingCn = await CreditNote.findOne({ operationId: fullCancelOpId });
     const canIssueCreditNote = refund?.status === 'PROCESSED' || (order.paymentStatus !== 'PAID' && !refund);
     if (!existingCn && canIssueCreditNote) {
-      const cnNumber = await generateCreditNoteNumber();
+      const { createIdempotentCreditNoteFromInvoice } = await import('./gst/creditNoteService');
       const refundAmt = refund ? refund.amount : (order.total || 0);
-      await CreditNote.create({
-        creditNoteNumber: cnNumber,
-        invoiceId: existingInvoice._id,
-        invoiceNumber: existingInvoice.invoiceNumber,
+      await createIdempotentCreditNoteFromInvoice({
+        invoice: existingInvoice,
         orderId: order._id,
         orderNumber: order.orderNumber,
         userId: order.userId,
         operationId: fullCancelOpId,
         refundId: refund?._id,
-        status: 'ISSUED',
         items: existingInvoice.itemsSnapshot.map((is) => ({
           productId: is.productId,
           productName: is.productName,
           productImage: is.productImage,
+          sku: is.sku,
           selectedSize: is.selectedSize,
           selectedColor: is.selectedColor,
           quantity: is.quantity,
           unitPrice: is.unitPrice,
           lineTotal: is.lineTotal,
-          refundAmount: is.lineTotal,
+          refundAmount: is.supplyValue ?? is.lineTotal,
         })),
         subtotalRefunded: existingInvoice.subtotal,
         discountAdjusted: existingInvoice.discount,
-        taxRefunded: existingInvoice.tax,
         totalRefundAmount: refundAmt,
-        currency: existingInvoice.currency,
         reason,
       });
       return true;
@@ -1569,26 +1565,24 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
         let creditNoteCreated = false;
         const canIssueCreditNote = refund?.status === 'PROCESSED' || (updatedOrder.paymentStatus !== 'PAID' && !refund);
         if (!existingCn && canIssueCreditNote) {
-          const cnNumber = await generateCreditNoteNumber();
+          const { createIdempotentCreditNoteFromInvoice } = await import('./gst/creditNoteService');
           const subtotalRefundedPaise = cancellationPlans.reduce((s, p) => Math.round(s + p.subtotalAmount * 100), 0);
           const discountAdjustedPaise = cancellationPlans.reduce((s, p) => Math.round(s + p.discountAmount * 100), 0);
 
-          await CreditNote.create({
-            creditNoteNumber: cnNumber,
-            invoiceId: existingInvoice._id,
-            invoiceNumber: existingInvoice.invoiceNumber,
+          await createIdempotentCreditNoteFromInvoice({
+            invoice: existingInvoice,
             orderId: updatedOrder._id,
             orderNumber: updatedOrder.orderNumber,
             userId: updatedOrder.userId,
             operationId: opId,
             refundId: refund?._id,
-            status: 'ISSUED',
             items: cancellationPlans.map((p) => {
               const it = updatedOrder.items.find((i) => i._id && i._id.toString() === p.itemId.toString());
               return {
                 productId: p.productId,
                 productName: it?.productName || 'Product',
                 productImage: it?.productImage,
+                sku: it?.sku,
                 selectedSize: it?.selectedSize || '',
                 selectedColor: it?.selectedColor || '',
                 quantity: p.cancelQuantity,
@@ -1599,9 +1593,7 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
             }),
             subtotalRefunded: subtotalRefundedPaise / 100,
             discountAdjusted: discountAdjustedPaise / 100,
-            taxRefunded: 0,
             totalRefundAmount: calculatedRefundAmount,
-            currency: updatedOrder.currency,
             reason,
           });
           creditNoteCreated = true;
@@ -1804,23 +1796,21 @@ export async function reconcilePendingCancellationOperations(
           if (existingInvoice) {
             const existingCn = await CreditNote.findOne({ operationId: op.operationId });
             if (!existingCn && op.items && op.items.length > 0) {
-              const cnNumber = await generateCreditNoteNumber();
-              await CreditNote.create({
-                creditNoteNumber: cnNumber,
-                invoiceId: existingInvoice._id,
-                invoiceNumber: existingInvoice.invoiceNumber,
+              const { createIdempotentCreditNoteFromInvoice } = await import('./gst/creditNoteService');
+              await createIdempotentCreditNoteFromInvoice({
+                invoice: existingInvoice,
                 orderId: order._id,
                 orderNumber: order.orderNumber,
                 userId: order.userId,
                 operationId: op.operationId,
                 refundId: refundDoc?._id,
-                status: 'ISSUED',
                 items: op.items.map((opItem) => {
                   const it = order.items.find((i) => i._id && i._id.toString() === opItem.itemId.toString());
                   return {
-                    productId: opItem.productId || it?.productId,
+                    productId: opItem.productId || it?.productId!,
                     productName: it?.productName || 'Product',
                     productImage: it?.productImage,
+                    sku: it?.sku,
                     selectedSize: it?.selectedSize || '',
                     selectedColor: it?.selectedColor || '',
                     quantity: opItem.quantity,
@@ -1831,9 +1821,7 @@ export async function reconcilePendingCancellationOperations(
                 }),
                 subtotalRefunded: op.refundAmount,
                 discountAdjusted: 0,
-                taxRefunded: 0,
                 totalRefundAmount: op.refundAmount,
-                currency: order.currency,
                 reason: op.reason,
               });
             }

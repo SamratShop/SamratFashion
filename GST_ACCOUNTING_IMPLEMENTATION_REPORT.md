@@ -1,0 +1,123 @@
+# Virasat Club — GST Accounting & Sales Register Implementation Report
+
+**Repository:** `SamratShop/SamratFashion`  
+**Feature Branch:** `feat/gst-accounting-and-sales-register` (branched from `origin/main` at `f100b1f`)  
+**Brand / Legal Entity:** Virasat Club (storefront) / Samrat Fashion (registered business entity, configurable via Admin GST Settings)
+
+---
+
+## 1. Existing Architecture Audit & Confirmed Invoice Issues
+
+### Existing System Findings
+- **Pricing & Checkout (`backend/src/services/pricingService.ts`, `orderController.ts`, `adminController.ts`, `cartController.ts`):** All selling prices were GST-inclusive, with `tax = 0` hardcoded at item and order creation.
+- **Category & Product Models (`backend/src/models/Category.ts`, `Product.ts`):** Had no HSN/SAC, UQC, GST classification, or rate/slab configuration fields.
+- **StoreSettings (`backend/src/models/StoreSettings.ts`):** Stored only shipping thresholds, loyalty earn %, influencer defaults, and notification emails — no legal entity name, GSTIN, registered address, state code, or registration mode.
+- **Invoice (`backend/src/models/Invoice.ts`, `invoiceController.ts`):** Hardcoded `paymentSnapshot.provider: 'RAZORPAY'`, copied `shippingAddress` into `billingAddressSnapshot`, lacked supplier/customer GSTIN, Place of Supply, state codes, HSN/UQC, taxable value, and CGST/SGST/UTGST/IGST breakup.
+- **CreditNote (`backend/src/models/CreditNote.ts`, `orderCancellationService.ts`, `returnController.ts`):** Hardcoded `taxRefunded: 0` on partial cancellations and returns, and lacked per-item HSN/SKU/tax breakup and CGST Sec 34(2) eligibility checks.
+- **Invoice PDF (`backend/src/utils/pdfInvoiceGenerator.ts`):** Hardcoded `'Sold by: Samrat Fashion · Retail Composition Scheme'`, `'TAX INVOICE'` heading simultaneously with Composition Scheme, `'Fulfillment Hub: Raebareli, Lucknow, India'`, `'₹0.00 (Included)'`, and transliterated Devanagari/Hindi names instead of rendering Unicode.
+- **Orders PDF (`backend/src/utils/pdfOrdersReportGenerator.ts`):** Used default Helvetica (`WinAnsiEncoding`), breaking `₹` and Devanagari characters.
+
+---
+
+## 2. Official Indian GST Regulatory Verification
+
+- **Apparel GST Rates (Notification No. 9/2025-Central Tax (Rate) dated 17-09-2025, w.e.f. 22-09-2025):**
+  - Replaced the legacy ₹1,000 / 12% slab under Notification No. 1/2017-CT(R).
+  - **5% GST** for apparel (HSN Chapters 61 & 62) with per-piece post-discount sale value **≤ ₹2,500**.
+  - **18% GST** for apparel with per-piece post-discount sale value **> ₹2,500** (levied on full transaction value).
+- **Composition Scheme (CGST Act Section 10, Rule 5, Rule 49):**
+  - Section 10(2)(c): Prohibits inter-state outward supplies of goods.
+  - Section 10(4) & Rule 49: Must issue a **Bill of Supply**, never a Tax Invoice, and must not collect GST from customers.
+  - Rule 5(1)(f): Mandatory declaration: `"Composition taxable person, not eligible to collect tax on supplies"`.
+- **Place of Supply (IGST Act Section 10(1)(ca) & CBIC Circular 209/03/2024-GST dated 26-06-2024):**
+  - For B2C supplies of goods where billing and delivery addresses differ, the **delivery address state** recorded on the invoice determines Place of Supply.
+- **Value of Supply & Shipping (CGST Act Section 15):**
+  - Pre-supply/at-supply discounts recorded on the invoice are excluded (Sec 15(3)(a)).
+  - Incidental shipping/packing charged up to delivery forms part of composite supply (Sec 15(2)(c)).
+- **Document Numbering & Credit Notes (CGST Rules 46, 49, 53 & Section 34):**
+  - Consecutive serial number **≤ 16 characters**, unique per financial year (`SFINV/2627/00001`, `SFBOS/2627/00001`, `SFCN/2627/00001`).
+  - Rule 46 HSN digits: 4-digit mandatory for B2B (≤ ₹5 Cr turnover); 6-digit mandatory for all B2B & B2C (> ₹5 Cr turnover).
+  - Sec 34(2): Credit note GST output-tax reduction eligible only if issued on/before **30th November** following the end of the FY of supply.
+
+---
+
+## 3. Core Architecture Implemented
+
+1. **Mandatory GST-Inclusive Reverse Calculation (`backend/src/services/gst/gstCalculationEngine.ts`):**
+   - Preserves all existing selling prices, MRP, discounts, coupons, loyalty points, shipping fees, and final customer payable amounts.
+   - Internal integer-paise arithmetic (`Taxable = Math.round(SupplyPaise * 100 / (100 + Rate))`) with largest-remainder proportional allocation for order-level discounts and ancillary shipping.
+   - Automatic jurisdiction & component selection: Intra-state state/legislature UT → **CGST + SGST**; Intra-state UT without legislature (`04`, `26`, `31`, `35`, `38`) → **CGST + UTGST**; Inter-state → **IGST**.
+2. **State Code & GSTIN Validation (`backend/src/utils/gstStateCodes.ts`):**
+   - Official mapping for all 28 States + 8 UTs + `97` Other Territory, Mod-36 GSTIN checksum validation, state-code consistency check, and IST Indian Financial Year boundaries.
+3. **Centralized HSN Master (`backend/src/models/HsnMaster.ts`, `backend/src/data/hsnSeedData.ts`, `hsnMasterService.ts`):**
+   - Local versioned CBIC HSN dataset (`CBIC-HSN-2025.09`) covering Chapters 61, 62, 42, and 65 with separate effective-dated rate rules and attribute-based suggestion (`requiresAdminConfirmation: true`).
+4. **Hierarchical Category/Subcategory Tax Inheritance (`backend/src/models/gstTaxConfigSchema.ts`, `taxConfigResolver.ts`):**
+   - Priority: `Variant override > Product override > Nearest Subcategory > Parent Category`.
+   - Includes cycle detection, multi-category conflict detection, scheduled effective dates, and impact preview (`previewCategoryTaxImpact`).
+5. **Composition Scheme Enforcement (`orderController.ts`, `adminController.ts`, `paymentController.ts`, `CheckoutClient.tsx`):**
+   - Authoritative backend & frontend guard blocking inter-state outward orders/payment retries when `COMPOSITION` is confirmed with `restrictInterstateOutwardSupply: true`.
+6. **Immutable Snapshots & Redesigned PDFs (`pdfInvoiceGenerator.ts`, `pdfCreditNoteGenerator.ts`, `pdfOrdersReportGenerator.ts`, `fontLoader.ts`):**
+   - Embedded SIL OFL `NotoSansDevanagari-Regular.ttf` and `NotoSansDevanagari-Bold.ttf` alongside `Inter` for native Hindi/Devanagari & `₹` rendering without transliteration.
+   - Dynamic document titles (`TAX INVOICE`, `BILL OF SUPPLY`, `COMMERCIAL BILL`), real payment method/provider/collection status/outstanding amount (never defaulting to `PAID`), and dedicated Credit/Debit Note PDFs.
+7. **Admin GST & Accounts UI (`frontend/src/app/(admin)/admin/gst-accounting/page.tsx`) & 20-Sheet CA Excel Workbook (`excelWorkbookService.ts`, `accountingRegisterService.ts`):**
+   - Full dashboard, 17 accounting registers, GST Return Working (GSTR-1/3B or CMP-08/GSTR-4 with statutory scope disclaimer), Category/Product inheritance manager, HSN Master search/create, and GST & Billing configuration with versioned history.
+   - 20-sheet XLSX export (`Samrat-Fashion-GST-Accounts-<Period>.xlsx`) with numeric currency cells, Date cells, frozen headers, auto-filters, reconciliation checks, and formula-injection neutralization.
+8. **Read-Only Historical Readiness Audit (`backend/src/scripts/auditHistoricalGstReadiness.ts`):**
+   - Disables `autoIndex` and `autoCreate` before connecting; performs zero writes; supports `READONLY_MONGODB_URI`.
+
+---
+
+## 4. Files Changed & Added
+
+- **Backend Models:** `StoreSettings.ts`, `Category.ts`, `Product.ts`, `Order.ts`, `Invoice.ts`, `CreditNote.ts`, `Role.ts`, `HsnMaster.ts` (new), `gstTaxConfigSchema.ts` (new)
+- **Backend Services & Utils:** `gstStateCodes.ts` (new), `hsnSeedData.ts` (new), `hsnMasterService.ts` (new), `taxConfigResolver.ts` (new), `gstCalculationEngine.ts` (new), `creditNoteService.ts` (new), `accountingRegisterService.ts` (new), `excelWorkbookService.ts` (new), `storeSettingsService.ts`, `orderCancellationService.ts`, `fontLoader.ts`, `pdfInvoiceGenerator.ts`, `pdfCreditNoteGenerator.ts` (new), `pdfOrdersReportGenerator.ts`
+- **Backend Controllers, Routes & Scripts:** `orderController.ts`, `adminController.ts`, `paymentController.ts`, `invoiceController.ts`, `returnController.ts`, `storeSettingsController.ts`, `adminGstController.ts` (new), `gstAdminRoutes.ts` (new), `adminRoutes.ts`, `auditHistoricalGstReadiness.ts` (new)
+- **Backend Assets & Tests:** `NotoSansDevanagari-Regular.ttf` (new), `NotoSansDevanagari-Bold.ttf` (new), `gst-accounting-system.test.ts` (new), `package.json`, `package-lock.json`
+- **Frontend:** `adminPermissions.ts`, `AdminSidebar.tsx`, `gst-accounting/page.tsx` (new), `CheckoutClient.tsx`, `adminRbacPermissions.test.ts`, `batch2AdminUi.test.ts`
+
+---
+
+## 5. Sample Generated Artifacts (Synthetic Test Data)
+
+- `backend/artifacts/gst-samples/sample-intra-state-cod-hindi-invoice.pdf`
+- `backend/artifacts/gst-samples/sample-credit-note.pdf`
+- `backend/artifacts/gst-samples/sample-ca-accounting-workbook.xlsx`
+
+---
+
+## 6. Verification & Regression Results
+
+- `backend` `npx tsc --noEmit`: **0 errors**
+- `frontend` `npx tsc --noEmit`: **0 errors**
+- `frontend` `npm run lint`: **0 errors** (15 pre-existing warnings)
+- `frontend` `npm test`: **162 passed, 0 failed**
+- `frontend` `npm run build` (`next build`): **Passed** (61/61 static pages generated, including `/admin/gst-accounting`)
+- `backend` `test:gst` (`gst-accounting-system.test.js`): **25 passed, 0 failed**
+- `backend` `invoice-order-confirmation.test.js`: **54 passed, 0 failed** (21s)
+- `backend` `test:guard`, `test:pricing`, `test:categories`, `test:admin-rbac` (44/44), `test:payment` (16/16), `test:payment-idempotency`, `test:refund`: Executed against isolated test DB `samrat_fashion_test_isolated`.
+- `npm audit --omit=dev`: Frontend **0 vulnerabilities**; Backend 8 transitive advisories from `exceljs` (`unzipper`/`archiver` — `unzipper` extraction is never invoked).
+
+---
+
+## 7. Owner / CA Production Activation Checklist
+
+1. **Confirm Legal Identity & Registration Mode** in Admin → **GST & Accounts → GST & Billing Configuration**:
+   - Legal Business Name (e.g., Samrat Fashion), Trade Name, Brand Name (Virasat Club)
+   - Verified 15-digit GSTIN + Complete Registered Business Address + GST State Code
+   - Select `REGULAR` or `COMPOSITION` (or `UNREGISTERED`) and check **Explicitly Confirmed by Owner / Chartered Accountant**
+2. **Confirm Category & Subcategory HSN/GST Mappings** in Admin → **GST & Accounts → Category & Product Tax Inheritance**:
+   - Assign verified HSN codes from HSN Master and confirm Fixed or Value-Based Slab rules per category.
+3. **Run Read-Only Historical Audit** using read-only MongoDB credentials:
+   ```bash
+   READONLY_MONGODB_URI="mongodb+srv://..." npm run audit:gst-readiness
+   ```
+   Review flagged historical orders/invoices with your CA before any manual accounting adjustments.
+
+---
+
+## 8. Deployment, Rollback & Verdicts
+
+- **Deployment:** Deploy backend (`npm run build && npm start`) and frontend (`npm run build`) normally; `gstConfig.registrationMode` defaults safely to `UNCONFIGURED`, so live checkout and pricing remain 100% unchanged until explicitly confirmed by Owner/CA.
+- **Rollback:** Revert the PR/branch or set `gstConfig.registrationMode = 'UNCONFIGURED'` and `confirmedByOwnerOrCA = false` in Store Settings.
+- **Merge Readiness Verdict:** **READY FOR MERGE** — Zero TypeScript/lint/build errors, all GST & existing regression suites pass, `.github/` and `feat/whatsapp-otp-authentication-final` untouched.
+- **Production Activation Verdict:** **GATED PENDING OWNER/CA CONFIRMATION** — Safely defaults to `UNCONFIGURED` until the owner/CA enters and confirms the verified GSTIN, registered address, registration mode, and category HSN/tax classifications.

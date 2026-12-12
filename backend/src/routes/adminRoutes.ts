@@ -214,4 +214,7 @@ router.post('/webhooks/:id/retry', refundLimiter, requirePermission('webhooks', 
 router.post('/webhooks/:id/resolve', refundLimiter, requirePermission('webhooks', 'manage', 'canManageWebhooks'), resolveAdminWebhook);
 router.post('/maintenance/cleanup-logs', requirePermission('systemHealth', 'manage'), triggerLogCleanup);
 
+import gstAdminRoutes from './gstAdminRoutes';
+router.use('/gst', gstAdminRoutes);
+
 export default router;

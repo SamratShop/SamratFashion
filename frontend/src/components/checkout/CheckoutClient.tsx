@@ -168,6 +168,13 @@ export function CheckoutClient() {
   const [loyaltyEarnRatePercent, setLoyaltyEarnRatePercent] = useState<number | null>(null);
   const [serviceability, setServiceability] = useState<{ serviceable: boolean; codAvailable: boolean; estimatedDays?: number; postalCode?: string } | null>(null);
   const [serviceabilityFailed, setServiceabilityFailed] = useState(false);
+  const [gstPublicSummary, setGstPublicSummary] = useState<{
+    registrationMode?: string;
+    confirmedByOwnerOrCA?: boolean;
+    restrictInterstateOutwardSupply?: boolean;
+    supplierState?: string;
+    supplierStateCode?: string;
+  } | null>(null);
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false);
   const [newAddrForm, setNewAddrForm] = useState({
     fullName: "",
@@ -296,6 +303,9 @@ export function CheckoutClient() {
       .then((res) => {
         if (res.data?.success && typeof res.data.data?.customerLoyaltyEarnPercent === "number") {
           setLoyaltyEarnRatePercent((prev) => prev ?? res.data.data.customerLoyaltyEarnPercent);
+        }
+        if (res.data?.success && res.data.data?.gstPublicSummary) {
+          setGstPublicSummary(res.data.data.gstPublicSummary);
         }
       })
       .catch(() => {});
@@ -925,9 +935,33 @@ export function CheckoutClient() {
               </div>
             )}
 
+            {(() => {
+              const selAddr = addresses.find((a) => a._id === selectedAddressId);
+              const isCompositionBlocked =
+                Boolean(gstPublicSummary?.restrictInterstateOutwardSupply) &&
+                Boolean(gstPublicSummary?.supplierState) &&
+                Boolean(selAddr?.state) &&
+                selAddr!.state.trim().toLowerCase() !== gstPublicSummary!.supplierState!.trim().toLowerCase();
+              if (!isCompositionBlocked) return null;
+              return (
+                <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                  Inter-state delivery to <strong>{selAddr?.state}</strong> is currently unavailable under GST Composition Scheme rules. Only deliveries within <strong>{gstPublicSummary?.supplierState}</strong> are permitted.
+                </div>
+              );
+            })()}
+
             <button 
               onClick={handlePlaceOrder}
-              disabled={!selectedAddressId || isUnserviceable || isLoadingOrder || isPaymentProcessing}
+              disabled={
+                !selectedAddressId ||
+                isUnserviceable ||
+                isLoadingOrder ||
+                isPaymentProcessing ||
+                (Boolean(gstPublicSummary?.restrictInterstateOutwardSupply) &&
+                  Boolean(gstPublicSummary?.supplierState) &&
+                  (addresses.find((a) => a._id === selectedAddressId)?.state || "").trim().toLowerCase() !==
+                    (gstPublicSummary?.supplierState || "").trim().toLowerCase())
+              }
               className="w-full bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold py-4 rounded-md hover:bg-brand-hover transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
             >
               {isLoadingOrder || isPaymentProcessing ? "PROCESSING ORDER..." : "PLACE ORDER & PAY →"}

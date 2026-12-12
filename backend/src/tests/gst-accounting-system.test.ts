@@ -1,0 +1,509 @@
+import fs from 'fs';
+import path from 'path';
+import mongoose from 'mongoose';
+import ExcelJS from 'exceljs';
+import { connectSafeTestDb, enforceTestRazorpayMock } from './testHelpers';
+import {
+  validateGstin,
+  computeGstinCheckDigit,
+  resolveIndianGstState,
+  getIndianFinancialYear,
+} from '../utils/gstStateCodes';
+import {
+  ensureHsnMasterSeeded,
+  searchHsnMaster,
+  suggestHsnForAttributes,
+} from '../services/gst/hsnMasterService';
+import { Category } from '../models/Category';
+import { Product, ProductStatus } from '../models/Product';
+import { User, UserRole } from '../models/User';
+import { Order } from '../models/Order';
+import { Invoice } from '../models/Invoice';
+import { CreditNote } from '../models/CreditNote';
+import { StoreSettings } from '../models/StoreSettings';
+import {
+  resolveTaxConfigForProduct,
+  previewCategoryTaxImpact,
+} from '../services/gst/taxConfigResolver';
+import { calculateOrderGst } from '../services/gst/gstCalculationEngine';
+import { getOrCreateInvoiceForOrder } from '../controllers/invoiceController';
+import { createIdempotentCreditNoteFromInvoice, evaluateGstCreditNoteEligibility } from '../services/gst/creditNoteService';
+import { generateInvoicePDFStream } from '../utils/pdfInvoiceGenerator';
+import { generateCreditNotePDFStream } from '../utils/pdfCreditNoteGenerator';
+import { buildAccountingDataset } from '../services/gst/accountingRegisterService';
+import { generateCaAccountingWorkbookBuffer, safeExcelStr } from '../services/gst/excelWorkbookService';
+
+let passed = 0;
+let failed = 0;
+
+function check(cond: boolean, label: string, detail?: string) {
+  if (cond) {
+    passed++;
+    console.log(`  ✅ PASS: ${label}`);
+  } else {
+    failed++;
+    console.error(`  ❌ FAIL: ${label}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function makeSyntheticGstin(stateCode: string, pan = 'AABCS1429B'): string {
+  const base14 = `${stateCode}${pan}1Z`;
+  return `${base14}${computeGstinCheckDigit(base14)}`;
+}
+
+async function pdfToBuffer(doc: PDFKit.PDFDocument, shouldEnd = false): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    if (shouldEnd) doc.end();
+  });
+}
+
+async function run() {
+  console.log('\n╔════════════════════════════════════════════════════════════════╗');
+  console.log('║  Virasat Club — Complete GST Accounting System Test Suite      ║');
+  console.log('╚════════════════════════════════════════════════════════════════╝\n');
+
+  await connectSafeTestDb();
+  enforceTestRazorpayMock(null);
+
+  const createdIds = {
+    cats: [] as any[],
+    prods: [] as any[],
+    users: [] as any[],
+    orders: [] as any[],
+    invoices: [] as any[],
+    cns: [] as any[],
+  };
+
+  try {
+    // ── 1. GSTIN, State Codes & Financial Year ──
+    console.log('[1] GSTIN, State Codes & FY Boundaries');
+    const validUp = makeSyntheticGstin('09');
+    const gstinRes = validateGstin(validUp, '09');
+    check(gstinRes.valid === true && gstinRes.stateCode === '09', 'Valid UP GSTIN passes checksum & state match');
+    check(validateGstin(validUp, '27').valid === false, 'Mismatched state code in GSTIN is rejected');
+    check(validateGstin('09AABCS1429B1Z0', '09').valid === false, 'Invalid GSTIN checksum digit is rejected');
+
+    const chd = resolveIndianGstState('Chandigarh');
+    check(Boolean(chd && chd.code === '04' && chd.usesUtgst === true), 'Chandigarh (04) flagged as UTGST');
+    const dl = resolveIndianGstState('New Delhi');
+    check(Boolean(dl && dl.code === '07' && dl.usesUtgst === false), 'Delhi (07) flagged as SGST (legislature)');
+
+    const mar31 = getIndianFinancialYear(new Date('2027-03-31T18:00:00.000Z')); // 23:30 IST on 31 Mar 2027
+    const apr01 = getIndianFinancialYear(new Date('2027-03-31T19:00:00.000Z')); // 00:30 IST on 1 Apr 2027
+    check(mar31.financialYear === '2026-27', `31 Mar 23:30 IST belongs to FY 2026-27 (got ${mar31.financialYear})`);
+    check(apr01.financialYear === '2027-28', `1 Apr 00:30 IST belongs to FY 2027-28 (got ${apr01.financialYear})`);
+
+    // ── 2. HSN Master ──
+    console.log('\n[2] Centralized HSN Master');
+    const seedInfo = await ensureHsnMasterSeeded(true);
+    check(seedInfo.seeded >= 20, `Seeded ${seedInfo.seeded} official HSN entries (${seedInfo.version})`);
+    const search6205 = await searchHsnMaster({ q: '6205' });
+    check(search6205.some((h) => h.code === '6205'), 'HSN search finds 6205 (Men woven shirts)');
+    const suggestions = await suggestHsnForAttributes({ name: 'Safari Style Modi Jacket Cotton', construction: 'WOVEN' });
+    check(suggestions.requiresAdminConfirmation === true && suggestions.suggestions.length > 0, 'HSN suggestion returns ranked matches requiring admin confirmation');
+
+    // ── 3. Category, Subcategory, Product & Variant Inheritance ──
+    console.log('\n[3] Category & Product Tax Inheritance');
+    const ts = Date.now();
+    const mensCat = await Category.create({
+      name: `Mens Wear ${ts}`,
+      slug: `mens-wear-${ts}`,
+      gstTaxConfig: {
+        inheritanceMode: 'OVERRIDE',
+        hsnCode: '6205',
+        hsnDescription: "Men's or boys' shirts, not knitted",
+        gstClassification: 'TAXABLE',
+        calculationType: 'VALUE_BASED_SLAB',
+        slabRules: [
+          { minUnitValue: 0, maxUnitValue: 2500, gstRate: 5 },
+          { minUnitValue: 2500.01, maxUnitValue: null, gstRate: 18 },
+        ],
+        uqc: 'PCS',
+        confirmationStatus: 'CONFIRMED',
+        configVersion: 1,
+      },
+    });
+    const nehruSub = await Category.create({
+      name: `Nehru Jackets ${ts}`,
+      slug: `nehru-jackets-${ts}`,
+      parentCategory: mensCat._id,
+      gstTaxConfig: {
+        inheritanceMode: 'OVERRIDE',
+        hsnCode: '620332',
+        hsnDescription: 'Cotton jackets and blazers',
+        gstClassification: 'TAXABLE',
+        calculationType: 'FIXED',
+        fixedGstRate: 5,
+        uqc: 'PCS',
+        confirmationStatus: 'CONFIRMED',
+        configVersion: 1,
+      },
+    });
+    const inheritedSub = await Category.create({
+      name: `Casual Shirts ${ts}`,
+      slug: `casual-shirts-${ts}`,
+      parentCategory: mensCat._id,
+      gstTaxConfig: { inheritanceMode: 'INHERIT', confirmationStatus: 'CONFIRMED', configVersion: 1 },
+    });
+    createdIds.cats.push(mensCat._id, nehruSub._id, inheritedSub._id);
+
+    const prodInherited = await Product.create({
+      name: `Mandarin Shirt ${ts}`,
+      slug: `mandarin-shirt-${ts}`,
+      description: 'Test inherited shirt',
+      categoryId: inheritedSub._id,
+      basePrice: 1050,
+      status: ProductStatus.ACTIVE,
+      variants: [
+        { size: 'M', color: 'White', sku: `TST-MS-M-${ts}`, stock: 20, additionalPrice: 0, isAvailable: true, images: [] },
+        {
+          size: 'L',
+          color: 'Gold',
+          sku: `TST-MS-L-${ts}`,
+          stock: 10,
+          additionalPrice: 0,
+          isAvailable: true,
+          images: [],
+          gstTaxConfig: {
+            inheritanceMode: 'OVERRIDE',
+            hsnCode: '621133',
+            gstClassification: 'TAXABLE',
+            calculationType: 'FIXED',
+            fixedGstRate: 18,
+            uqc: 'PCS',
+            confirmationStatus: 'CONFIRMED',
+            configVersion: 1,
+          },
+        },
+      ],
+    });
+    createdIds.prods.push(prodInherited._id);
+
+    const resInherited = await resolveTaxConfigForProduct(prodInherited, prodInherited.variants[0]._id);
+    check(resInherited.hsnCode === '6205' && resInherited.sourceLevel === 'CATEGORY', 'Nested subcategory product inherits parent category HSN 6205');
+
+    const resVariantOverride = await resolveTaxConfigForProduct(prodInherited, prodInherited.variants[1]._id);
+    check(resVariantOverride.hsnCode === '621133' && resVariantOverride.sourceLevel === 'VARIANT', 'Variant override takes priority over category');
+
+    const impact = await previewCategoryTaxImpact(mensCat._id.toString());
+    check(impact.inheritingProductsCount >= 1, `Category impact preview counts ${impact.inheritingProductsCount} inheriting product(s)`);
+
+    // ── 4. Reverse GST Calculation (Intra-state, Inter-state, UTGST, Rounding, Slabs) ──
+    console.log('\n[4] Authoritative Reverse GST Calculation Engine');
+    const regularCfg: any = {
+      registrationMode: 'REGULAR',
+      confirmedByOwnerOrCA: true,
+      legalBusinessName: 'Samrat Fashion (Test)',
+      tradeName: 'Samrat Fashion',
+      brandName: 'Virasat Club',
+      gstin: validUp,
+      registeredAddress: {
+        addressLine1: '101 Heritage Plaza',
+        city: 'Lucknow',
+        state: 'Uttar Pradesh',
+        stateCode: '09',
+        postalCode: '226001',
+        country: 'India',
+      },
+      contactPhone: '+91 9000000000',
+      supportEmail: 'support@virasatclub.com',
+      website: 'https://virasatclub.com',
+      turnoverAboveFiveCrore: false,
+      compositionScheme: { compositionRatePercent: 1, restrictInterstateOutwardSupply: true, mandatoryDeclaration: '' },
+      documentNumbering: { invoicePrefix: 'SFINV', billOfSupplyPrefix: 'SFBOS', creditNotePrefix: 'SFCN', debitNotePrefix: 'SFDN', commercialNotePrefix: 'SFCA', useFinancialYearSeries: true },
+      configVersion: 1,
+      registrationHistory: [],
+    };
+
+    const prodFixed5 = await Product.create({
+      name: `Nehru Jacket ${ts}`,
+      slug: `nehru-jacket-${ts}`,
+      description: 'Test fixed 5% jacket',
+      categoryId: nehruSub._id,
+      basePrice: 1050,
+      status: ProductStatus.ACTIVE,
+      variants: [{ size: 'L', color: 'Navy', sku: `TST-NJ-${ts}`, stock: 20, additionalPrice: 0, isAvailable: true, images: [] }],
+    });
+    createdIds.prods.push(prodFixed5._id);
+
+    // Intra-state ₹1,050 @ 5% -> Taxable 1000, CGST 25, SGST 25, Total 1050
+    const intra = await calculateOrderGst(
+      {
+        items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
+        orderDiscount: 0,
+        shipping: 0,
+        shippingAddress: { state: 'Uttar Pradesh', city: 'Lucknow', postalCode: '226001', addressLine1: 'Test' },
+      },
+      regularCfg
+    );
+    check(
+      intra.documentType === 'TAX_INVOICE' &&
+        intra.totals.taxableValue === 1000 &&
+        intra.totals.cgst === 25 &&
+        intra.totals.sgst === 25 &&
+        intra.totals.igst === 0 &&
+        intra.totals.grandTotal === 1050,
+      'Intra-state ₹1,050 @ 5% -> Taxable ₹1,000, CGST ₹25, SGST ₹25, Payable ₹1,050'
+    );
+
+    // Inter-state ₹1,050 @ 5% -> Taxable 1000, IGST 50, Total 1050
+    const inter = await calculateOrderGst(
+      {
+        items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
+        orderDiscount: 0,
+        shipping: 0,
+        shippingAddress: { state: 'Maharashtra', city: 'Mumbai', postalCode: '400001', addressLine1: 'Test' },
+      },
+      regularCfg
+    );
+    check(
+      inter.isInterState === true &&
+        inter.totals.taxableValue === 1000 &&
+        inter.totals.igst === 50 &&
+        inter.totals.cgst === 0 &&
+        inter.totals.grandTotal === 1050,
+      'Inter-state ₹1,050 @ 5% -> Taxable ₹1,000, IGST ₹50, Payable ₹1,050'
+    );
+
+    // Paise rounding ₹999 @ 5% -> 951.43 + 47.57 = 999.00
+    const round999 = await calculateOrderGst(
+      {
+        items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 999 }],
+        orderDiscount: 0,
+        shipping: 0,
+        shippingAddress: { state: 'Uttar Pradesh', city: 'Kanpur', postalCode: '208001', addressLine1: 'Test' },
+      },
+      regularCfg
+    );
+    check(
+      round999.totals.taxableValue === 951.43 &&
+        round999.totals.totalGst === 47.57 &&
+        round999.totals.grandTotal === 999,
+      `Paise-level rounding ₹999 @ 5% -> Taxable ₹${round999.totals.taxableValue}, GST ₹${round999.totals.totalGst}`
+    );
+
+    // Value-based slab boundary: ₹3,540 (> 2500) -> 18% (Taxable 3000, IGST 540)
+    const slabHigh = await calculateOrderGst(
+      {
+        items: [{ product: prodInherited, variantIdOrSku: prodInherited.variants[0]._id, productId: prodInherited._id.toString(), productName: prodInherited.name, sku: prodInherited.variants[0].sku, quantity: 1, effectiveUnitPrice: 3540 }],
+        orderDiscount: 0,
+        shipping: 0,
+        shippingAddress: { state: 'Delhi', city: 'New Delhi', postalCode: '110001', addressLine1: 'Test' },
+      },
+      regularCfg
+    );
+    check(
+      slabHigh.items[0].gstRate === 18 && slabHigh.totals.taxableValue === 3000 && slabHigh.totals.igst === 540,
+      'Value-based slab ₹3,540 (> ₹2,500) resolves to 18% GST (Taxable ₹3,000, IGST ₹540)'
+    );
+
+    // ── 5. Composition Scheme ──
+    console.log('\n[5] Composition Scheme & Interstate Restriction');
+    const compCfg = { ...regularCfg, registrationMode: 'COMPOSITION' as const };
+    const compIntra = await calculateOrderGst(
+      {
+        items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
+        orderDiscount: 0,
+        shipping: 0,
+        shippingAddress: { state: 'Uttar Pradesh', city: 'Lucknow', postalCode: '226001', addressLine1: 'Test' },
+      },
+      compCfg
+    );
+    check(
+      compIntra.documentType === 'BILL_OF_SUPPLY' &&
+        compIntra.totals.customerTaxShown === 0 &&
+        compIntra.totals.compositionLiabilityWorking === 10.5 &&
+        Boolean(compIntra.mandatoryDeclaration?.includes('Composition taxable person')),
+      'Composition intra-state issues Bill of Supply with mandatory declaration and ₹0 customer tax'
+    );
+
+    let compBlocked = false;
+    try {
+      await calculateOrderGst(
+        {
+          items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
+          orderDiscount: 0,
+          shipping: 0,
+          shippingAddress: { state: 'Maharashtra', city: 'Mumbai', postalCode: '400001', addressLine1: 'Test' },
+        },
+        compCfg
+      );
+    } catch (e: any) {
+      compBlocked = e?.code === 'COMPOSITION_INTERSTATE_RESTRICTED';
+    }
+    check(compBlocked, 'Composition interstate outward supply is blocked authoritatively');
+
+    // ── 6. Invoice Issuance, Hindi Unicode PDF, COD & Credit Notes + 20-Sheet XLSX ──
+    console.log('\n[6] Invoice Issuance, Hindi PDF, Credit Note & 20-Sheet CA XLSX');
+    await StoreSettings.findOneAndUpdate({ key: 'default' }, { $set: { gstConfig: regularCfg } }, { upsert: true });
+
+    const testUser = await User.create({
+      name: 'राजेश कुमार शर्मा',
+      email: `gst-test-${ts}@example.com`,
+      phone: `99${String(ts).slice(-8)}`,
+      role: UserRole.CUSTOMER,
+    });
+    createdIds.users.push(testUser._id);
+
+    const ord = await Order.create({
+      orderNumber: `SF-2026-${String(ts).slice(-6)}`,
+      userId: testUser._id,
+      items: [
+        {
+          productId: prodFixed5._id,
+          variantId: prodFixed5.variants[0]._id,
+          productName: prodFixed5.name,
+          productImage: 'https://example.com/test.jpg',
+          sku: prodFixed5.variants[0].sku,
+          selectedSize: 'L',
+          selectedColor: 'Navy',
+          quantity: 1,
+          unitPrice: 1050,
+          lineTotal: 1050,
+          gstSnapshot: intra.items[0],
+        },
+      ],
+      shippingAddress: {
+        fullName: 'राजेश कुमार शर्मा',
+        phone: '9876543210',
+        addressLine1: '42 हज़रतगंज रोड',
+        city: 'Lucknow',
+        state: 'Uttar Pradesh',
+        postalCode: '226001',
+        country: 'India',
+        addressType: 'HOME',
+      },
+      subtotal: 1050,
+      discount: 0,
+      shipping: 0,
+      tax: intra.totals.customerTaxShown,
+      total: 1050,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'COD',
+      gstSummarySnapshot: {
+        registrationMode: intra.registrationMode,
+        documentType: intra.documentType,
+        financialYear: intra.financialYear,
+        isB2B: false,
+        supplierState: intra.supplierState,
+        supplierStateCode: intra.supplierStateCode,
+        placeOfSupply: intra.placeOfSupply,
+        placeOfSupplyStateCode: intra.placeOfSupplyStateCode,
+        isInterState: intra.isInterState,
+        isUtgst: intra.isUtgst,
+        taxableValue: intra.totals.taxableValue,
+        cgst: intra.totals.cgst,
+        sgst: intra.totals.sgst,
+        utgst: intra.totals.utgst,
+        igst: intra.totals.igst,
+        cess: 0,
+        totalGst: intra.totals.totalGst,
+        shippingTaxable: 0,
+        shippingGst: 0,
+        compositionLiabilityWorking: 0,
+        configVersion: 1,
+      },
+    });
+    createdIds.orders.push(ord._id);
+
+    const codInv = await getOrCreateInvoiceForOrder(ord._id.toString());
+    createdIds.invoices.push(codInv._id);
+    check(
+      codInv.documentType === 'TAX_INVOICE' &&
+        codInv.invoiceNumber.length <= 16 &&
+        codInv.paymentSnapshot.method === 'CASH_ON_DELIVERY' &&
+        codInv.paymentSnapshot.collectionStatus === 'PENDING' &&
+        codInv.paymentSnapshot.amountOutstanding === 1050,
+      `COD Invoice ${codInv.invoiceNumber} (<=16 chars) preserves PENDING collection & ₹1,050 outstanding`
+    );
+
+    // Credit Note from COD Invoice
+    const cn = await createIdempotentCreditNoteFromInvoice({
+      invoice: codInv,
+      orderId: ord._id,
+      orderNumber: ord.orderNumber,
+      userId: testUser._id,
+      operationId: `test_cn_${ts}`,
+      items: [
+        {
+          productId: prodFixed5._id,
+          productName: prodFixed5.name,
+          productImage: 'https://example.com/test.jpg',
+          sku: prodFixed5.variants[0].sku,
+          selectedSize: 'L',
+          selectedColor: 'Navy',
+          quantity: 1,
+          unitPrice: 1050,
+          lineTotal: 1050,
+          refundAmount: 1050,
+        },
+      ],
+      subtotalRefunded: 1050,
+      discountAdjusted: 0,
+      totalRefundAmount: 1050,
+      reason: 'Customer return test',
+    });
+    createdIds.cns.push(cn._id);
+    check(
+      cn.gstAdjustmentEligible === true &&
+        cn.taxBreakup?.cgstRefunded === 25 &&
+        cn.taxBreakup?.sgstRefunded === 25,
+      `Credit Note ${cn.creditNoteNumber} uses original invoice tax snapshot (CGST ₹25, SGST ₹25)`
+    );
+
+    // Sec 34(2) deadline check (after 30 Nov following FY end)
+    const lateElig = evaluateGstCreditNoteEligibility(codInv, new Date('2028-12-05T10:00:00Z'));
+    check(lateElig.gstAdjustmentEligible === false, 'CGST Sec 34(2) deadline after 30 Nov flags gstAdjustmentEligible=false');
+
+    // Generate PDFs & 20-Sheet CA XLSX and verify structure
+    const samplesDir = path.resolve(__dirname, '../../artifacts/gst-samples');
+    fs.mkdirSync(samplesDir, { recursive: true });
+
+    const invPdfBuf = await pdfToBuffer(generateInvoicePDFStream(codInv, [cn]), false);
+    const cnPdfBuf = await pdfToBuffer(generateCreditNotePDFStream(cn, codInv), true);
+    fs.writeFileSync(path.join(samplesDir, 'sample-intra-state-cod-hindi-invoice.pdf'), invPdfBuf);
+    fs.writeFileSync(path.join(samplesDir, 'sample-credit-note.pdf'), cnPdfBuf);
+    check(
+      invPdfBuf.slice(0, 5).toString('utf8') === '%PDF-' && invPdfBuf.length > 5000,
+      `Hindi/Unicode Tax Invoice PDF generated (${invPdfBuf.length} bytes)`
+    );
+
+    const dataset = await buildAccountingDataset({ preset: 'current_month' });
+    const xlsxBuf = await generateCaAccountingWorkbookBuffer(dataset);
+    fs.writeFileSync(path.join(samplesDir, 'sample-ca-accounting-workbook.xlsx'), xlsxBuf);
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(xlsxBuf as any);
+    check(wb.worksheets.length === 20, `CA Excel Workbook contains all 20 sheets (got ${wb.worksheets.length})`);
+    check(safeExcelStr('=SUM(A1:A2)') === "'=SUM(A1:A2)", 'Spreadsheet formula injection neutralized');
+  } finally {
+    // Cleanup synthetic test records
+    if (createdIds.cns.length) await CreditNote.deleteMany({ _id: { $in: createdIds.cns } });
+    if (createdIds.invoices.length) await Invoice.deleteMany({ _id: { $in: createdIds.invoices } });
+    if (createdIds.orders.length) await Order.deleteMany({ _id: { $in: createdIds.orders } });
+    if (createdIds.users.length) await User.deleteMany({ _id: { $in: createdIds.users } });
+    if (createdIds.prods.length) await Product.deleteMany({ _id: { $in: createdIds.prods } });
+    if (createdIds.cats.length) await Category.deleteMany({ _id: { $in: createdIds.cats } });
+    await StoreSettings.findOneAndUpdate(
+      { key: 'default' },
+      { $set: { 'gstConfig.registrationMode': 'UNCONFIGURED', 'gstConfig.confirmedByOwnerOrCA': false } }
+    );
+    await mongoose.disconnect();
+  }
+
+  console.log(`\n════════════════════════════════════════════════════════════════`);
+  console.log(`Results: ${passed} passed, ${failed} failed`);
+  console.log(`════════════════════════════════════════════════════════════════\n`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error('Test suite error:', err);
+  process.exit(1);
+});

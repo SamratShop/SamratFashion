@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from "mongoose";
+import { gstTaxConfigSchema, IGstTaxConfig } from "./gstTaxConfigSchema";
 import { findDuplicateSkus, normalizeSku } from "../utils/skuFormat";
 import {
   ImageProvenanceEntry,
@@ -87,6 +88,7 @@ export interface IProductVariant {
   isAvailable: boolean;
   recentTxIds?: mongoose.Types.ObjectId[];
   pendingTxIds?: mongoose.Types.ObjectId[];
+  gstTaxConfig?: IGstTaxConfig;
 }
 
 export interface IProductSpecifications {
@@ -110,7 +112,10 @@ export interface IProduct extends Document {
   description: string;
   images: string[];
   categoryId: mongoose.Types.ObjectId; // One-to-many relationship as typical for apparel
+  primaryTaxCategoryId?: mongoose.Types.ObjectId;
+  additionalCategoryIds?: mongoose.Types.ObjectId[];
   themeIds: mongoose.Types.ObjectId[]; // Many-to-many relationship
+  gstTaxConfig?: IGstTaxConfig;
   basePrice: number;
   mrp?: number;
   discount?: number;
@@ -198,6 +203,7 @@ const productVariantSchema = new Schema<IProductVariant>({
   isAvailable: { type: Boolean, default: true },
   recentTxIds: [{ type: Schema.Types.ObjectId, ref: 'InventoryTransaction' }],
   pendingTxIds: [{ type: Schema.Types.ObjectId, ref: 'InventoryTransaction' }],
+  gstTaxConfig: { type: gstTaxConfigSchema, default: undefined },
 });
 
 const printableZoneSchema = new Schema<IPrintableZone>(
@@ -219,7 +225,10 @@ const productSchema = new Schema<IProduct>(
     description: { type: String, required: true },
     images: [{ type: String }],
     categoryId: { type: Schema.Types.ObjectId, ref: "Category", required: true },
+    primaryTaxCategoryId: { type: Schema.Types.ObjectId, ref: "Category" },
+    additionalCategoryIds: [{ type: Schema.Types.ObjectId, ref: "Category" }],
     themeIds: [{ type: Schema.Types.ObjectId, ref: "Theme" }],
+    gstTaxConfig: { type: gstTaxConfigSchema, default: undefined },
     basePrice: { type: Number, required: true, min: 0 },
     mrp: { type: Number, min: 0 },
     discount: { type: Number, min: 0, max: 100 },

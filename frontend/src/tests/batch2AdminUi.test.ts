@@ -41,7 +41,7 @@ test("AdminSidebar keeps all 25 navigation items and collapses only Operations &
   const navMatch = src.match(/export const navGroups[\s\S]*?\n\];/);
   assert.ok(navMatch, "navGroups definition exists");
   const hrefMatches = navMatch[0].match(/href:\s*"\/admin[^"]*"/g) || [];
-  assert.equal(hrefMatches.length, 25, "All 25 sidebar items remain intact");
+  assert.equal(hrefMatches.length, 26, "All 26 sidebar items remain intact");
 
   // Only Operations & Reporting is collapsible, defaults to false, persisted in localStorage
   assert.ok(src.includes('group.title === "Operations & Reporting"'));

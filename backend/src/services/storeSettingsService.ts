@@ -1,4 +1,43 @@
-import { StoreSettings } from '../models/StoreSettings';
+import { StoreSettings, IGstConfiguration } from '../models/StoreSettings';
+
+export const DEFAULT_GST_CONFIG: IGstConfiguration = {
+  registrationMode: 'UNCONFIGURED',
+  confirmedByOwnerOrCA: false,
+  legalBusinessName: '',
+  tradeName: '',
+  brandName: 'Virasat Club',
+  gstin: '',
+  pan: '',
+  registeredAddress: {
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    state: '',
+    stateCode: '',
+    postalCode: '',
+    country: 'India',
+  },
+  contactPhone: '',
+  supportEmail: 'support@virasatclub.com',
+  website: 'https://virasatclub.com',
+  logoUrl: '',
+  turnoverAboveFiveCrore: false,
+  compositionScheme: {
+    compositionRatePercent: 1,
+    restrictInterstateOutwardSupply: true,
+    mandatoryDeclaration: 'Composition taxable person, not eligible to collect tax on supplies',
+  },
+  documentNumbering: {
+    invoicePrefix: 'SFINV',
+    billOfSupplyPrefix: 'SFBOS',
+    creditNotePrefix: 'SFCN',
+    debitNotePrefix: 'SFDN',
+    commercialNotePrefix: 'SFCA',
+    useFinancialYearSeries: true,
+  },
+  configVersion: 1,
+  registrationHistory: [],
+};
 
 export interface StoreShippingSettings {
   freeShippingThreshold: number;
@@ -6,10 +45,12 @@ export interface StoreShippingSettings {
   customerLoyaltyEarnPercent?: number;
   defaultInfluencerRewardType?: 'PERCENTAGE' | 'FIXED';
   defaultInfluencerRewardValue?: number;
+  gstConfig?: IGstConfiguration;
 }
 
 export interface AdminStoreSettings extends StoreShippingSettings {
   orderNotificationEmails: string[];
+  gstConfig: IGstConfiguration;
 }
 
 export const MAX_ORDER_NOTIFICATION_EMAILS = 10;
@@ -52,7 +93,7 @@ const SINGLETON_KEY = 'default';
 export async function getStoreSettings(): Promise<StoreShippingSettings> {
   const doc = await StoreSettings.findOne({ key: SINGLETON_KEY }).lean();
   if (!doc) {
-    return { ...STORE_SETTINGS_DEFAULTS };
+    return { ...STORE_SETTINGS_DEFAULTS, gstConfig: { ...DEFAULT_GST_CONFIG } };
   }
 
   return {
@@ -68,6 +109,7 @@ export async function getStoreSettings(): Promise<StoreShippingSettings> {
       typeof doc.defaultInfluencerRewardValue === 'number'
         ? doc.defaultInfluencerRewardValue
         : STORE_SETTINGS_DEFAULTS.defaultInfluencerRewardValue,
+    gstConfig: doc.gstConfig || { ...DEFAULT_GST_CONFIG },
   };
 }
 
@@ -80,6 +122,7 @@ export async function getAdminStoreSettingsData(): Promise<AdminStoreSettings> {
     return {
       ...STORE_SETTINGS_DEFAULTS,
       orderNotificationEmails: [],
+      gstConfig: { ...DEFAULT_GST_CONFIG },
     };
   }
 
@@ -97,6 +140,7 @@ export async function getAdminStoreSettingsData(): Promise<AdminStoreSettings> {
         ? doc.defaultInfluencerRewardValue
         : STORE_SETTINGS_DEFAULTS.defaultInfluencerRewardValue,
     orderNotificationEmails: normalizeOrderNotificationEmails(doc.orderNotificationEmails),
+    gstConfig: doc.gstConfig || { ...DEFAULT_GST_CONFIG },
   };
 }
 
@@ -165,6 +209,7 @@ export async function saveStoreSettings(
         ? doc.defaultInfluencerRewardValue
         : STORE_SETTINGS_DEFAULTS.defaultInfluencerRewardValue,
     orderNotificationEmails: normalizeOrderNotificationEmails(doc.orderNotificationEmails),
+    gstConfig: doc.gstConfig || { ...DEFAULT_GST_CONFIG },
   };
 }
 
