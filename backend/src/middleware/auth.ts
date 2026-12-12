@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { AppError } from "../utils/AppError";
 import { getJwtAccessSecret } from "../config/env";
-import { User, UserStatus } from "../models/User";
+import { User, UserRole, UserStatus } from "../models/User";
 
 interface JwtPayload {
   sub: string;
@@ -13,11 +13,16 @@ interface JwtPayload {
 }
 
 /**
- * Single verification helper so phoneVerified can later be added as an OR condition
- * without duplicating verification checks across middleware/routes.
+ * Single verification helper:
+ * - Privileged accounts (ADMIN, SUPER_ADMIN) MUST always have verified email.
+ * - Customer accounts may satisfy verification via verified email OR verified mobile.
  */
-export const isVerified = (user: { emailVerified?: boolean; phoneVerified?: boolean }): boolean =>
-  Boolean(user.emailVerified || user.phoneVerified);
+export const isVerified = (user: { emailVerified?: boolean; phoneVerified?: boolean; role?: string }): boolean => {
+  if (user.role && user.role !== UserRole.CUSTOMER) {
+    return Boolean(user.emailVerified);
+  }
+  return Boolean(user.emailVerified || user.phoneVerified);
+};
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -89,6 +94,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       emailVerified: Boolean(user.emailVerified),
       phoneVerified: Boolean(user.phoneVerified),
       customRoleId: (user as any).customRoleId || null,
+      tokenIssuedAt: decoded.iat,
     };
 
     next();

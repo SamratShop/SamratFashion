@@ -1885,6 +1885,15 @@ export const verifyPhoneOtp = async (req: Request, res: Response, next: NextFunc
   }
 };
 
+const RECENT_AUTH_WINDOW_SECONDS = 15 * 60;
+
+const assertRecentAuth = (req: Request, message: string) => {
+  const issuedAt = (req as any).user?.tokenIssuedAt;
+  if (typeof issuedAt !== "number" || Math.floor(Date.now() / 1000) - issuedAt > RECENT_AUTH_WINDOW_SECONDS) {
+    throw new AppError(message, 401, "RECENT_AUTH_REQUIRED");
+  }
+};
+
 export const sendEnrollPhoneOtp = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user?.id;
@@ -1898,6 +1907,19 @@ export const sendEnrollPhoneOtp = async (req: Request, res: Response, next: Next
     const user = await User.findById(userId);
     if (!user || user.status !== UserStatus.ACTIVE) {
       return next(new AppError("User not found", 404, "NOT_FOUND"));
+    }
+    if (user.role !== UserRole.CUSTOMER) {
+      return next(
+        new AppError("Customer phone enrollment is not available for privileged accounts.", 403, "FORBIDDEN")
+      );
+    }
+
+    const currentCanonical = user.phone ? normalizeIndianPhone(user.phone) : null;
+    if (user.phoneVerified && currentCanonical && currentCanonical !== canonicalPhone) {
+      assertRecentAuth(
+        req,
+        "For your security, please sign in again before changing your verified mobile number."
+      );
     }
 
     const conflict = await User.findOne({
@@ -1943,6 +1965,19 @@ export const verifyEnrollPhoneOtp = async (req: Request, res: Response, next: Ne
     if (!user || user.status !== UserStatus.ACTIVE) {
       return next(new AppError("User not found", 404, "NOT_FOUND"));
     }
+    if (user.role !== UserRole.CUSTOMER) {
+      return next(
+        new AppError("Customer phone enrollment is not available for privileged accounts.", 403, "FORBIDDEN")
+      );
+    }
+
+    const currentCanonical = user.phone ? normalizeIndianPhone(user.phone) : null;
+    if (user.phoneVerified && currentCanonical && currentCanonical !== canonicalPhone) {
+      assertRecentAuth(
+        req,
+        "For your security, please sign in again before changing your verified mobile number."
+      );
+    }
 
     await verifyAndConsumePhoneOtp({
       canonicalPhone,
@@ -1962,9 +1997,26 @@ export const verifyEnrollPhoneOtp = async (req: Request, res: Response, next: Ne
       );
     }
 
-    user.phone = canonicalPhone;
-    user.phoneVerified = true;
-    await user.save();
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        status: UserStatus.ACTIVE,
+        role: UserRole.CUSTOMER,
+        tokenVersion: user.tokenVersion ?? 0,
+        phoneVerified: Boolean(user.phoneVerified),
+        ...(user.phone
+          ? { phone: user.phone }
+          : { $or: [{ phone: { $exists: false } }, { phone: null }, { phone: "" }] }),
+      },
+      { $set: { phone: canonicalPhone, phoneVerified: true } },
+      { returnDocument: "after" }
+    );
+
+    if (!updatedUser) {
+      return next(
+        new AppError("Account state changed during verification. Please try again.", 409, "CONCURRENT_STATE_CHANGE")
+      );
+    }
 
     res.status(200).json({
       success: true,
@@ -2028,7 +2080,34 @@ export const loginWithOtp = async (req: Request, res: Response, next: NextFuncti
       },
     });
 
-    await issueLoginSession(user, req, res);
+    const verifiedLoginUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        status: UserStatus.ACTIVE,
+        role: UserRole.CUSTOMER,
+        phone: user.phone,
+        phoneVerified: true,
+        tokenVersion: user.tokenVersion ?? 0,
+        $or: [
+          { lockedUntil: { $exists: false } },
+          { lockedUntil: null },
+          { lockedUntil: { $lte: new Date() } },
+        ],
+      },
+      {
+        $set: { failedLoginAttempts: 0, lastLoginAt: new Date() },
+        $unset: { lockedUntil: 1 },
+      },
+      { returnDocument: "after" }
+    );
+
+    if (!verifiedLoginUser) {
+      return next(
+        new AppError("Account state changed during verification. Please try again.", 409, "CONCURRENT_STATE_CHANGE")
+      );
+    }
+
+    await issueLoginSession(verifiedLoginUser, req, res);
   } catch (error) {
     next(error);
   }
@@ -2072,14 +2151,33 @@ export const resetPasswordWithPhoneOtp = async (
     });
 
     const salt = await bcrypt.genSalt(12);
-    user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
-    user.tokenVersion = (user.tokenVersion || 0) + 1;
-    user.failedLoginAttempts = 0;
-    user.lockedUntil = undefined;
-    await user.save();
+    const newPasswordHash = await bcrypt.hash(validatedData.newPassword, salt);
+
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        status: UserStatus.ACTIVE,
+        role: UserRole.CUSTOMER,
+        phone: user.phone,
+        phoneVerified: true,
+        tokenVersion: user.tokenVersion ?? 0,
+      },
+      {
+        $set: { passwordHash: newPasswordHash, failedLoginAttempts: 0 },
+        $unset: { lockedUntil: 1 },
+        $inc: { tokenVersion: 1 },
+      },
+      { returnDocument: "after" }
+    );
+
+    if (!updatedUser) {
+      return next(
+        new AppError("Account state changed during password reset. Please request a new OTP.", 409, "CONCURRENT_STATE_CHANGE")
+      );
+    }
 
     await Session.updateMany(
-      { userId: user._id, revokedAt: { $exists: false } },
+      { userId: updatedUser._id, revokedAt: { $exists: false } },
       { $set: { revokedAt: new Date() } }
     );
 
@@ -2105,6 +2203,11 @@ export const sendSetPasswordOtp = async (req: Request, res: Response, next: Next
     const user = await User.findById(userId);
     if (!user || user.status !== UserStatus.ACTIVE) {
       return next(new AppError("User not found", 404, "NOT_FOUND"));
+    }
+    if (user.role !== UserRole.CUSTOMER) {
+      return next(
+        new AppError("Customer password setup via OTP is not available for privileged accounts.", 403, "FORBIDDEN")
+      );
     }
 
     if (user.passwordHash) {
@@ -2173,6 +2276,11 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
     if (!user || user.status !== UserStatus.ACTIVE) {
       return next(new AppError("User not found", 404, "NOT_FOUND"));
     }
+    if (user.role !== UserRole.CUSTOMER) {
+      return next(
+        new AppError("Customer password setup via OTP is not available for privileged accounts.", 403, "FORBIDDEN")
+      );
+    }
 
     if (user.passwordHash) {
       return next(
@@ -2225,13 +2333,35 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
       expectedAccountState: getAccountStateSnapshot(user),
     });
 
-    if (!user.phone) {
-      user.phone = canonicalPhone;
-    }
     const salt = await bcrypt.genSalt(12);
-    user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
-    user.phoneVerified = true;
-    await user.save();
+    const newPasswordHash = await bcrypt.hash(validatedData.newPassword, salt);
+
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: user._id,
+        status: UserStatus.ACTIVE,
+        role: UserRole.CUSTOMER,
+        tokenVersion: user.tokenVersion ?? 0,
+        $or: [{ passwordHash: { $exists: false } }, { passwordHash: null }, { passwordHash: "" }],
+        ...(user.phone
+          ? { phone: user.phone }
+          : { $or: [{ phone: { $exists: false } }, { phone: null }, { phone: "" }] }),
+      },
+      {
+        $set: {
+          passwordHash: newPasswordHash,
+          phone: user.phone || canonicalPhone,
+          phoneVerified: true,
+        },
+      },
+      { returnDocument: "after" }
+    );
+
+    if (!updatedUser) {
+      return next(
+        new AppError("Account state changed during verification. Please try again.", 409, "CONCURRENT_STATE_CHANGE")
+      );
+    }
 
     res.status(200).json({
       success: true,

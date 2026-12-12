@@ -9,6 +9,7 @@ import { PendingPhoneRegistration } from "../models/PendingPhoneRegistration";
 import { PhoneOtpCooldown } from "../models/PhoneOtpCooldown";
 import { otpService, WhatsAppCloudApiProvider } from "../services/otpProvider";
 import { validateProductionEnv } from "../config/env";
+import { verifyOtpRequiredIndexes } from "../config/otpIndexes";
 import { isVerified } from "../middleware/auth";
 import { connectSafeTestDb } from "./testHelpers";
 
@@ -342,8 +343,9 @@ async function runPhoneOtpTests() {
 
     const createdUser = await User.findOne({ phone: testPhones[0] });
     assert(createdUser && createdUser.phoneVerified === true, "Finalized user must have phoneVerified=true");
-    assert(isVerified({ emailVerified: false, phoneVerified: true }) === true, "isVerified helper must allow verified phone checkout");
-    assert(isVerified({ emailVerified: false, phoneVerified: false }) === false, "isVerified helper must block unverified accounts");
+    assert(isVerified({ emailVerified: false, phoneVerified: true, role: UserRole.CUSTOMER }) === true, "isVerified helper must allow verified customer phone checkout");
+    assert(isVerified({ emailVerified: false, phoneVerified: true, role: UserRole.ADMIN }) === false, "isVerified helper must NEVER allow phone-only verification for ADMIN");
+    assert(isVerified({ emailVerified: false, phoneVerified: false, role: UserRole.CUSTOMER }) === false, "isVerified helper must block unverified accounts");
 
     // Replay attack: same OTP/challenge cannot be reused
     const replayVerify = await request("POST", "/api/auth/phone/verify-otp", {
@@ -511,6 +513,53 @@ async function runPhoneOtpTests() {
       { Cookie: enrollCookies }
     );
     assert(enrollVerify.status === 200 && enrollVerify.json?.data?.phoneVerified === true, "Phone enrollment should verify and link phone");
+
+    // Recent auth requirement when changing an already-verified phone with a stale (>15m) JWT
+    const jwt = await import("jsonwebtoken");
+    const staleToken = jwt.default.sign(
+      {
+        sub: (await User.findOne({ email: testEmails[3] }))!._id.toString(),
+        role: UserRole.CUSTOMER,
+        tokenVersion: 0,
+        iat: Math.floor(Date.now() / 1000) - 20 * 60,
+      },
+      process.env.JWT_ACCESS_SECRET!,
+      { expiresIn: "24h" }
+    );
+    const staleChangeRes = await request(
+      "POST",
+      "/api/auth/phone/enroll/send-otp",
+      { phone: "9876500099" },
+      { Cookie: `accessToken=${staleToken}` }
+    );
+    assert(staleChangeRes.status === 401 && staleChangeRes.json?.code === "RECENT_AUTH_REQUIRED", `Changing verified phone with stale token must require recent auth, got ${staleChangeRes.status} ${staleChangeRes.json?.code}`);
+
+    // Account state snapshot / concurrent mutation protection
+    await User.updateOne({ email: testEmails[3] }, { $inc: { tokenVersion: 0 } });
+    await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[9], purpose: "password_reset" });
+    const stateChangeOtp = sentOtps[sentOtps.length - 1].otp;
+    // Simulate concurrent tokenVersion bump before OTP consumption
+    await User.updateOne({ email: testEmails[3] }, { $inc: { tokenVersion: 1 } });
+    const staleStateReset = await request("POST", "/api/auth/phone/reset-password", {
+      phone: testPhones[9],
+      otp: stateChangeOtp,
+      newPassword: "ConcurrentChange#2026",
+    });
+    assert(staleStateReset.status === 400, "OTP must be rejected if account state changed after issuance");
+
+    // Verify OTP required indexes preflight passes when all indexes exist
+    await Promise.all([
+      User.syncIndexes(),
+      PhoneOtpToken.syncIndexes(),
+      PendingPhoneRegistration.syncIndexes(),
+      PhoneOtpCooldown.syncIndexes(),
+    ]);
+    await verifyOtpRequiredIndexes();
+
+    // Disabling ENABLE_WHATSAPP_OTP=false must not lock out already-verified phone-only customer verification status
+    process.env.ENABLE_WHATSAPP_OTP = "false";
+    assert(isVerified({ emailVerified: false, phoneVerified: true, role: UserRole.CUSTOMER }) === true, "Disabling OTP flag must preserve verified status for existing phone-only customers");
+    process.env.ENABLE_WHATSAPP_OTP = "true";
 
     // [TEST 8] Concurrent verification, lockout, expiry, admin protection, duplicate phone, and active rate limiting
     console.log("[TEST 8] Concurrent verification, lockout, expiry, admin protection, and active rate limiting");

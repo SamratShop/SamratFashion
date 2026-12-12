@@ -3,6 +3,8 @@ import { Product } from "../models/Product";
 import { Shipment } from "../models/Shipment";
 import { Refund } from "../models/Refund";
 import { isStrictProductionOrStaging } from "./env";
+import { isWhatsAppOtpEnabled } from "./features";
+import { verifyOtpRequiredIndexes } from "./otpIndexes";
 
 export const connectDB = async () => {
   const uri = process.env.MONGODB_URI || process.env.Mongodb_URI;
@@ -61,6 +63,11 @@ export const connectDB = async () => {
         process.exit(1);
       }
       console.log(`MongoDB Transaction Support Verified: [${txSupport.topology}] (setName: ${txSupport.setName || "N/A"})`);
+
+      if (isWhatsAppOtpEnabled()) {
+        await verifyOtpRequiredIndexes();
+        console.log("WhatsApp OTP Required Indexes Verified.");
+      }
     }
 
   } catch (error) {

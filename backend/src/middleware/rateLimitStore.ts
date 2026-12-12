@@ -130,6 +130,13 @@ export class UpstashRedisStore implements Store {
  * for local development and test environments.
  */
 export function getRateLimitStore(prefix: string, failClosed: boolean = true): Store {
+  if (
+    process.env.USE_MEMORY_RATE_LIMIT_IN_TEST === "true" &&
+    process.env.NODE_ENV !== "production" &&
+    process.env.NODE_ENV !== "staging"
+  ) {
+    return new MemoryStore();
+  }
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 

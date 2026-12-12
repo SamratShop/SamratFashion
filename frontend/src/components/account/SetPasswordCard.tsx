@@ -40,7 +40,7 @@ export function SetPasswordCard() {
     return () => clearInterval(timer);
   }, [resendCooldown]);
 
-  if (!whatsappOtpEnabled || !user || user.hasPassword !== false) {
+  if (!whatsappOtpEnabled || !user || (user.hasPassword !== false && !successMessage)) {
     return null;
   }
 

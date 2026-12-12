@@ -23,6 +23,7 @@ import { useAddressStore } from "@/store/useAddressStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { SetPasswordCard } from "@/components/account/SetPasswordCard";
+import { useAuthFeatures } from "@/lib/useAuthFeatures";
 import { LoyaltySection } from "@/components/account/LoyaltySection";
 import { DevicesSection } from "@/components/account/DevicesSection";
 import { api } from "@/lib/api";
@@ -35,6 +36,7 @@ const EditProfileModal = dynamic(
 export default function AccountHubClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, logout } = useAuthStore();
+  const { whatsappOtpEnabled } = useAuthFeatures();
   const wishlistItems = useWishlistStore((state) => state.items);
   const { addresses, fetchAddresses } = useAddressStore();
 
@@ -179,9 +181,22 @@ export default function AccountHubClient() {
 
                 <span className="inline-flex items-center min-h-[20px] shrink-0">
                   {user?.phone ? (
-                    <span className="flex items-center gap-1 font-sans font-medium text-on-surface">
+                    <span className="flex items-center gap-1.5 font-sans font-medium text-on-surface">
                       <Phone className="w-[15px] h-[15px] shrink-0" />
-                      {user.phone}
+                      <span>{user.phone}</span>
+                      {user.phoneVerified ? (
+                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase">
+                          Verified
+                        </span>
+                      ) : whatsappOtpEnabled && (!user.role || user.role === "CUSTOMER") ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditModalOpen(true)}
+                          className="text-primary hover:underline text-[10px] font-bold uppercase cursor-pointer"
+                        >
+                          Verify
+                        </button>
+                      ) : null}
                     </span>
                   ) : (
                     <button
@@ -196,7 +211,7 @@ export default function AccountHubClient() {
                 </span>
 
                 <span className="inline-flex items-center min-h-[20px]">
-                  {user?.emailVerified || user?.phoneVerified ? (
+                  {(user?.role && user.role !== "CUSTOMER" ? user?.emailVerified : user?.emailVerified || user?.phoneVerified) ? (
                     <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
                       Verified Account
                     </span>
