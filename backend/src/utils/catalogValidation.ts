@@ -170,6 +170,23 @@ export function isValidGtin(gtin: string): boolean {
 }
 
 // --- Product Validation ---
+export const textSourceTypeSchema = z.enum(["unknown", "human", "ai_generated"]);
+export const imageSourceTypeSchema = z.enum([
+  "unknown",
+  "original_photo",
+  "ai_model_real_product",
+  "ai_edited_composite",
+]);
+
+export const imageProvenanceSchema = z.object({
+  url: z.string().min(1),
+  sourceType: imageSourceTypeSchema.default("unknown"),
+  digitalSourceTypeUri: z.string().max(200).optional(),
+  metadataVerified: z.boolean().optional(),
+  productAccuracyVerified: z.boolean().optional(),
+  verifiedAt: z.string().max(64).optional(),
+});
+
 export const productVariantSchema = z.object({
   size: z.string().optional(),
   color: z.string().optional(),
@@ -186,6 +203,7 @@ export const productVariantSchema = z.object({
   images: z.array(z.string().url("Must be a valid URL")).optional(),
   imageAlts: z.array(z.string().max(250)).optional(),
   aiGeneratedImages: z.boolean().optional(),
+  imageProvenance: z.array(imageProvenanceSchema).optional(),
   isAvailable: z.boolean().optional(),
 });
 
@@ -238,6 +256,12 @@ export const createProductSchema = z.object({
   weightGrams: z.number().min(0, "Weight cannot be negative").optional(),
   imageAlts: z.array(z.string().max(250)).optional(),
   aiGeneratedImages: z.boolean().optional(),
+  titleSourceType: textSourceTypeSchema.optional(),
+  descriptionSourceType: textSourceTypeSchema.optional(),
+  defaultImageSourceType: imageSourceTypeSchema.optional(),
+  imageProvenance: z.array(imageProvenanceSchema).optional(),
+  productAccuracyVerified: z.boolean().optional(),
+  confirmFreshAccuracyVerification: z.boolean().optional(),
   specifications: z.object({
     pocketCount: z.string().max(100).optional(),
     closureType: z.string().max(100).optional(),

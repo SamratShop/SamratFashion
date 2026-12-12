@@ -588,6 +588,22 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
     const existingProduct = await Product.findById(req.params.id);
     if (!existingProduct) return next(new AppError("Product not found", 404, "NOT_FOUND"));
 
+    // Invalidate previous accuracy verification if product or variant image sets changed without explicit re-verification
+    const prevImgSet = new Set<string>([
+      ...(existingProduct.images || []),
+      ...(existingProduct.variants || []).flatMap((v: any) => v.images || []),
+    ]);
+    const nextImgSet = new Set<string>([
+      ...(data.images ?? existingProduct.images ?? []),
+      ...(data.variants ?? existingProduct.variants ?? []).flatMap((v: any) => v.images || []),
+    ]);
+    const hasNewOrReplacedImage = [...nextImgSet].some((u) => !prevImgSet.has(u));
+    const confirmFresh = Boolean((data as any).confirmFreshAccuracyVerification);
+    delete (data as any).confirmFreshAccuracyVerification;
+    if (hasNewOrReplacedImage && !confirmFresh) {
+      data.productAccuracyVerified = false;
+    }
+
     // Check if basePrice, mrp, or any variant additionalPrice is being changed without canChangePrices permission
     const isBasePriceChanged =
       data.basePrice !== undefined && Number(data.basePrice) !== Number(existingProduct.basePrice);
