@@ -95,10 +95,16 @@ export class WhatsAppCloudApiProvider implements OtpProvider {
         | { messages?: Array<{ id?: string }> }
         | null;
 
+      const messageId = payload?.messages?.[0]?.id;
+      if (typeof messageId !== "string" || !messageId.trim()) {
+        console.error("[OTP_PROVIDER] WhatsApp Cloud API response missing accepted message id.");
+        throw new Error("WhatsApp Cloud API did not confirm OTP message acceptance.");
+      }
+
       return {
         sent: true,
         provider: this.name,
-        messageId: payload?.messages?.[0]?.id,
+        messageId,
       };
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {

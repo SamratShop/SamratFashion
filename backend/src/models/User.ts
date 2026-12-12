@@ -66,6 +66,7 @@ const userSchema = new Schema<IUser>(
   },
   {
     timestamps: true,
+    autoIndex: process.env.NODE_ENV !== "production",
   }
 );
 

@@ -16,8 +16,8 @@ interface JwtPayload {
  * Single verification helper so phoneVerified can later be added as an OR condition
  * without duplicating verification checks across middleware/routes.
  */
-export const isVerified = (user: { emailVerified?: boolean }): boolean =>
-  Boolean(user.emailVerified);
+export const isVerified = (user: { emailVerified?: boolean; phoneVerified?: boolean }): boolean =>
+  Boolean(user.emailVerified || user.phoneVerified);
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -38,7 +38,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     const decoded = jwt.verify(token, getJwtAccessSecret(), { algorithms: ["HS256"] }) as JwtPayload;
 
     // Load the user document so status changes (SUSPENDED / DISABLED) and token revocation take effect immediately
-    const user = await User.findById(decoded.sub).select("_id role status emailVerified tokenVersion customRoleId");
+    const user = await User.findById(decoded.sub).select("_id role status emailVerified phoneVerified tokenVersion customRoleId");
 
     if (!user) {
       return next(new AppError("Invalid token", 401, "UNAUTHORIZED"));
@@ -87,6 +87,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       _id: user._id,
       role: user.role,
       emailVerified: Boolean(user.emailVerified),
+      phoneVerified: Boolean(user.phoneVerified),
       customRoleId: (user as any).customRoleId || null,
     };
 

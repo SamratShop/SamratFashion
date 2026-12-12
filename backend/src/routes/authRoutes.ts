@@ -14,8 +14,11 @@ import {
   getAuthFeatures,
   sendPhoneOtp,
   verifyPhoneOtp,
+  sendEnrollPhoneOtp,
+  verifyEnrollPhoneOtp,
   loginWithOtp,
   resetPasswordWithPhoneOtp,
+  sendSetPasswordOtp,
   setPassword,
   listSessions,
   revokeSession,
@@ -132,6 +135,36 @@ router.post(
   verifyPhoneAccountLimiter,
   requireTurnstile("phone_reset_password"),
   resetPasswordWithPhoneOtp
+);
+router.post(
+  "/phone/enroll/send-otp",
+  cookieOriginGuard,
+  requireWhatsAppOtpEnabled,
+  requireAuth,
+  phoneOtpSendLimiter,
+  phoneOtpSendAccountLimiter,
+  requireTurnstile("phone_enroll_send_otp"),
+  sendEnrollPhoneOtp
+);
+router.post(
+  "/phone/enroll/verify-otp",
+  cookieOriginGuard,
+  requireWhatsAppOtpEnabled,
+  requireAuth,
+  verifyLimiter,
+  verifyPhoneAccountLimiter,
+  requireTurnstile("phone_enroll_verify_otp"),
+  verifyEnrollPhoneOtp
+);
+router.post(
+  "/set-password/send-otp",
+  cookieOriginGuard,
+  requireWhatsAppOtpEnabled,
+  requireAuth,
+  phoneOtpSendLimiter,
+  phoneOtpSendAccountLimiter,
+  requireTurnstile("set_password_send_otp"),
+  sendSetPasswordOtp
 );
 router.post(
   "/set-password",

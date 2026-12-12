@@ -17,8 +17,8 @@ export interface User {
 }
 
 export const isUserVerified = (
-  user: { emailVerified?: boolean } | null | undefined
-): boolean => Boolean(user?.emailVerified);
+  user: { emailVerified?: boolean; phoneVerified?: boolean } | null | undefined
+): boolean => Boolean(user?.emailVerified || user?.phoneVerified);
 
 interface AuthState {
   user: User | null;

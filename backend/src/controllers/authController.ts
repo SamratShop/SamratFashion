@@ -8,6 +8,8 @@ import { Session } from "../models/Session";
 import { EmailVerificationToken } from "../models/EmailVerificationToken";
 import { PasswordResetToken } from "../models/PasswordResetToken";
 import { PhoneOtpToken, PhoneOtpPurpose } from "../models/PhoneOtpToken";
+import { PendingPhoneRegistration } from "../models/PendingPhoneRegistration";
+import { PhoneOtpCooldown } from "../models/PhoneOtpCooldown";
 import { emailService } from "../services/emailService";
 import { otpService } from "../services/otpProvider";
 import { AppError } from "../utils/AppError";
@@ -24,6 +26,9 @@ import {
   googleAuthSchema,
   sendPhoneOtpSchema,
   verifyPhoneOtpSchema,
+  enrollPhoneSendOtpSchema,
+  enrollPhoneVerifyOtpSchema,
+  setPasswordSendOtpSchema,
   loginOtpSchema,
   phoneResetPasswordSchema,
   setPasswordSchema,
@@ -183,14 +188,16 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
     if (existingUser) {
       // N-M3 / M-A2: Perform dummy hash work so duplicate registration timing matches new-account creation
       await bcrypt.hash(validatedData.password || "dummy-password-for-timing-equalization", 12);
+      const dummyChallengeId = !normalizedEmail && normalizedPhone ? crypto.randomBytes(24).toString("hex") : undefined;
       return res.status(201).json({
         success: true,
         message: normalizedEmail
           ? "Registration successful. Please verify your email with the code sent to your inbox."
-          : "Registration successful. Please verify your mobile number via WhatsApp OTP.",
+          : "Please verify your mobile number via WhatsApp OTP to complete registration.",
         data: {
           requiresVerification: Boolean(normalizedEmail),
-          requiresPhoneVerification: Boolean(normalizedPhone),
+          requiresPhoneVerification: Boolean(!normalizedEmail && normalizedPhone),
+          ...(dummyChallengeId ? { challengeId: dummyChallengeId } : {}),
         },
       });
     }
@@ -201,9 +208,33 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
       passwordHash = await bcrypt.hash(validatedData.password, salt);
     }
 
+    // Phone-only registration: store as PendingPhoneRegistration until WhatsApp OTP ownership is proven
+    if (!normalizedEmail && normalizedPhone) {
+      const challengeId = crypto.randomBytes(24).toString("hex");
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+      await PendingPhoneRegistration.deleteMany({ phone: normalizedPhone });
+      await PendingPhoneRegistration.create({
+        challengeId,
+        name: validatedData.name,
+        phone: normalizedPhone,
+        ...(passwordHash ? { passwordHash } : {}),
+        expiresAt,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Please verify your mobile number via WhatsApp OTP to complete registration.",
+        data: {
+          requiresVerification: false,
+          requiresPhoneVerification: true,
+          challengeId,
+        },
+      });
+    }
+
     const newUser = await User.create({
       name: validatedData.name,
-      ...(normalizedEmail ? { email: normalizedEmail } : {}),
+      email: normalizedEmail,
       phone: normalizedPhone,
       ...(passwordHash ? { passwordHash } : {}),
       role: UserRole.CUSTOMER,
@@ -306,7 +337,7 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     let user: IUser | null = await User.findOne({ email: rawIdentifier.toLowerCase() });
     let matchedByPhone = false;
 
-    if (!user) {
+    if (!user && isWhatsAppOtpEnabled()) {
       const canonicalPhone = normalizeIndianPhone(rawIdentifier);
       if (canonicalPhone) {
         user = await findUniqueUserByPhone(canonicalPhone);
@@ -345,12 +376,14 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
       return next(new AppError("Invalid email/phone or password", 401, "INVALID_CREDENTIALS"));
     }
 
-    // Guiding message for passwordless phone-OTP accounts (never leak for Google-only accounts or when OTP is disabled)
+    // Guiding message for passwordless phone-OTP accounts (never leak for Google-only, unverified, or disabled flag)
     if (
       isWhatsAppOtpEnabled() &&
       user &&
       user.status === UserStatus.ACTIVE &&
+      user.role === UserRole.CUSTOMER &&
       user.authProvider !== "google" &&
+      user.phoneVerified === true &&
       !user.passwordHash
     ) {
       return next(
@@ -1546,21 +1579,118 @@ export const googleAuth = async (req: Request, res: Response, next: NextFunction
   }
 };
 
-const verifyAndConsumePhoneOtp = async (
-  canonicalPhone: string,
-  otp: string,
-  allowedPurposes: PhoneOtpPurpose[],
-  onFailedAttempt?: () => Promise<void>
-) => {
-  const tokenDoc = await PhoneOtpToken.findOne({
+const getAccountStateSnapshot = (user: IUser): string =>
+  `${user.status}:${user.tokenVersion ?? 0}:${Boolean(user.passwordHash)}:${Boolean(user.phoneVerified)}:${user.phone || ""}`;
+
+const acquireOtpCooldown = async (canonicalPhone: string, purpose: PhoneOtpPurpose): Promise<void> => {
+  const now = new Date();
+  const key = `${canonicalPhone}:${purpose}`;
+  try {
+    await PhoneOtpCooldown.findOneAndUpdate(
+      { key, cooldownUntil: { $lte: now } },
+      {
+        $set: {
+          cooldownUntil: new Date(now.getTime() + 60 * 1000),
+          expiresAt: new Date(now.getTime() + 120 * 1000),
+        },
+      },
+      { upsert: true, returnDocument: "after" }
+    );
+  } catch (err: unknown) {
+    if (err && typeof err === "object" && "code" in err && (err as { code?: number }).code === 11000) {
+      throw new AppError("Please wait 60 seconds before requesting a new OTP.", 429, "OTP_COOLDOWN");
+    }
+    throw err;
+  }
+};
+
+const releaseOtpCooldown = async (canonicalPhone: string, purpose: PhoneOtpPurpose): Promise<void> => {
+  const key = `${canonicalPhone}:${purpose}`;
+  await PhoneOtpCooldown.updateOne({ key }, { $set: { cooldownUntil: new Date(0) } }).catch(() => {});
+};
+
+const issueAndSendPhoneOtp = async (params: {
+  phone: string;
+  purpose: PhoneOtpPurpose;
+  challengeId: string;
+  userId?: mongoose.Types.ObjectId;
+  expectedAccountState?: string;
+}): Promise<void> => {
+  const { phone, purpose, challengeId, userId, expectedAccountState } = params;
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+  // Invalidate prior unused OTPs for this phone + purpose before issuing a new one
+  await PhoneOtpToken.updateMany(
+    { phone, purpose, usedAt: { $exists: false } },
+    { $set: { usedAt: new Date() } }
+  );
+
+  const tokenDoc = await PhoneOtpToken.create({
+    ...(userId ? { userId } : {}),
+    challengeId,
+    phone,
+    purpose,
+    ...(expectedAccountState ? { expectedAccountState } : {}),
+    otp: hashOtp(otp),
+    failedAttempts: 0,
+    expiresAt,
+  });
+
+  try {
+    await otpService.sendOtp(phone, otp);
+  } catch (err) {
+    // Do not leave an un-delivered OTP active and do not block legitimate retries for 60s
+    await PhoneOtpToken.updateOne({ _id: tokenDoc._id }, { $set: { usedAt: new Date() } }).catch(() => {});
+    await releaseOtpCooldown(phone, purpose);
+    throw err;
+  }
+};
+
+const verifyAndConsumePhoneOtp = async (params: {
+  canonicalPhone: string;
+  otp: string;
+  purpose: PhoneOtpPurpose;
+  expectedUserId?: mongoose.Types.ObjectId;
+  expectedChallengeId?: string;
+  expectedAccountState?: string;
+  onFailedAttempt?: () => Promise<void>;
+}) => {
+  const {
+    canonicalPhone,
+    otp,
+    purpose,
+    expectedUserId,
+    expectedChallengeId,
+    expectedAccountState,
+    onFailedAttempt,
+  } = params;
+
+  const queryFilter: Record<string, unknown> = {
     phone: canonicalPhone,
-    purpose: { $in: allowedPurposes },
+    purpose,
     usedAt: { $exists: false },
     expiresAt: { $gt: new Date() },
-  }).sort({ createdAt: -1 });
+    ...(expectedUserId ? { userId: expectedUserId } : {}),
+    ...(expectedChallengeId ? { challengeId: expectedChallengeId } : {}),
+  };
+
+  const tokenDoc = await PhoneOtpToken.findOne(queryFilter).sort({ createdAt: -1 });
 
   if (!tokenDoc) {
     throw new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP");
+  }
+
+  if (expectedUserId && tokenDoc.userId?.toString() !== expectedUserId.toString()) {
+    throw new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP");
+  }
+
+  if (expectedChallengeId && tokenDoc.challengeId !== expectedChallengeId) {
+    throw new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP");
+  }
+
+  if (expectedAccountState && tokenDoc.expectedAccountState !== expectedAccountState) {
+    throw new AppError("OTP is no longer valid due to an account state change. Please request a new one.", 400, "INVALID_OTP");
   }
 
   if ((tokenDoc.failedAttempts || 0) >= 5) {
@@ -1596,12 +1726,22 @@ const verifyAndConsumePhoneOtp = async (
   }
 
   const consumed = await PhoneOtpToken.findOneAndUpdate(
-    { _id: tokenDoc._id, usedAt: { $exists: false }, failedAttempts: { $lt: 5 } },
+    {
+      _id: tokenDoc._id,
+      phone: canonicalPhone,
+      purpose,
+      ...(expectedUserId ? { userId: expectedUserId } : {}),
+      ...(expectedChallengeId ? { challengeId: expectedChallengeId } : {}),
+      ...(expectedAccountState ? { expectedAccountState } : {}),
+      usedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+      failedAttempts: { $lt: 5 },
+    },
     { $set: { usedAt: new Date() } }
   );
 
   if (!consumed) {
-    throw new AppError("OTP has already been used. Please request a new one.", 400, "INVALID_OTP");
+    throw new AppError("OTP has already been used or expired. Please request a new one.", 400, "INVALID_OTP");
   }
 };
 
@@ -1611,89 +1751,56 @@ export const sendPhoneOtp = async (req: Request, res: Response, next: NextFuncti
     const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
     const purpose = validatedData.purpose;
 
-    // Enforce 60-second resend cooldown per phone + purpose
-    const recentToken = await PhoneOtpToken.findOne({
-      phone: canonicalPhone,
-      purpose,
-      createdAt: { $gt: new Date(Date.now() - 60 * 1000) },
-    }).sort({ createdAt: -1 });
-
-    if (recentToken) {
-      return next(
-        new AppError("Please wait 60 seconds before requesting a new OTP.", 429, "OTP_COOLDOWN")
-      );
-    }
+    // Atomic concurrency-safe 60-second resend cooldown per (phone, purpose)
+    await acquireOtpCooldown(canonicalPhone, purpose);
 
     const genericMessage =
       "If an account is associated with this number, a WhatsApp OTP has been sent.";
 
-    const matches = await User.find({ phone: { $in: phoneLookupCandidates(canonicalPhone) } }).limit(2);
-    if (matches.length > 1) {
+    if (purpose === "register") {
+      const challengeId = validatedData.challengeId!;
+      const pending = await PendingPhoneRegistration.findOne({
+        challengeId,
+        phone: canonicalPhone,
+        expiresAt: { $gt: new Date() },
+      });
+      if (!pending) {
+        return res.status(200).json({ success: true, message: genericMessage });
+      }
+      const existingUser = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } }).select("_id").lean();
+      if (existingUser) {
+        return res.status(200).json({ success: true, message: genericMessage });
+      }
+      await issueAndSendPhoneOtp({
+        phone: canonicalPhone,
+        purpose: "register",
+        challengeId,
+      });
       return res.status(200).json({ success: true, message: genericMessage });
     }
-    let user = matches[0] || null;
 
-    if (!user && purpose === "set_password") {
-      // Allow authenticated passwordless users (e.g., Google-only) to send OTP to a new unlinked phone
-      const rawToken =
-        req.cookies?.accessToken ||
-        (req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : "");
-      if (rawToken) {
-        try {
-          const decoded = jwt.verify(rawToken, getJwtAccessSecret()) as { sub?: string };
-          if (decoded?.sub) {
-            const authUser = await User.findById(decoded.sub);
-            if (authUser && authUser.status === UserStatus.ACTIVE && !authUser.passwordHash && !authUser.phone) {
-              user = authUser;
-            }
-          }
-        } catch {
-          // Invalid token — fall through to generic response
-        }
-      }
+    // For login / password_reset: require an active CUSTOMER with an ALREADY VERIFIED phone
+    const matches = await User.find({ phone: { $in: phoneLookupCandidates(canonicalPhone) } }).limit(2);
+    if (matches.length !== 1) {
+      return res.status(200).json({ success: true, message: genericMessage });
+    }
+    const user = matches[0];
+
+    if (
+      user.status !== UserStatus.ACTIVE ||
+      user.role !== UserRole.CUSTOMER ||
+      user.phoneVerified !== true
+    ) {
+      return res.status(200).json({ success: true, message: genericMessage });
     }
 
-    if (!user) {
-      return res.status(200).json({
-        success: true,
-        message: genericMessage,
-      });
-    }
-
-    if (user.status !== UserStatus.ACTIVE) {
-      return res.status(200).json({
-        success: true,
-        message: genericMessage,
-      });
-    }
-
-    // Do not allow customer OTP endpoints to bypass privileged admin authentication protections
-    if (user.role !== UserRole.CUSTOMER && (purpose === "login" || purpose === "password_reset")) {
-      return res.status(200).json({
-        success: true,
-        message: genericMessage,
-      });
-    }
-
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    // Invalidate prior unused OTPs for this phone + purpose before issuing a new one
-    await PhoneOtpToken.updateMany(
-      { phone: canonicalPhone, purpose, usedAt: { $exists: false } },
-      { $set: { usedAt: new Date() } }
-    );
-
-    await PhoneOtpToken.create({
-      userId: user._id,
+    await issueAndSendPhoneOtp({
       phone: canonicalPhone,
       purpose,
-      otp: hashOtp(otp),
-      failedAttempts: 0,
-      expiresAt,
+      challengeId: crypto.randomBytes(16).toString("hex"),
+      userId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
     });
-
-    await otpService.sendOtp(canonicalPhone, otp);
 
     res.status(200).json({
       success: true,
@@ -1708,16 +1815,150 @@ export const verifyPhoneOtp = async (req: Request, res: Response, next: NextFunc
   try {
     const validatedData = verifyPhoneOtpSchema.parse(req.body);
     const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
-    const allowedPurposes: PhoneOtpPurpose[] = validatedData.purpose
-      ? [validatedData.purpose]
-      : ["register", "phone_verify"];
+    const challengeId = validatedData.challengeId;
 
-    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp, allowedPurposes);
-
-    const user = await findUniqueUserByPhone(canonicalPhone);
-    if (!user || user.status !== UserStatus.ACTIVE) {
+    const pending = await PendingPhoneRegistration.findOne({
+      challengeId,
+      phone: canonicalPhone,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!pending) {
       return next(
-        new AppError("Invalid or expired OTP. Please request a new one.", 400, "INVALID_OTP")
+        new AppError("Invalid or expired registration challenge. Please register again.", 400, "INVALID_OTP")
+      );
+    }
+
+    await verifyAndConsumePhoneOtp({
+      canonicalPhone,
+      otp: validatedData.otp,
+      purpose: "register",
+      expectedChallengeId: challengeId,
+    });
+
+    const claimedPending = await PendingPhoneRegistration.findOneAndDelete({
+      _id: pending._id,
+      challengeId,
+      phone: canonicalPhone,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!claimedPending) {
+      return next(
+        new AppError("Registration challenge has already been completed or expired.", 400, "INVALID_OTP")
+      );
+    }
+
+    const existingUser = await User.findOne({ phone: { $in: phoneLookupCandidates(canonicalPhone) } }).select("_id").lean();
+    if (existingUser) {
+      return next(
+        new AppError("This mobile number is already registered.", 409, "PHONE_ALREADY_EXISTS")
+      );
+    }
+
+    const newUser = await User.create({
+      name: claimedPending.name,
+      phone: canonicalPhone,
+      ...(claimedPending.passwordHash ? { passwordHash: claimedPending.passwordHash } : {}),
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+      emailVerified: false,
+      phoneVerified: true,
+      failedLoginAttempts: 0,
+      tokenVersion: 0,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Phone number verified and account created successfully.",
+      data: {
+        phoneVerified: true,
+        user: {
+          id: newUser._id,
+          name: newUser.name,
+          phone: newUser.phone || "",
+          phoneVerified: true,
+          hasPassword: Boolean(newUser.passwordHash),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const sendEnrollPhoneOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const validatedData = enrollPhoneSendOtpSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    const user = await User.findById(userId);
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("User not found", 404, "NOT_FOUND"));
+    }
+
+    const conflict = await User.findOne({
+      phone: { $in: phoneLookupCandidates(canonicalPhone) },
+      _id: { $ne: user._id },
+    });
+    if (conflict) {
+      return next(
+        new AppError("This mobile number is already linked to another account", 409, "PHONE_ALREADY_EXISTS")
+      );
+    }
+
+    await acquireOtpCooldown(canonicalPhone, "phone_verify");
+
+    await issueAndSendPhoneOtp({
+      phone: canonicalPhone,
+      purpose: "phone_verify",
+      challengeId: crypto.randomBytes(16).toString("hex"),
+      userId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "WhatsApp verification OTP sent.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const verifyEnrollPhoneOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const validatedData = enrollPhoneVerifyOtpSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    const user = await User.findById(userId);
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("User not found", 404, "NOT_FOUND"));
+    }
+
+    await verifyAndConsumePhoneOtp({
+      canonicalPhone,
+      otp: validatedData.otp,
+      purpose: "phone_verify",
+      expectedUserId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
+    });
+
+    const conflict = await User.findOne({
+      phone: { $in: phoneLookupCandidates(canonicalPhone) },
+      _id: { $ne: user._id },
+    });
+    if (conflict) {
+      return next(
+        new AppError("This mobile number is already linked to another account", 409, "PHONE_ALREADY_EXISTS")
       );
     }
 
@@ -1727,8 +1968,9 @@ export const verifyPhoneOtp = async (req: Request, res: Response, next: NextFunc
 
     res.status(200).json({
       success: true,
-      message: "Phone number verified successfully.",
+      message: "Mobile number verified and linked to your account.",
       data: {
+        phone: canonicalPhone,
         phoneVerified: true,
       },
     });
@@ -1744,12 +1986,17 @@ export const loginWithOtp = async (req: Request, res: Response, next: NextFuncti
 
     const user = await findUniqueUserByPhone(canonicalPhone);
 
-    // Prevent privileged admin/staff accounts from using customer OTP login
-    if (user && user.role !== UserRole.CUSTOMER) {
+    // Require active CUSTOMER with an ALREADY VERIFIED phone number
+    if (
+      !user ||
+      user.status !== UserStatus.ACTIVE ||
+      user.role !== UserRole.CUSTOMER ||
+      user.phoneVerified !== true
+    ) {
       return next(new AppError("Invalid or expired OTP.", 401, "INVALID_CREDENTIALS"));
     }
 
-    if (user && user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
+    if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
       return next(
         new AppError(
           "Account is temporarily locked due to multiple failed login attempts. Please try again later.",
@@ -1759,8 +2006,13 @@ export const loginWithOtp = async (req: Request, res: Response, next: NextFuncti
       );
     }
 
-    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp, ["login"], async () => {
-      if (user) {
+    await verifyAndConsumePhoneOtp({
+      canonicalPhone,
+      otp: validatedData.otp,
+      purpose: "login",
+      expectedUserId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
+      onFailedAttempt: async () => {
         const updatedUser = await User.findOneAndUpdate(
           { _id: user._id },
           { $inc: { failedLoginAttempts: 1 } },
@@ -1773,15 +2025,9 @@ export const loginWithOtp = async (req: Request, res: Response, next: NextFuncti
             { $set: { lockedUntil: new Date(Date.now() + lockDurationMs) } }
           );
         }
-      }
+      },
     });
 
-    if (!user || user.status !== UserStatus.ACTIVE) {
-      return next(new AppError("Invalid or expired OTP.", 401, "INVALID_CREDENTIALS"));
-    }
-
-    user.phone = canonicalPhone;
-    user.phoneVerified = true;
     await issueLoginSession(user, req, res);
   } catch (error) {
     next(error);
@@ -1808,22 +2054,28 @@ export const resetPasswordWithPhoneOtp = async (
     }
 
     const user = await findUniqueUserByPhone(canonicalPhone);
-    if (user && user.role !== UserRole.CUSTOMER) {
+    if (
+      !user ||
+      user.status !== UserStatus.ACTIVE ||
+      user.role !== UserRole.CUSTOMER ||
+      user.phoneVerified !== true
+    ) {
       return next(new AppError("Invalid or expired OTP.", 400, "INVALID_OTP"));
     }
 
-    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp, ["password_reset"]);
-
-    if (!user || user.status !== UserStatus.ACTIVE) {
-      return next(new AppError("Invalid or expired OTP.", 400, "INVALID_OTP"));
-    }
+    await verifyAndConsumePhoneOtp({
+      canonicalPhone,
+      otp: validatedData.otp,
+      purpose: "password_reset",
+      expectedUserId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
+    });
 
     const salt = await bcrypt.genSalt(12);
     user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     user.failedLoginAttempts = 0;
     user.lockedUntil = undefined;
-    user.phoneVerified = true;
     await user.save();
 
     await Session.updateMany(
@@ -1834,6 +2086,73 @@ export const resetPasswordWithPhoneOtp = async (
     res.status(200).json({
       success: true,
       message: "Password reset successful. Please login again.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const sendSetPasswordOtp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return next(new AppError("Not authenticated", 401, "UNAUTHORIZED"));
+    }
+
+    const validatedData = setPasswordSendOtpSchema.parse(req.body);
+    const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
+
+    const user = await User.findById(userId);
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("User not found", 404, "NOT_FOUND"));
+    }
+
+    if (user.passwordHash) {
+      return next(
+        new AppError(
+          "Password is already set on this account. Use forgot password to change it.",
+          400,
+          "PASSWORD_ALREADY_SET"
+        )
+      );
+    }
+
+    if (user.phone) {
+      const existingNormalized = normalizeIndianPhone(user.phone);
+      if (existingNormalized && existingNormalized !== canonicalPhone) {
+        return next(
+          new AppError("Phone number does not match your account.", 400, "PHONE_MISMATCH")
+        );
+      }
+    } else {
+      const conflict = await User.findOne({
+        phone: { $in: phoneLookupCandidates(canonicalPhone) },
+        _id: { $ne: user._id },
+      });
+      if (conflict) {
+        return next(
+          new AppError(
+            "This mobile number is already linked to another account",
+            409,
+            "PHONE_ALREADY_EXISTS"
+          )
+        );
+      }
+    }
+
+    await acquireOtpCooldown(canonicalPhone, "set_password");
+
+    await issueAndSendPhoneOtp({
+      phone: canonicalPhone,
+      purpose: "set_password",
+      challengeId: crypto.randomBytes(16).toString("hex"),
+      userId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "WhatsApp verification OTP sent.",
     });
   } catch (error) {
     next(error);
@@ -1886,7 +2205,6 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
           )
         );
       }
-      user.phone = canonicalPhone;
     }
 
     if (await checkPwnedPassword(validatedData.newPassword)) {
@@ -1899,8 +2217,17 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
       );
     }
 
-    await verifyAndConsumePhoneOtp(canonicalPhone, validatedData.otp, ["set_password"]);
+    await verifyAndConsumePhoneOtp({
+      canonicalPhone,
+      otp: validatedData.otp,
+      purpose: "set_password",
+      expectedUserId: user._id as mongoose.Types.ObjectId,
+      expectedAccountState: getAccountStateSnapshot(user),
+    });
 
+    if (!user.phone) {
+      user.phone = canonicalPhone;
+    }
     const salt = await bcrypt.genSalt(12);
     user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
     user.phoneVerified = true;

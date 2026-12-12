@@ -114,6 +114,7 @@ function RegisterForm() {
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
   const [pendingVerifyPhone, setPendingVerifyPhone] = useState("");
+  const [pendingChallengeId, setPendingChallengeId] = useState("");
   const [phoneOtpSent, setPhoneOtpSent] = useState(false);
   const [phoneOtpCode, setPhoneOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -230,12 +231,15 @@ function RegisterForm() {
           setUser(response.data.data.user);
         }
         if (signupChannel === "phone" && canonicalPhone && response.data.data?.requiresPhoneVerification) {
+          const challengeId = response.data.data?.challengeId || "";
           setPendingVerifyPhone(canonicalPhone);
-          if (!captchaRequired) {
+          setPendingChallengeId(challengeId);
+          if (!captchaRequired && challengeId) {
             try {
               await api.post("/auth/phone/send-otp", {
                 phone: canonicalPhone,
                 purpose: "register",
+                challengeId,
               });
               setPhoneOtpSent(true);
               setResendCooldown(60);
@@ -269,6 +273,7 @@ function RegisterForm() {
       await api.post("/auth/phone/send-otp", {
         phone: pendingVerifyPhone,
         purpose: "register",
+        challengeId: pendingChallengeId,
         captchaToken: captchaToken || undefined,
       });
       setPhoneOtpSent(true);
@@ -300,6 +305,7 @@ function RegisterForm() {
       const res = await api.post("/auth/phone/verify-otp", {
         phone: pendingVerifyPhone,
         otp: phoneOtpCode.trim(),
+        challengeId: pendingChallengeId,
         purpose: "register",
         captchaToken: captchaToken || undefined,
       });

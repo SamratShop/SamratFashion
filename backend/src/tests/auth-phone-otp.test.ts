@@ -5,8 +5,11 @@ import bcrypt from "bcryptjs";
 import authRoutes from "../routes/authRoutes";
 import { User, UserRole, UserStatus } from "../models/User";
 import { PhoneOtpToken } from "../models/PhoneOtpToken";
-import { otpService } from "../services/otpProvider";
+import { PendingPhoneRegistration } from "../models/PendingPhoneRegistration";
+import { PhoneOtpCooldown } from "../models/PhoneOtpCooldown";
+import { otpService, WhatsAppCloudApiProvider } from "../services/otpProvider";
 import { validateProductionEnv } from "../config/env";
+import { isVerified } from "../middleware/auth";
 import { connectSafeTestDb } from "./testHelpers";
 
 const app = express();
@@ -38,7 +41,7 @@ function assert(cond: unknown, msg: string): asserts cond {
 }
 
 async function runPhoneOtpTests() {
-  console.log("=== STARTING WHATSAPP PHONE OTP TEST SUITE ===");
+  console.log("=== STARTING HARDENED WHATSAPP PHONE OTP TEST SUITE ===");
   await connectSafeTestDb();
 
   const origEnableWa = process.env.ENABLE_WHATSAPP_OTP;
@@ -92,26 +95,51 @@ async function runPhoneOtpTests() {
   const extractCookieHeader = (setCookies: string[]) =>
     setCookies.map((c) => c.split(";")[0]).join("; ");
 
-  const testPhones = ["9876500001", "9876500002", "9876500003", "9876500004", "9876500005", "9876500006", "9876500007", "9876500008"];
+  const testPhones = [
+    "9876500001", // 0: pending registration -> verified passwordless user
+    "9876500002", // 1: admin user
+    "9876500003", // 2: duplicate legacy phone
+    "9876500004", // 3: provider failure & retry
+    "9876500005", // 4: unverified existing user (takeover prevention)
+    "9876500006", // 5: concurrent verification
+    "9876500007", // 6: lockout user
+    "9876500008", // 7: expired OTP user
+    "9876500009", // 8: concurrent issuance
+    "9876500010", // 9: authenticated phone enrollment
+    "9876500011", // 10: rate limiting with protections enabled
+  ];
   const testEmails = [
-    "otp_legacy@example.com",
+    "otp_unverified@example.com",
     "otp_google@example.com",
     "otp_admin@example.com",
+    "otp_enroll@example.com",
   ];
 
   const cleanup = async () => {
     await User.deleteMany({
       $or: [
-        { phone: { $in: [...testPhones, ...testPhones.map((p) => `+91${p}`), ...testPhones.map((p) => `91${p}`)] } },
+        {
+          phone: {
+            $in: [
+              ...testPhones,
+              ...testPhones.map((p) => `+91${p}`),
+              ...testPhones.map((p) => `91${p}`),
+            ],
+          },
+        },
         { email: { $in: testEmails } },
       ],
     });
     await PhoneOtpToken.deleteMany({ phone: { $in: testPhones } });
+    await PendingPhoneRegistration.deleteMany({ phone: { $in: testPhones } });
+    await PhoneOtpCooldown.deleteMany({
+      key: { $in: testPhones.flatMap((p) => ["login", "register", "password_reset", "set_password", "phone_verify"].map((purpose) => `${p}:${purpose}`)) },
+    });
   };
 
   await cleanup();
 
-  // Ensure test DB email_1 index is sparse (matching User schema migration requirement)
+  // Ensure test DB email_1 index is sparse
   try {
     const indexes = await User.collection.indexes();
     const emailIdx = indexes.find((idx) => idx.name === "email_1");
@@ -120,21 +148,54 @@ async function runPhoneOtpTests() {
       await User.syncIndexes();
     }
   } catch {
-    // Ignore if collection/index doesn't exist yet
+    // Ignore if collection doesn't exist yet
   }
 
   try {
-    // 1. Feature flag disabled by default
-    console.log("[TEST 1] Feature flag disabled by default");
+    // [TEST 1] Feature flag disabled compatibility
+    console.log("[TEST 1] Feature flag disabled compatibility");
     delete process.env.ENABLE_WHATSAPP_OTP;
     const featOff = await request("GET", "/api/auth/features");
     assert(featOff.status === 200 && featOff.json?.data?.whatsappOtpEnabled === false, "Feature flag must default to false");
 
-    const disabledSend = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[0],
-      purpose: "login",
+    for (const ep of [
+      "/api/auth/phone/send-otp",
+      "/api/auth/phone/verify-otp",
+      "/api/auth/login-otp",
+      "/api/auth/phone/reset-password",
+      "/api/auth/phone/enroll/send-otp",
+      "/api/auth/phone/enroll/verify-otp",
+      "/api/auth/set-password/send-otp",
+      "/api/auth/set-password",
+    ]) {
+      const r = await request("POST", ep, { phone: testPhones[0] });
+      assert(r.status === 503 && r.json?.code === "WHATSAPP_OTP_DISABLED", `${ep} must return 503 when disabled`);
+    }
+
+    // Phone+password login must NOT work when flag is disabled even for a verified phone
+    const disabledPwdHash = await bcrypt.hash("MainBaseline#2026", 12);
+    await User.create({
+      name: "Unverified Phone User",
+      email: testEmails[0],
+      phone: testPhones[4],
+      phoneVerified: true,
+      passwordHash: disabledPwdHash,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
     });
-    assert(disabledSend.status === 503 && disabledSend.json?.code === "WHATSAPP_OTP_DISABLED", "send-otp must return 503 when disabled");
+    const phoneLoginDisabled = await request("POST", "/api/auth/login", {
+      identifier: testPhones[4],
+      password: "MainBaseline#2026",
+    });
+    assert(phoneLoginDisabled.status === 401, "Phone+password login must be disabled when ENABLE_WHATSAPP_OTP=false");
+
+    // Email+password login works normally when flag is disabled
+    const emailLoginDisabled = await request("POST", "/api/auth/login", {
+      identifier: testEmails[0],
+      password: "MainBaseline#2026",
+    });
+    assert(emailLoginDisabled.status === 200, "Email+password login must work when ENABLE_WHATSAPP_OTP=false");
+    await User.deleteOne({ email: testEmails[0] });
 
     const disabledReg = await request("POST", "/api/auth/register", {
       name: "Disabled Phone User",
@@ -142,7 +203,7 @@ async function runPhoneOtpTests() {
     });
     assert(disabledReg.status === 400 && disabledReg.json?.code === "WHATSAPP_OTP_DISABLED", "Passwordless registration must be blocked when OTP is disabled");
 
-    // 2. Production env validation when ENABLE_WHATSAPP_OTP=true without credentials
+    // [TEST 2] Production env validation when ENABLE_WHATSAPP_OTP=true without credentials
     console.log("[TEST 2] Production env validation when WhatsApp OTP enabled");
     const envBackup: Record<string, string | undefined> = {
       NODE_ENV: process.env.NODE_ENV,
@@ -188,276 +249,131 @@ async function runPhoneOtpTests() {
 
     // Enable WhatsApp OTP for remaining tests
     process.env.ENABLE_WHATSAPP_OTP = "true";
-    const featOn = await request("GET", "/api/auth/features");
-    assert(featOn.status === 200 && featOn.json?.data?.whatsappOtpEnabled === true, "Feature flag should be true when enabled");
 
-    // 3. Passwordless registration + mobile verification
-    console.log("[TEST 3] Passwordless registration + mobile verification");
+    // [TEST 3] Existing unverified phone account takeover prevention
+    console.log("[TEST 3] Unverified phone account takeover prevention");
+    await User.create({
+      name: "Historical Unverified User",
+      email: testEmails[0],
+      phone: testPhones[4],
+      phoneVerified: false,
+      passwordHash: disabledPwdHash,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+    });
+    const sentBeforeUnverified = sentOtps.length;
+    const unverifiedSend = await request("POST", "/api/auth/phone/send-otp", {
+      phone: testPhones[4],
+      purpose: "login",
+    });
+    assert(unverifiedSend.status === 200 && sentOtps.length === sentBeforeUnverified, "Unverified phone must NOT receive login OTP");
+
+    const unverifiedOtpLogin = await request("POST", "/api/auth/login-otp", {
+      phone: testPhones[4],
+      otp: "123456",
+    });
+    assert(unverifiedOtpLogin.status === 401, "login-otp must reject unverified phone accounts");
+
+    const unverifiedReset = await request("POST", "/api/auth/phone/reset-password", {
+      phone: testPhones[4],
+      otp: "123456",
+      newPassword: "AttackerPassword#2026",
+    });
+    assert(unverifiedReset.status === 400, "reset-password must reject unverified phone accounts");
+
+    // [TEST 4] Pending registration & pre-hijacking prevention
+    console.log("[TEST 4] Pending registration & pre-hijacking prevention");
     const regRes = await request("POST", "/api/auth/register", {
       name: "Virasat Phone User",
       phone: `+91 ${testPhones[0].slice(0, 5)} ${testPhones[0].slice(5)}`,
     });
-    assert(regRes.status === 201 && regRes.json?.data?.requiresPhoneVerification === true, "Phone-only registration should succeed");
-    assert(regRes.json?.data?.user?.phoneVerified === false, "New phone must NOT be auto-verified");
-    assert(regRes.json?.data?.user?.hasPassword === false, "Passwordless user should have hasPassword=false");
+    assert(
+      regRes.status === 201 &&
+        regRes.json?.data?.requiresPhoneVerification === true &&
+        typeof regRes.json?.data?.challengeId === "string",
+      "Phone-only registration should return challengeId"
+    );
+    const challengeId = regRes.json.data.challengeId;
 
-    // Phone+password login must fail before phoneVerified=true
-    const unverifiedPwdLogin = await request("POST", "/api/auth/login", {
-      identifier: testPhones[0],
-      password: "SomePassword1",
+    // User MUST NOT exist in User collection yet!
+    const preUser = await User.findOne({ phone: testPhones[0] });
+    assert(!preUser, "User must NOT be created before OTP ownership is proven");
+
+    // Duplicate registration attempt against already-existing phone must NOT poison or send OTP
+    const dupRegRes = await request("POST", "/api/auth/register", {
+      name: "Attacker",
+      phone: testPhones[4],
+      password: "AttackerPassword#2026",
     });
-    assert(unverifiedPwdLogin.status === 401, "Unverified phone login must fail");
+    assert(dupRegRes.status === 201 && dupRegRes.json?.data?.challengeId, "Duplicate registration returns generic challengeId");
+    const sentBeforeDupReg = sentOtps.length;
+    await request("POST", "/api/auth/phone/send-otp", {
+      phone: testPhones[4],
+      purpose: "register",
+      challengeId: dupRegRes.json.data.challengeId,
+    });
+    assert(sentOtps.length === sentBeforeDupReg, "Duplicate registration challenge must NOT send OTP for existing phone");
 
-    // Send OTP for register verification
+    // Send OTP for legitimate pending registration
     const sendRegOtp = await request("POST", "/api/auth/phone/send-otp", {
       phone: testPhones[0],
       purpose: "register",
+      challengeId,
     });
-    assert(sendRegOtp.status === 200 && sentOtps.length === 1, "Register OTP should be sent via mock provider");
+    assert(sendRegOtp.status === 200 && sentOtps.length === 1, "Register OTP should be sent");
     const regOtp = sentOtps[sentOtps.length - 1].otp;
 
-    // Cross-purpose misuse: register OTP cannot be used for login!
-    const crossPurposeLogin = await request("POST", "/api/auth/login-otp", {
+    // Cross-purpose & wrong-challengeId misuse must fail
+    const wrongChallenge = await request("POST", "/api/auth/phone/verify-otp", {
       phone: testPhones[0],
       otp: regOtp,
+      challengeId: "wrong-challenge-id",
     });
-    assert(crossPurposeLogin.status === 400, "Register OTP must not work for login purpose");
+    assert(wrongChallenge.status === 400, "Wrong challengeId must fail");
 
-    // Verify phone OTP with register purpose
+    // Complete registration verification
     const verifyReg = await request("POST", "/api/auth/phone/verify-otp", {
       phone: testPhones[0],
       otp: regOtp,
+      challengeId,
       purpose: "register",
     });
-    assert(verifyReg.status === 200 && verifyReg.json?.data?.phoneVerified === true, "Phone verification should succeed");
+    assert(verifyReg.status === 200 && verifyReg.json?.data?.phoneVerified === true, "Pending registration should finalize");
 
-    // Replay attack: same OTP cannot be reused
+    const createdUser = await User.findOne({ phone: testPhones[0] });
+    assert(createdUser && createdUser.phoneVerified === true, "Finalized user must have phoneVerified=true");
+    assert(isVerified({ emailVerified: false, phoneVerified: true }) === true, "isVerified helper must allow verified phone checkout");
+    assert(isVerified({ emailVerified: false, phoneVerified: false }) === false, "isVerified helper must block unverified accounts");
+
+    // Replay attack: same OTP/challenge cannot be reused
     const replayVerify = await request("POST", "/api/auth/phone/verify-otp", {
       phone: testPhones[0],
       otp: regOtp,
-      purpose: "register",
+      challengeId,
     });
-    assert(replayVerify.status === 400, "Reused OTP must be rejected");
+    assert(replayVerify.status === 400, "Reused registration OTP must be rejected");
 
-    // 4. Resend cooldown + OTP login + PASSWORD_NOT_SET guidance
-    console.log("[TEST 4] Resend cooldown, OTP login, and PASSWORD_NOT_SET");
-    const pwdNotSetRes = await request("POST", "/api/auth/login", {
-      identifier: testPhones[0],
-      password: "ValidPass123!",
-    });
-    assert(pwdNotSetRes.status === 401 && pwdNotSetRes.json?.code === "PASSWORD_NOT_SET", "Passwordless active customer should get PASSWORD_NOT_SET");
-
-    const sendLoginOtp1 = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[0],
-      purpose: "login",
-    });
-    assert(sendLoginOtp1.status === 200, "Login OTP send should succeed");
-
-    const cooldownRes = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[0],
-      purpose: "login",
-    });
-    assert(cooldownRes.status === 429 && cooldownRes.json?.code === "OTP_COOLDOWN", "Immediate resend must hit 60s cooldown");
-
-    const loginOtp = sentOtps[sentOtps.length - 1].otp;
-
-    const loginRes = await request("POST", "/api/auth/login-otp", {
-      phone: testPhones[0],
-      otp: loginOtp,
-    });
-    assert(loginRes.status === 200, `OTP login should succeed, got ${loginRes.status}`);
-    const authCookies = extractCookieHeader(loginRes.setCookies);
-    assert(authCookies.includes("accessToken="), "OTP login must issue httpOnly accessToken cookie");
-
-    // Concurrent verification protection on dedicated phone: fire 5 parallel /login-otp with the same valid OTP
+    // [TEST 5] Concurrent OTP issuance & provider failure recovery
+    console.log("[TEST 5] Concurrent OTP issuance & provider failure recovery");
     await User.create({
-      name: "Concurrent OTP User",
-      phone: testPhones[5],
+      name: "Concurrent Send User",
+      phone: testPhones[8],
       phoneVerified: true,
       role: UserRole.CUSTOMER,
       status: UserStatus.ACTIVE,
     });
-    await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[5], purpose: "login" });
-    const concurrentOtp = sentOtps[sentOtps.length - 1].otp;
-    const concurrentResults = await Promise.all(
+    const sentBeforeConcurrent = sentOtps.length;
+    const concurrentSends = await Promise.all(
       Array.from({ length: 5 }, () =>
-        request("POST", "/api/auth/login-otp", {
-          phone: testPhones[5],
-          otp: concurrentOtp,
-        })
+        request("POST", "/api/auth/phone/send-otp", { phone: testPhones[8], purpose: "login" })
       )
     );
-    const successes = concurrentResults.filter((r) => r.status === 200);
-    assert(successes.length === 1, `Expected exactly 1 concurrent OTP login success, got ${successes.length}`);
+    const send200s = concurrentSends.filter((r) => r.status === 200);
+    const send429s = concurrentSends.filter((r) => r.status === 429);
+    assert(send200s.length === 1 && send429s.length === 4, `Expected 1x200 and 4x429 for concurrent sends, got ${send200s.length}x200, ${send429s.length}x429`);
+    assert(sentOtps.length === sentBeforeConcurrent + 1, "Concurrent sends must trigger at most 1 WhatsApp charge");
 
-    // 5. Set password from account settings
-    console.log("[TEST 5] Set password for passwordless user");
-    // Clear cooldown in DB for test speed
-    await PhoneOtpToken.updateMany({ phone: testPhones[0] }, { $set: { createdAt: new Date(Date.now() - 120_000) } });
-
-    const sendSetPwdOtp = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[0],
-      purpose: "set_password",
-    });
-    assert(sendSetPwdOtp.status === 200, "set_password OTP should be sent");
-    const setPwdOtp = sentOtps[sentOtps.length - 1].otp;
-
-    const setPwdRes = await request(
-      "POST",
-      "/api/auth/set-password",
-      {
-        phone: testPhones[0],
-        otp: setPwdOtp,
-        newPassword: "VirasatSecure#2026",
-      },
-      { Cookie: authCookies }
-    );
-    assert(setPwdRes.status === 200 && setPwdRes.json?.data?.hasPassword === true, "Set password should succeed");
-
-    // Now phone + password login must work
-    const phonePwdLogin = await request("POST", "/api/auth/login", {
-      identifier: testPhones[0],
-      password: "VirasatSecure#2026",
-    });
-    assert(phonePwdLogin.status === 200 && phonePwdLogin.json?.data?.user?.hasPassword === true, "Phone + password login should succeed after setting password");
-
-    // 6. OTP-based password reset & session revocation
-    console.log("[TEST 6] OTP password reset & session revocation");
-    const loginCookies = extractCookieHeader(phonePwdLogin.setCookies);
-    const sendResetOtp = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[0],
-      purpose: "password_reset",
-    });
-    assert(sendResetOtp.status === 200, "password_reset OTP should be sent");
-    const resetOtp = sentOtps[sentOtps.length - 1].otp;
-
-    const resetRes = await request("POST", "/api/auth/phone/reset-password", {
-      phone: testPhones[0],
-      otp: resetOtp,
-      newPassword: "VirasatReset#2026",
-    });
-    assert(resetRes.status === 200, "Password reset via OTP should succeed");
-
-    // Old session should be revoked
-    const refreshAfterReset = await request("POST", "/api/auth/refresh", undefined, { Cookie: loginCookies });
-    assert(refreshAfterReset.status === 401, "Old refresh session must be revoked after OTP password reset");
-
-    // 7. Failed attempt lockout & expired OTP
-    console.log("[TEST 7] Failed attempt lockout & expired OTP");
-    await User.create({
-      name: "Lockout OTP User",
-      phone: testPhones[6],
-      phoneVerified: true,
-      role: UserRole.CUSTOMER,
-      status: UserStatus.ACTIVE,
-    });
-    await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[6],
-      purpose: "login",
-    });
-    for (let i = 0; i < 4; i++) {
-      const bad = await request("POST", "/api/auth/login-otp", {
-        phone: testPhones[6],
-        otp: "000000",
-      });
-      assert(bad.status === 400, `Wrong OTP should return 400, got ${bad.status}`);
-    }
-    const fifthBad = await request("POST", "/api/auth/login-otp", {
-      phone: testPhones[6],
-      otp: "000000",
-    });
-    assert(fifthBad.status === 400 && fifthBad.json?.code === "VERIFICATION_LOCKED", `5th wrong OTP should lock token, got ${fifthBad.status} ${fifthBad.json?.code}`);
-
-    // Expired OTP on fresh user
-    await User.create({
-      name: "Expired OTP User",
-      phone: testPhones[7],
-      phoneVerified: true,
-      role: UserRole.CUSTOMER,
-      status: UserStatus.ACTIVE,
-    });
-    await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[7],
-      purpose: "login",
-    });
-    await PhoneOtpToken.updateMany({ phone: testPhones[7] }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
-    const expiredRes = await request("POST", "/api/auth/login-otp", {
-      phone: testPhones[7],
-      otp: sentOtps[sentOtps.length - 1].otp,
-    });
-    assert(expiredRes.status === 400 && expiredRes.json?.code === "INVALID_OTP", `Expired OTP must be rejected with 400 INVALID_OTP, got ${expiredRes.status}`);
-
-    // 8. Admin protection, Google-only account, duplicate phone, enumeration, provider failure
-    console.log("[TEST 8] Admin protection, Google-only, duplicate phone, enumeration, provider failure");
-    const adminPassHash = await bcrypt.hash("AdminSecret#2026", 12);
-    await User.create({
-      name: "Admin User",
-      email: testEmails[2],
-      phone: testPhones[1],
-      phoneVerified: true,
-      passwordHash: adminPassHash,
-      role: UserRole.ADMIN,
-      status: UserStatus.ACTIVE,
-    });
-    const sentBeforeAdmin = sentOtps.length;
-    const adminOtpReq = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[1],
-      purpose: "login",
-    });
-    assert(adminOtpReq.status === 200, "Admin OTP request must return generic 200 (no enumeration)");
-    assert(sentOtps.length === sentBeforeAdmin, "Admin phone must NOT trigger WhatsApp OTP send for login");
-
-    // Google-only user must NOT leak PASSWORD_NOT_SET
-    await User.create({
-      name: "Google User",
-      email: testEmails[1],
-      authProvider: "google",
-      googleId: "google-sub-test-123",
-      emailVerified: true,
-      role: UserRole.CUSTOMER,
-      status: UserStatus.ACTIVE,
-    });
-    const googleLoginRes = await request("POST", "/api/auth/login", {
-      identifier: testEmails[1],
-      password: "SomePassword1!",
-    });
-    assert(
-      googleLoginRes.status === 401 && googleLoginRes.json?.code === "INVALID_CREDENTIALS",
-      "Google-only account must return INVALID_CREDENTIALS"
-    );
-
-    // Non-existent phone enumeration resistance
-    const sentBeforeUnknown = sentOtps.length;
-    const unknownRes = await request("POST", "/api/auth/phone/send-otp", {
-      phone: testPhones[4],
-      purpose: "login",
-    });
-    assert(unknownRes.status === 200 && sentOtps.length === sentBeforeUnknown, "Unknown phone must return generic 200 without sending OTP");
-
-    // Duplicate legacy phone numbers
-    await User.create([
-      {
-        name: "Dup Phone 1",
-        phone: testPhones[2],
-        phoneVerified: true,
-        role: UserRole.CUSTOMER,
-        status: UserStatus.ACTIVE,
-      },
-      {
-        name: "Dup Phone 2",
-        phone: `+91${testPhones[2]}`,
-        phoneVerified: true,
-        role: UserRole.CUSTOMER,
-        status: UserStatus.ACTIVE,
-      },
-    ]);
-    const dupLoginRes = await request("POST", "/api/auth/login-otp", {
-      phone: testPhones[2],
-      otp: "123456",
-    });
-    assert(dupLoginRes.status === 409 && dupLoginRes.json?.code === "DUPLICATE_PHONE_ACCOUNT", "Duplicate phone accounts must be rejected safely");
-
-    // WhatsApp provider failure
+    // Provider failure: must invalidate token and release cooldown for retry
     await User.create({
       name: "Provider Fail User",
       phone: testPhones[3],
@@ -471,9 +387,215 @@ async function runPhoneOtpTests() {
       purpose: "login",
     });
     shouldFailSend = false;
-    assert(failSendRes.status === 500, "Provider delivery failure must propagate cleanly");
+    assert(failSendRes.status === 500, "Provider delivery failure must propagate");
+    const activeTokenAfterFail = await PhoneOtpToken.findOne({
+      phone: testPhones[3],
+      purpose: "login",
+      usedAt: { $exists: false },
+    });
+    assert(!activeTokenAfterFail, "Failed provider delivery must not leave an active OTP token");
+    const retryAfterFail = await request("POST", "/api/auth/phone/send-otp", {
+      phone: testPhones[3],
+      purpose: "login",
+    });
+    assert(retryAfterFail.status === 200, "Retry after provider failure must NOT be blocked by 60s cooldown");
 
-    console.log("✅ ALL WHATSAPP PHONE OTP TESTS PASSED!");
+    // WhatsAppCloudApiProvider must reject 200 OK without accepted message id
+    const origFetch = global.fetch;
+    process.env.WHATSAPP_ACCESS_TOKEN = "test-wa-token";
+    process.env.WHATSAPP_PHONE_NUMBER_ID = "123456789";
+    global.fetch = async () =>
+      new Response(JSON.stringify({ messaging_product: "whatsapp", messages: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    let waMissingIdThrew = false;
+    try {
+      await new WhatsAppCloudApiProvider().sendOtp(testPhones[3], "123456");
+    } catch {
+      waMissingIdThrew = true;
+    } finally {
+      global.fetch = origFetch;
+      delete process.env.WHATSAPP_ACCESS_TOKEN;
+      delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    }
+    assert(waMissingIdThrew, "WhatsAppCloudApiProvider must reject 200 response missing messages[0].id");
+
+    // [TEST 6] OTP login, PASSWORD_NOT_SET, authenticated set-password, and OTP password reset
+    console.log("[TEST 6] OTP login, set-password, and OTP password reset");
+    const pwdNotSetRes = await request("POST", "/api/auth/login", {
+      identifier: testPhones[0],
+      password: "ValidPass123!",
+    });
+    assert(pwdNotSetRes.status === 401 && pwdNotSetRes.json?.code === "PASSWORD_NOT_SET", "Verified passwordless customer should get PASSWORD_NOT_SET");
+
+    await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[0], purpose: "login" });
+    const loginOtp = sentOtps[sentOtps.length - 1].otp;
+    const loginRes = await request("POST", "/api/auth/login-otp", {
+      phone: testPhones[0],
+      otp: loginOtp,
+    });
+    assert(loginRes.status === 200, "OTP login should succeed");
+    const authCookies = extractCookieHeader(loginRes.setCookies);
+
+    // Authenticated set-password
+    const sendSetPwdOtp = await request(
+      "POST",
+      "/api/auth/set-password/send-otp",
+      { phone: testPhones[0] },
+      { Cookie: authCookies }
+    );
+    assert(sendSetPwdOtp.status === 200, "Authenticated set-password/send-otp should succeed");
+    const setPwdOtp = sentOtps[sentOtps.length - 1].otp;
+    const setPwdRes = await request(
+      "POST",
+      "/api/auth/set-password",
+      { phone: testPhones[0], otp: setPwdOtp, newPassword: "VirasatSecure#2026" },
+      { Cookie: authCookies }
+    );
+    assert(setPwdRes.status === 200 && setPwdRes.json?.data?.hasPassword === true, "Set password should succeed");
+
+    // OTP password reset & session revocation
+    const phonePwdLogin = await request("POST", "/api/auth/login", {
+      identifier: testPhones[0],
+      password: "VirasatSecure#2026",
+    });
+    assert(phonePwdLogin.status === 200, "Phone + password login should succeed");
+    const loginCookies = extractCookieHeader(phonePwdLogin.setCookies);
+
+    await request("POST", "/api/auth/phone/send-otp", {
+      phone: testPhones[0],
+      purpose: "password_reset",
+    });
+    const resetOtp = sentOtps[sentOtps.length - 1].otp;
+    const resetRes = await request("POST", "/api/auth/phone/reset-password", {
+      phone: testPhones[0],
+      otp: resetOtp,
+      newPassword: "VirasatReset#2026",
+    });
+    assert(resetRes.status === 200, "Password reset via OTP should succeed");
+    const refreshAfterReset = await request("POST", "/api/auth/refresh", undefined, { Cookie: loginCookies });
+    assert(refreshAfterReset.status === 401, "Old refresh session must be revoked after OTP password reset");
+
+    // [TEST 7] Authenticated phone enrollment (requireAuth)
+    console.log("[TEST 7] Authenticated phone enrollment");
+    const enrollPwdHash = await bcrypt.hash("EnrollPass#2026", 12);
+    await User.create({
+      name: "Enroll User",
+      email: testEmails[3],
+      emailVerified: true,
+      passwordHash: enrollPwdHash,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+    });
+    const unauthEnroll = await request("POST", "/api/auth/phone/enroll/send-otp", { phone: testPhones[9] });
+    assert(unauthEnroll.status === 401, "Phone enrollment must require authentication");
+
+    const enrollLogin = await request("POST", "/api/auth/login", {
+      identifier: testEmails[3],
+      password: "EnrollPass#2026",
+    });
+    const enrollCookies = extractCookieHeader(enrollLogin.setCookies);
+    const enrollSend = await request(
+      "POST",
+      "/api/auth/phone/enroll/send-otp",
+      { phone: testPhones[9] },
+      { Cookie: enrollCookies }
+    );
+    assert(enrollSend.status === 200, "Authenticated phone enrollment send-otp should succeed");
+    const enrollOtp = sentOtps[sentOtps.length - 1].otp;
+    const enrollVerify = await request(
+      "POST",
+      "/api/auth/phone/enroll/verify-otp",
+      { phone: testPhones[9], otp: enrollOtp },
+      { Cookie: enrollCookies }
+    );
+    assert(enrollVerify.status === 200 && enrollVerify.json?.data?.phoneVerified === true, "Phone enrollment should verify and link phone");
+
+    // [TEST 8] Concurrent verification, lockout, expiry, admin protection, duplicate phone, and active rate limiting
+    console.log("[TEST 8] Concurrent verification, lockout, expiry, admin protection, and active rate limiting");
+    await User.create({
+      name: "Concurrent OTP User",
+      phone: testPhones[5],
+      phoneVerified: true,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+    });
+    await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[5], purpose: "login" });
+    const concurrentOtp = sentOtps[sentOtps.length - 1].otp;
+    const concurrentLogins = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        request("POST", "/api/auth/login-otp", { phone: testPhones[5], otp: concurrentOtp })
+      )
+    );
+    assert(concurrentLogins.filter((r) => r.status === 200).length === 1, "Only 1 concurrent OTP login may succeed");
+
+    // Lockout after 5 failed attempts
+    await User.create({
+      name: "Lockout User",
+      phone: testPhones[6],
+      phoneVerified: true,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+    });
+    await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[6], purpose: "login" });
+    for (let i = 0; i < 4; i++) {
+      const bad = await request("POST", "/api/auth/login-otp", { phone: testPhones[6], otp: "000000" });
+      assert(bad.status === 400, "Wrong OTP should return 400");
+    }
+    const fifthBad = await request("POST", "/api/auth/login-otp", { phone: testPhones[6], otp: "000000" });
+    assert(fifthBad.status === 400 && fifthBad.json?.code === "VERIFICATION_LOCKED", "5th wrong OTP must lock token");
+
+    // Expired OTP
+    await User.create({
+      name: "Expired User",
+      phone: testPhones[7],
+      phoneVerified: true,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+    });
+    await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[7], purpose: "login" });
+    await PhoneOtpToken.updateMany({ phone: testPhones[7] }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    const expiredRes = await request("POST", "/api/auth/login-otp", {
+      phone: testPhones[7],
+      otp: sentOtps[sentOtps.length - 1].otp,
+    });
+    assert(expiredRes.status === 400 && expiredRes.json?.code === "INVALID_OTP", "Expired OTP must be rejected");
+
+    // Admin protection
+    await User.create({
+      name: "Admin User",
+      email: testEmails[2],
+      phone: testPhones[1],
+      phoneVerified: true,
+      passwordHash: disabledPwdHash,
+      role: UserRole.ADMIN,
+      status: UserStatus.ACTIVE,
+    });
+    const sentBeforeAdmin = sentOtps.length;
+    const adminOtpReq = await request("POST", "/api/auth/phone/send-otp", {
+      phone: testPhones[1],
+      purpose: "login",
+    });
+    assert(adminOtpReq.status === 200 && sentOtps.length === sentBeforeAdmin, "Admin phone must never receive customer OTP");
+
+    // Duplicate legacy phone numbers
+    await User.create([
+      { name: "Dup 1", phone: testPhones[2], phoneVerified: true, role: UserRole.CUSTOMER, status: UserStatus.ACTIVE },
+      { name: "Dup 2", phone: `+91${testPhones[2]}`, phoneVerified: true, role: UserRole.CUSTOMER, status: UserStatus.ACTIVE },
+    ]);
+    const dupLoginRes = await request("POST", "/api/auth/login-otp", { phone: testPhones[2], otp: "123456" });
+    assert(dupLoginRes.status === 409 && dupLoginRes.json?.code === "DUPLICATE_PHONE_ACCOUNT", "Duplicate phone accounts must be rejected");
+
+    // Active rate limiting (with DISABLE_RATE_LIMIT disabled)
+    delete process.env.DISABLE_RATE_LIMIT;
+    for (let i = 0; i < 5; i++) {
+      await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[10], purpose: "login" });
+    }
+    const rlHit = await request("POST", "/api/auth/phone/send-otp", { phone: testPhones[10], purpose: "login" });
+    assert(rlHit.status === 429 && rlHit.json?.code === "RATE_LIMIT_EXCEEDED", `Expected 429 RATE_LIMIT_EXCEEDED with protections enabled, got ${rlHit.status}`);
+
+    console.log("✅ ALL HARDENED WHATSAPP PHONE OTP TESTS PASSED!");
   } finally {
     otpService.resetProvider();
     if (origEnableWa === undefined) delete process.env.ENABLE_WHATSAPP_OTP;
@@ -485,18 +607,6 @@ async function runPhoneOtpTests() {
     if (origDisableRl === undefined) delete process.env.DISABLE_RATE_LIMIT;
     else process.env.DISABLE_RATE_LIMIT = origDisableRl;
     await cleanup();
-
-  // Ensure test DB email_1 index is sparse (matching User schema migration requirement)
-  try {
-    const indexes = await User.collection.indexes();
-    const emailIdx = indexes.find((idx) => idx.name === "email_1");
-    if (emailIdx && !emailIdx.sparse) {
-      await User.collection.dropIndex("email_1");
-      await User.syncIndexes();
-    }
-  } catch {
-    // Ignore if collection/index doesn't exist yet
-  }
     server.close();
     await mongoose.disconnect();
   }

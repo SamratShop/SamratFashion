@@ -1,7 +1,6 @@
 import { z } from "zod";
 import crypto from "crypto";
 import { normalizeIndianPhone } from "./phone";
-import { PHONE_OTP_PURPOSES } from "../models/PhoneOtpToken";
 
 const COMMON_PASSWORDS = new Set([
   "password", "password123", "password1", "password12", "pass1234",
@@ -130,15 +129,35 @@ const sixDigitOtpField = z
   .trim()
   .regex(/^\d{6}$/, "Please enter a valid 6-digit OTP");
 
-export const sendPhoneOtpSchema = z.object({
-  phone: indianPhoneField,
-  purpose: z.enum(PHONE_OTP_PURPOSES).default("login"),
-});
+export const sendPhoneOtpSchema = z
+  .object({
+    phone: indianPhoneField,
+    purpose: z.enum(["login", "password_reset", "register"]).default("login"),
+    challengeId: z.string().trim().min(1).optional(),
+  })
+  .refine((data) => data.purpose !== "register" || Boolean(data.challengeId), {
+    message: "Registration challenge ID is required",
+    path: ["challengeId"],
+  });
 
 export const verifyPhoneOtpSchema = z.object({
   phone: indianPhoneField,
   otp: sixDigitOtpField,
-  purpose: z.enum(["register", "phone_verify"]).optional(),
+  challengeId: z.string().trim().min(1, "Registration challenge ID is required"),
+  purpose: z.literal("register").optional(),
+});
+
+export const enrollPhoneSendOtpSchema = z.object({
+  phone: indianPhoneField,
+});
+
+export const enrollPhoneVerifyOtpSchema = z.object({
+  phone: indianPhoneField,
+  otp: sixDigitOtpField,
+});
+
+export const setPasswordSendOtpSchema = z.object({
+  phone: indianPhoneField,
 });
 
 export const loginOtpSchema = z.object({

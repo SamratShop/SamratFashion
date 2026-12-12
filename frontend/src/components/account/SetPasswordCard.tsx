@@ -59,9 +59,8 @@ export function SetPasswordCard() {
     try {
       setIsLoading(true);
       setApiError("");
-      await api.post("/auth/phone/send-otp", {
+      await api.post("/auth/set-password/send-otp", {
         phone: canonicalPhone,
-        purpose: "set_password",
         captchaToken: captchaToken || undefined,
       });
       setOtpSent(true);
