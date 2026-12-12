@@ -12,7 +12,7 @@ const fromPaise = (p: number): number => Number((p / 100).toFixed(2));
  * 2. Credit Note must be issued on or before 30th November following the end of the FY of supply.
  */
 export function evaluateGstCreditNoteEligibility(
-  invoice: Pick<IInvoice, 'documentType' | 'issuedAt' | 'tax'>,
+  invoice: Pick<IInvoice, 'documentType' | 'issuedAt' | 'tax' | 'isB2B'>,
   adjustmentDate: Date = new Date()
 ): {
   documentType: CreditNoteDocumentType;
@@ -25,6 +25,18 @@ export function evaluateGstCreditNoteEligibility(
       documentType: 'COMMERCIAL_ADJUSTMENT',
       gstAdjustmentEligible: false,
       ineligibilityReason: `Original document type is ${origType}; GST output tax reduction applies only to TAX_INVOICE`,
+    };
+  }
+
+  // A B2B output-tax reduction also depends on recipient ITC treatment. The
+  // application does not hold authoritative recipient acknowledgement data, so
+  // it may issue the commercial/credit document but must leave GST adjustment
+  // pending for accounting review.
+  if (invoice.isB2B) {
+    return {
+      documentType: 'CREDIT_NOTE',
+      gstAdjustmentEligible: false,
+      ineligibilityReason: 'B2B recipient ITC reversal/acknowledgement is not recorded; GST liability adjustment is pending accounting review.',
     };
   }
 

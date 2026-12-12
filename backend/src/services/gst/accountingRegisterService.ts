@@ -180,6 +180,8 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   let offlineCashCollectionsPaise = 0;
   let codOutstandingPaise = 0;
   let amountReceivedPaise = 0;
+  let unverifiedHistoricalSalesPaise = 0;
+  let unverifiedHistoricalInvoiceCount = 0;
 
   const hsnMap = new Map<string, any>();
   const stateMap = new Map<string, any>();
@@ -198,13 +200,19 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     documentTotalPaise += toPaise(inv.total);
 
     const tb = inv.taxBreakup;
-    const invTaxable = tb ? toPaise(tb.taxableValue) : toPaise(inv.total - (inv.tax || 0));
-    const invCgst = tb ? toPaise(tb.cgst) : 0;
-    const invSgst = tb ? toPaise(tb.sgst) : 0;
-    const invUtgst = tb ? toPaise(tb.utgst) : 0;
-    const invIgst = tb ? toPaise(tb.igst) : 0;
-    const invCess = tb ? toPaise(tb.cess) : 0;
-    const invGst = tb ? toPaise(tb.totalGst) : toPaise(inv.tax);
+    const taxDataVerified = inv.taxDataStatus !== 'HISTORICAL_UNVERIFIED' && Boolean(tb);
+    if (!taxDataVerified) {
+      unverifiedHistoricalSalesPaise += toPaise(inv.total);
+      unverifiedHistoricalInvoiceCount += 1;
+      exceptions.push({ severity: 'HIGH', entity: 'INVOICE', ref: inv.invoiceNumber, issue: 'Historical tax evidence is missing; document total is retained but excluded from verified GST totals.' });
+    }
+    const invTaxable = taxDataVerified ? toPaise(tb!.taxableValue) : 0;
+    const invCgst = taxDataVerified ? toPaise(tb!.cgst) : 0;
+    const invSgst = taxDataVerified ? toPaise(tb!.sgst) : 0;
+    const invUtgst = taxDataVerified ? toPaise(tb!.utgst) : 0;
+    const invIgst = taxDataVerified ? toPaise(tb!.igst) : 0;
+    const invCess = taxDataVerified ? toPaise(tb!.cess) : 0;
+    const invGst = taxDataVerified ? toPaise(tb!.totalGst) : 0;
 
     taxableSalesPaise += invTaxable;
     cgstPaise += invCgst;
@@ -269,6 +277,7 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
 
     // Item-wise & HSN & Rate aggregation
     for (const it of inv.itemsSnapshot || []) {
+      if (!taxDataVerified) continue;
       if (!it.hsnCode && regMode === 'REGULAR') {
         exceptions.push({
           severity: 'HIGH',
@@ -448,6 +457,9 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     cess: fromPaise(cessPaise),
     totalGst: fromPaise(totalGstPaise),
     documentTotal: fromPaise(documentTotalPaise),
+    verifiedStatutoryDocumentTotal: fromPaise(documentTotalPaise - unverifiedHistoricalSalesPaise),
+    unverifiedHistoricalSales: fromPaise(unverifiedHistoricalSalesPaise),
+    unverifiedHistoricalInvoiceCount,
     compositionTurnoverWorking: fromPaise(compositionTurnoverPaise),
     compositionLiabilityWorking: fromPaise(compositionLiabilityPaise),
     creditNoteAdjustments: fromPaise(creditNoteAdjPaise),

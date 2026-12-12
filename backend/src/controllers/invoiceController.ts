@@ -5,7 +5,6 @@ import { CreditNote } from '../models/CreditNote';
 import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
 import { User } from '../models/User';
-import { Product } from '../models/Product';
 import { AppError } from '../utils/AppError';
 import { generateInvoicePDFStream } from '../utils/pdfInvoiceGenerator';
 import { ensureInvoiceFonts } from '../utils/fontLoader';
@@ -15,7 +14,6 @@ import { backfillOrderItemSkus } from '../services/skuService';
 import { normalizeSku } from '../utils/skuFormat';
 import { getStoreSettings } from '../services/storeSettingsService';
 import { getIndianFinancialYear, resolveIndianGstState } from '../utils/gstStateCodes';
-import { calculateOrderGst } from '../services/gst/gstCalculationEngine';
 
 interface AuthRequest extends Request {
   user?: {
@@ -62,89 +60,39 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
     getStoreSettings(),
   ]);
 
-  const invoiceDate = (order as any).paidAt || order.createdAt || new Date();
+  // The document must carry its actual issue date.  Payment/order timestamps are
+  // retained as transaction evidence, not used to backdate an invoice.
+  const invoiceDate = new Date();
   const fy = getIndianFinancialYear(invoiceDate);
   const gstCfg = storeSettings?.gstConfig;
 
-  // Resolve GST calculation from order snapshot or compute deterministically if order predates snapshot
+  // GST must come only from the immutable order snapshot.  Rebuilding historical
+  // tax with today's catalog/settings would fabricate a statutory document.
   let gstSummary = order.gstSummarySnapshot;
   let itemGstByIndex: Array<any> = order.items.map((it: any) => it.gstSnapshot);
   let mandatoryDeclaration: string | undefined;
-
-  if (!gstSummary) {
-    const products = await Product.find({
-      _id: { $in: order.items.map((it) => it.productId) },
-    });
-    const prodMap = new Map(products.map((p) => [p._id.toString(), p]));
-    const gstInputs = order.items
-      .filter((it) => prodMap.has(it.productId.toString()))
-      .map((it) => ({
-        product: prodMap.get(it.productId.toString())!,
-        variantIdOrSku: it.variantId || it.sku,
-        productId: it.productId.toString(),
-        productName: it.productName,
-        sku: it.sku,
-        selectedSize: it.selectedSize,
-        selectedColor: it.selectedColor,
-        quantity: it.quantity,
-        effectiveUnitPrice: it.unitPrice,
-        productDiscountAmount: 0,
-      }));
-    if (gstInputs.length === order.items.length && gstInputs.length > 0) {
-      try {
-        const computed = await calculateOrderGst(
-          {
-            items: gstInputs,
-            orderDiscount: order.discount || 0,
-            shipping: order.shipping || 0,
-            shippingAddress: order.shippingAddress,
-            billingAddress: order.billingAddress || order.shippingAddress,
-            customerGstin: order.customerGstin,
-            asOfDate: invoiceDate,
-          },
-          gstCfg
-        );
-        gstSummary = {
-          registrationMode: computed.registrationMode,
-          documentType: computed.documentType,
-          financialYear: computed.financialYear,
-          isB2B: computed.isB2B,
-          customerGstin: computed.customerGstin,
-          supplierState: computed.supplierState,
-          supplierStateCode: computed.supplierStateCode,
-          placeOfSupply: computed.placeOfSupply,
-          placeOfSupplyStateCode: computed.placeOfSupplyStateCode,
-          isInterState: computed.isInterState,
-          isUtgst: computed.isUtgst,
-          taxableValue: computed.totals.taxableValue,
-          cgst: computed.totals.cgst,
-          sgst: computed.totals.sgst,
-          utgst: computed.totals.utgst,
-          igst: computed.totals.igst,
-          cess: computed.totals.cess,
-          totalGst: computed.totals.totalGst,
-          shippingTaxable: computed.totals.shippingTaxable,
-          shippingGst: computed.totals.shippingGst,
-          compositionLiabilityWorking: computed.totals.compositionLiabilityWorking,
-          configVersion: computed.supplierSnapshot.configVersion,
-          exceptions: computed.exceptions,
-        };
-        itemGstByIndex = computed.items;
-        mandatoryDeclaration = computed.mandatoryDeclaration;
-      } catch {
-        // Keep safe fallback without failing historical invoice generation
-      }
-    }
+  const isHistoricalTaxUnknown = !gstSummary;
+  if (gstSummary?.documentType === 'TAX_INVOICE' &&
+    (!gstSummary.supplierSnapshot || itemGstByIndex.some((item: any) => !item?.hsnCode))) {
+    throw new AppError(
+      'This order lacks the immutable GST snapshots required for a statutory Tax Invoice. Record an accounting exception and resolve it with the owner/CA.',
+      422,
+      'GST_SNAPSHOT_INCOMPLETE'
+    );
   }
 
   const documentType: InvoiceDocumentType =
     gstSummary?.documentType ||
-    (gstCfg?.registrationMode === 'REGULAR' && gstCfg?.confirmedByOwnerOrCA
+    (isHistoricalTaxUnknown
+      ? 'COMMERCIAL_BILL'
+      : gstSummary?.documentType ||
+        (gstCfg?.registrationMode === 'REGULAR' && gstCfg?.confirmedByOwnerOrCA
       ? 'TAX_INVOICE'
       : gstCfg?.registrationMode === 'COMPOSITION' && gstCfg?.confirmedByOwnerOrCA
       ? 'BILL_OF_SUPPLY'
-      : 'COMMERCIAL_BILL');
+      : 'COMMERCIAL_BILL'));
 
+  mandatoryDeclaration = gstSummary?.mandatoryDeclaration;
   if (!mandatoryDeclaration && documentType === 'BILL_OF_SUPPLY') {
     mandatoryDeclaration =
       gstCfg?.compositionScheme?.mandatoryDeclaration ||
@@ -211,24 +159,17 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
   const newInvoice = new Invoice({
     invoiceNumber,
     documentType,
-    financialYear: gstSummary?.financialYear || fy.financialYear,
+    financialYear: fy.financialYear,
     orderId: order._id,
     userId: order.userId,
     orderNumber: order.orderNumber,
     status: isFullyCancelled ? InvoiceStatus.REFUNDED : InvoiceStatus.ISSUED,
     issuedAt: invoiceDate,
     supplierSnapshot: {
-      legalBusinessName: gstCfg?.legalBusinessName || '',
-      tradeName: gstCfg?.tradeName || '',
-      brandName: gstCfg?.brandName || 'Virasat Club',
-      gstin: gstCfg?.gstin || '',
-      registrationMode: gstCfg?.registrationMode || 'UNCONFIGURED',
-      registeredAddress: gstCfg?.registeredAddress || {},
-      contactPhone: gstCfg?.contactPhone || '',
-      supportEmail: gstCfg?.supportEmail || 'support@virasatclub.com',
-      website: gstCfg?.website || 'https://virasatclub.com',
-      logoUrl: gstCfg?.logoUrl || '',
-      configVersion: gstCfg?.configVersion || 1,
+      ...(gstSummary?.supplierSnapshot || {
+        legalBusinessName: '', tradeName: '', brandName: 'Virasat Club', gstin: '', registrationMode: 'UNCONFIGURED',
+        registeredAddress: {}, contactPhone: '', supportEmail: '', website: '', logoUrl: '', configVersion: 0,
+      }),
     },
     customerSnapshot: {
       name: user?.name || order.shippingAddress.fullName,
@@ -266,6 +207,10 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
     isInterState: Boolean(gstSummary?.isInterState),
     isUtgst: Boolean(gstSummary?.isUtgst),
     mandatoryDeclaration,
+    taxDataStatus: isHistoricalTaxUnknown ? 'HISTORICAL_UNVERIFIED' : 'VERIFIED',
+    accountingException: isHistoricalTaxUnknown
+      ? 'Historical order has no immutable GST snapshot; tax values are unknown and this commercial bill is excluded from statutory GST working.'
+      : undefined,
     itemsSnapshot: order.items.map((item, idx) => {
       const g = itemGstByIndex[idx];
       return {

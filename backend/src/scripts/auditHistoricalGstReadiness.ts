@@ -13,7 +13,9 @@ import dotenv from 'dotenv';
 import path from 'path';
 import mongoose from 'mongoose';
 
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+// Never let a developer or production .env supply the audit connection. The caller
+// must deliberately export READONLY_MONGODB_URI with database read-only credentials.
+dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: false });
 
 // Explicitly disable automatic index and collection creation BEFORE importing models
 mongoose.set('autoIndex', false);
@@ -27,15 +29,10 @@ import { Refund } from '../models/Refund';
 import { StoreSettings } from '../models/StoreSettings';
 
 async function runReadOnlyAudit() {
-  const uri = process.env.READONLY_MONGODB_URI || process.env.MONGODB_URI;
+  const uri = process.env.READONLY_MONGODB_URI;
   if (!uri) {
-    console.error('Missing READONLY_MONGODB_URI (recommended) or MONGODB_URI');
+    console.error('Missing READONLY_MONGODB_URI. This audit refuses to use MONGODB_URI.');
     process.exit(1);
-  }
-  if (!process.env.READONLY_MONGODB_URI) {
-    console.warn(
-      '[NOTICE] Using MONGODB_URI. For production audits, dedicated read-only MongoDB credentials via READONLY_MONGODB_URI are strongly recommended.'
-    );
   }
 
   await mongoose.connect(uri, { autoIndex: false, autoCreate: false });

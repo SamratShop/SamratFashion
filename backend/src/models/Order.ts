@@ -170,6 +170,7 @@ export interface IOrderGstSummarySnapshot {
   placeOfSupplyStateCode?: string;
   isInterState: boolean;
   isUtgst: boolean;
+  mandatoryDeclaration?: string;
   taxableValue: number;
   cgst: number;
   sgst: number;
@@ -181,6 +182,10 @@ export interface IOrderGstSummarySnapshot {
   shippingGst: number;
   compositionLiabilityWorking: number;
   configVersion: number;
+  /** Immutable supplier identity used for a later statutory document. */
+  supplierSnapshot?: Record<string, any>;
+  /** Timestamp at which rates/configuration were resolved for this order. */
+  taxDeterminationAt?: Date;
   exceptions?: string[];
 }
 

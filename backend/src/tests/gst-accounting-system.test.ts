@@ -24,6 +24,7 @@ import { StoreSettings } from '../models/StoreSettings';
 import {
   resolveTaxConfigForProduct,
   previewCategoryTaxImpact,
+  resolveApplicableGstRate,
 } from '../services/gst/taxConfigResolver';
 import { calculateOrderGst } from '../services/gst/gstCalculationEngine';
 import { getOrCreateInvoiceForOrder } from '../controllers/invoiceController';
@@ -303,6 +304,13 @@ async function run() {
 
     // ── 5. Composition Scheme ──
     console.log('\n[5] Composition Scheme & Interstate Restriction');
+    const ambiguousSlab = resolveApplicableGstRate({
+      isConfigured: true, isConfirmed: true, hasConflict: false, sourceLevel: 'PRODUCT', sourceId: 'test', sourceName: 'test',
+      hsnCode: '6205', gstClassification: 'TAXABLE', calculationType: 'VALUE_BASED_SLAB', uqc: 'PCS', confirmationStatus: 'CONFIRMED', configVersion: 1,
+      slabRules: [{ minUnitValue: 0, maxUnitValue: 2500, gstRate: 5 }, { minUnitValue: 2500, maxUnitValue: null, gstRate: 18 }],
+    }, 2800);
+    check(ambiguousSlab.ambiguous === true && ambiguousSlab.rate === 0, 'Ambiguous inclusive-price slab transition is rejected without selecting a GST rate');
+
     const compCfg = { ...regularCfg, registrationMode: 'COMPOSITION' as const };
     const compIntra = await calculateOrderGst(
       {
@@ -408,6 +416,8 @@ async function run() {
         shippingGst: 0,
         compositionLiabilityWorking: 0,
         configVersion: 1,
+        supplierSnapshot: intra.supplierSnapshot,
+        taxDeterminationAt: new Date(),
       },
     });
     createdIds.orders.push(ord._id);
@@ -461,6 +471,18 @@ async function run() {
     const lateElig = evaluateGstCreditNoteEligibility(codInv, new Date('2028-12-05T10:00:00Z'));
     check(lateElig.gstAdjustmentEligible === false, 'CGST Sec 34(2) deadline after 30 Nov flags gstAdjustmentEligible=false');
 
+    const legacyOrder = await Order.create({
+      orderNumber: `SF-LEGACY-${String(ts).slice(-6)}`,
+      userId: testUser._id,
+      items: [{ productId: prodFixed5._id, variantId: prodFixed5.variants[0]._id, productName: prodFixed5.name, productImage: 'https://example.com/test.jpg', sku: prodFixed5.variants[0].sku, selectedSize: 'L', selectedColor: 'Navy', quantity: 1, unitPrice: 1050, lineTotal: 1050 }],
+      shippingAddress: { fullName: 'Legacy Customer', phone: '9876543210', addressLine1: 'Legacy Street', city: 'Lucknow', state: 'Uttar Pradesh', postalCode: '226001', country: 'India', addressType: 'HOME' },
+      subtotal: 1050, discount: 0, shipping: 0, tax: 0, total: 1050, currency: 'INR', status: 'CONFIRMED', paymentStatus: 'PENDING', paymentMethod: 'COD',
+    });
+    createdIds.orders.push(legacyOrder._id);
+    const legacyInvoice = await getOrCreateInvoiceForOrder(legacyOrder._id.toString());
+    createdIds.invoices.push(legacyInvoice._id);
+    check(legacyInvoice.documentType === 'COMMERCIAL_BILL' && legacyInvoice.taxDataStatus === 'HISTORICAL_UNVERIFIED' && !legacyInvoice.taxBreakup, 'Legacy order without GST snapshots is preserved as an unverified commercial bill without reconstructed tax');
+
     // Generate PDFs & 20-Sheet CA XLSX and verify structure
     const samplesDir = path.resolve(__dirname, '../../artifacts/gst-samples');
     fs.mkdirSync(samplesDir, { recursive: true });
@@ -475,6 +497,7 @@ async function run() {
     );
 
     const dataset = await buildAccountingDataset({ preset: 'current_month' });
+    check(dataset.summary.unverifiedHistoricalInvoiceCount >= 1 && dataset.summary.unverifiedHistoricalSales === 1050, 'CA dataset keeps unverified historical sales separate from statutory GST totals');
     const xlsxBuf = await generateCaAccountingWorkbookBuffer(dataset);
     fs.writeFileSync(path.join(samplesDir, 'sample-ca-accounting-workbook.xlsx'), xlsxBuf);
 

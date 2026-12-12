@@ -67,12 +67,14 @@ function setInvoiceRegisterSheet(ws: ExcelJS.Worksheet, invoices: IInvoice[]): v
     const ps = inv.paymentSnapshot;
     const recv = ps?.amountReceived ?? (ps?.status === 'PAID' || ps?.status === 'REFUNDED' ? inv.total : 0);
     const outst = ps?.amountOutstanding ?? Math.max(0, inv.total - recv);
-    const taxable = tb ? tb.taxableValue : inv.total - (inv.tax || 0);
-    const cgst = tb?.cgst || 0;
-    const sgst = tb?.sgst || 0;
-    const utgst = tb?.utgst || 0;
-    const igst = tb?.igst || 0;
-    const totGst = tb ? tb.totalGst : (inv.tax || 0);
+    const taxDataVerified = inv.taxDataStatus !== 'HISTORICAL_UNVERIFIED' && Boolean(tb);
+    // Blank is intentional: a historical total is not evidence of taxable value.
+    const taxable = taxDataVerified ? tb!.taxableValue : null;
+    const cgst = taxDataVerified ? tb!.cgst : null;
+    const sgst = taxDataVerified ? tb!.sgst : null;
+    const utgst = taxDataVerified ? tb!.utgst : null;
+    const igst = taxDataVerified ? tb!.igst : null;
+    const totGst = taxDataVerified ? tb!.totalGst : null;
 
     const row = ws.addRow([
       safeExcelStr(inv.invoiceNumber),
@@ -116,12 +118,12 @@ function setInvoiceRegisterSheet(ws: ExcelJS.Worksheet, invoices: IInvoice[]): v
       sumSub += inv.subtotal;
       sumDisc += inv.discount;
       sumShip += inv.shipping;
-      sumTaxbl += taxable;
-      sumCgst += cgst;
-      sumSgst += sgst;
-      sumUtgst += utgst;
-      sumIgst += igst;
-      sumGst += totGst;
+      sumTaxbl += taxable || 0;
+      sumCgst += cgst || 0;
+      sumSgst += sgst || 0;
+      sumUtgst += utgst || 0;
+      sumIgst += igst || 0;
+      sumGst += totGst || 0;
       sumTot += inv.total;
       sumRecv += recv;
       sumOut += outst;
@@ -225,6 +227,9 @@ export async function generateCaAccountingWorkbookBuffer(dataset: AccountingData
     ['IGST', s.igst, true],
     ['Total GST Included', s.totalGst, true],
     ['Issued Document Total', s.documentTotal, true],
+    ['Verified Statutory Document Total', s.verifiedStatutoryDocumentTotal, true],
+    ['Unverified Historical Sales (excluded from GST totals)', s.unverifiedHistoricalSales, true],
+    ['Unverified Historical Invoice Count', s.unverifiedHistoricalInvoiceCount, false],
     ['Composition Turnover Working', s.compositionTurnoverWorking, true],
     ['Composition Liability Working', s.compositionLiabilityWorking, true],
     ['Credit Note Adjustments', s.creditNoteAdjustments, true],

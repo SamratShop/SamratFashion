@@ -288,17 +288,20 @@ export function resolveApplicableGstRate(
   }
 
   if (matchingRates.length > 1) {
-    // At exact boundary, prefer the lower statutory rate if inclusive value <= max * (1 + lower/100)
-    const lowest = Math.min(...matchingRates);
-    return { rate: lowest, ambiguous: false };
+    return {
+      rate: 0,
+      ambiguous: true,
+      reason: `GST-inclusive unit value ₹${gstInclusiveUnitValueRupees.toFixed(2)} matches multiple configured slab rates. Confirm the statutory valuation basis and configure a non-overlapping rule.`,
+    };
   }
 
   // Fallback check: if inclusive value sits in the tiny gap between lower_max*(1+lower) and upper_min*(1+upper),
   // e.g. ₹2,650 where 2650/1.05 = 2523.81 (>2500) and 2650/1.18 = 2245.76 (<=2500):
   // under CGST Sec 15, transaction value excluding GST is ₹2,245.76 at 18% vs ₹2,523.81 at 5%.
-  // Flag for CA review rather than silently guessing, or if strictly > lower_max*(1+lower) use next slab.
+  // Flag for CA review rather than silently guessing. An inclusive selling price alone
+  // cannot establish a taxable value where differently rated slabs leave a transition gap.
   return {
-    rate: slabs[slabs.length - 1].gstRate,
+    rate: 0,
     ambiguous: true,
     reason: `GST-inclusive unit value ₹${gstInclusiveUnitValueRupees.toFixed(2)} falls in a slab transition zone requiring CA confirmation`,
   };

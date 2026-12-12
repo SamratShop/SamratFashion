@@ -135,6 +135,9 @@ export interface IInvoice extends Document {
   isInterState?: boolean;
   isUtgst?: boolean;
   mandatoryDeclaration?: string;
+  /** VERIFIED only when immutable order-time GST evidence exists. */
+  taxDataStatus?: 'VERIFIED' | 'HISTORICAL_UNVERIFIED';
+  accountingException?: string;
   itemsSnapshot: IInvoiceItemSnapshot[];
   taxBreakup?: IInvoiceTaxBreakup;
   compositionLiabilityWorking?: number;
@@ -246,6 +249,8 @@ const InvoiceSchema = new Schema<IInvoice>(
     isInterState: { type: Boolean, default: false },
     isUtgst: { type: Boolean, default: false },
     mandatoryDeclaration: { type: String, trim: true },
+    taxDataStatus: { type: String, enum: ['VERIFIED', 'HISTORICAL_UNVERIFIED'], default: 'VERIFIED' },
+    accountingException: { type: String, trim: true },
     itemsSnapshot: { type: [InvoiceItemSnapshotSchema], required: true },
     taxBreakup: { type: Schema.Types.Mixed, default: undefined },
     compositionLiabilityWorking: { type: Number, default: 0 },

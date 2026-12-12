@@ -38,6 +38,7 @@ import { generateInvoicePDFStream, formatCurrency } from '../utils/pdfInvoiceGen
 import { generateCreditNotePDFStream } from '../utils/pdfCreditNoteGenerator';
 import { registerInvoiceFonts } from '../utils/fontLoader';
 import { getAdminStoreSettingsData } from '../services/storeSettingsService';
+import { validateRegularGstActivationReadiness } from '../services/gst/gstCalculationEngine';
 
 interface AuthRequest extends Request {
   user?: { id: string; role: string };
@@ -138,6 +139,31 @@ export const updateAdminGstSettings = async (req: AuthRequest, res: Response, ne
       const gstinCheck = validateGstin(payload.gstin, stateInfo?.code);
       if (!gstinCheck.valid) {
         throw new AppError(gstinCheck.error || 'Invalid GSTIN', 400);
+      }
+    }
+
+    if (payload.registrationMode === 'REGULAR' && payload.confirmedByOwnerOrCA) {
+      const readiness = await validateRegularGstActivationReadiness({
+        ...payload,
+        registeredAddress: {
+          ...payload.registeredAddress,
+          state: stateInfo?.name || payload.registeredAddress.state,
+          stateCode: stateInfo?.code || payload.registeredAddress.stateCode,
+        },
+        registrationEffectiveDate: payload.registrationEffectiveDate ? new Date(payload.registrationEffectiveDate) : undefined,
+        compositionScheme: payload.compositionScheme || {
+          compositionRatePercent: 1,
+          restrictInterstateOutwardSupply: true,
+          mandatoryDeclaration: 'Composition taxable person, not eligible to collect tax on supplies',
+        },
+        documentNumbering: payload.documentNumbering || {
+          invoicePrefix: 'SFI', billOfSupplyPrefix: 'SFB', creditNotePrefix: 'SFC', debitNotePrefix: 'SFD', commercialNotePrefix: 'SFA', useFinancialYearSeries: true,
+        },
+        configVersion: 1,
+        registrationHistory: [],
+      });
+      if (!readiness.ready) {
+        throw new AppError(`GST activation is blocked until these configuration issues are resolved: ${readiness.errors.slice(0, 10).join(' ')}`, 422, 'GST_ACTIVATION_NOT_READY');
       }
     }
 

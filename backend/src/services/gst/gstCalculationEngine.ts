@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { StoreSettings, IGstConfiguration, GstRegistrationMode } from '../../models/StoreSettings';
 import { ICategory } from '../../models/Category';
-import { IProduct } from '../../models/Product';
+import { IProduct, Product, ProductStatus } from '../../models/Product';
 import {
   resolveIndianGstState,
   getGstStateByCode,
@@ -58,8 +58,79 @@ export interface GstOrderInput {
   };
   customerGstin?: string;
   asOfDate?: Date;
-  /** If true, enforces strict tax configuration completeness when registrationMode === 'REGULAR'. */
+  /** Legacy opt-out retained only for non-statutory previews; statutory order flows are always strict. */
   strictRegularConfig?: boolean;
+}
+
+export interface GstActivationReadiness {
+  ready: boolean;
+  errors: string[];
+}
+
+/**
+ * Validates the current catalogue before a Regular registration can be activated.
+ * This deliberately resolves inheritance instead of requiring per-product setup.
+ */
+export async function validateRegularGstActivationReadiness(
+  gstConfig: IGstConfiguration,
+  asOfDate: Date = new Date()
+): Promise<GstActivationReadiness> {
+  const errors: string[] = [];
+  const stateCode = gstConfig.registeredAddress?.stateCode || gstConfig.gstin?.slice(0, 2) || '';
+  const state = getGstStateByCode(stateCode) || resolveIndianGstState(gstConfig.registeredAddress?.state);
+  if (!gstConfig.legalBusinessName?.trim()) errors.push('Registered legal business name is required.');
+  if (!state) errors.push('A valid registered Indian state and GST state code are required.');
+  if (!gstConfig.registeredAddress?.addressLine1?.trim() || !gstConfig.registeredAddress?.city?.trim()) {
+    errors.push('A complete registered business address is required.');
+  }
+  const gstinCheck = validateGstin(gstConfig.gstin, state?.code);
+  if (!gstinCheck.valid) errors.push(gstinCheck.error || 'A valid GSTIN is required.');
+
+  const products = await Product.find({ status: ProductStatus.ACTIVE })
+    .select('_id name categoryId primaryTaxCategoryId additionalCategoryIds gstTaxConfig variants')
+    .lean() as unknown as IProduct[];
+  const categoryCache = new Map<string, ICategory>();
+  for (const product of products) {
+    const candidates: Array<string | Types.ObjectId | null | undefined> = [null, ...(product.variants || []).map((v) => v._id || v.sku)];
+    for (const variant of candidates) {
+      const resolved = await resolveTaxConfigForProduct(product, variant, asOfDate, categoryCache);
+      const ref = `${product.name}${variant ? ` (${String(variant)})` : ''}`;
+      if (resolved.hasConflict) {
+        errors.push(`${ref}: ${resolved.conflictReason || 'conflicting inherited tax configuration'}`);
+        continue;
+      }
+      if (!resolved.isConfigured || !resolved.hsnCode?.trim()) {
+        errors.push(`${ref}: missing HSN/tax configuration.`);
+        continue;
+      }
+      if (!resolved.isConfirmed) {
+        errors.push(`${ref}: tax configuration for HSN ${resolved.hsnCode} is not confirmed.`);
+        continue;
+      }
+      if (resolved.gstClassification === 'TAXABLE' && resolved.calculationType === 'FIXED') {
+        if (!Number.isFinite(resolved.fixedGstRate) || (resolved.fixedGstRate || 0) <= 0 || (resolved.fixedGstRate || 0) > 100) {
+          errors.push(`${ref}: fixed GST rate is invalid or missing.`);
+        }
+      }
+      if (resolved.gstClassification === 'TAXABLE' && resolved.calculationType === 'VALUE_BASED_SLAB') {
+        const slabs = [...(resolved.slabRules || [])].sort((a, b) => a.minUnitValue - b.minUnitValue);
+        if (!slabs.length) {
+          errors.push(`${ref}: value-based GST slab rules are missing.`);
+        }
+        for (let index = 0; index < slabs.length; index++) {
+          const slab = slabs[index];
+          const previous = slabs[index - 1];
+          if (!Number.isFinite(slab.minUnitValue) || !Number.isFinite(slab.gstRate) || slab.gstRate <= 0 || slab.gstRate > 100 ||
+            (slab.maxUnitValue !== null && (!Number.isFinite(slab.maxUnitValue) || slab.maxUnitValue < slab.minUnitValue)) ||
+            (previous && (previous.maxUnitValue === null || slab.minUnitValue <= previous.maxUnitValue))) {
+            errors.push(`${ref}: value-based GST slabs are invalid or overlapping.`);
+            break;
+          }
+        }
+      }
+    }
+  }
+  return { ready: errors.length === 0, errors };
 }
 
 export interface GstComputedLine {
@@ -231,6 +302,7 @@ export async function calculateOrderGst(
 
   const registrationMode: GstRegistrationMode = gstConfig?.registrationMode || 'UNCONFIGURED';
   const confirmed = Boolean(gstConfig?.confirmedByOwnerOrCA);
+  const strictRegularConfig = registrationMode === 'REGULAR' && confirmed;
 
   // Resolve supplier jurisdiction
   const supplierStateCodeRaw =
@@ -349,7 +421,7 @@ export async function calculateOrderGst(
 
     if (resolved.hasConflict) {
       exceptions.push(resolved.conflictReason || `Tax configuration conflict for ${item.productName}`);
-      if (input.strictRegularConfig && registrationMode === 'REGULAR' && confirmed) {
+      if (strictRegularConfig) {
         throw new AppError(resolved.conflictReason || 'Conflicting category tax configuration', 409, 'GST_CONFIG_CONFLICT');
       }
     }
@@ -357,13 +429,17 @@ export async function calculateOrderGst(
     if (registrationMode === 'REGULAR' && confirmed && !resolved.isConfigured) {
       const msg = `Missing HSN/GST tax configuration for product "${item.productName}" (SKU: ${item.sku || 'N/A'})`;
       exceptions.push(msg);
-      if (input.strictRegularConfig) {
+      if (strictRegularConfig) {
         throw new AppError(msg, 422, 'GST_TAX_CONFIG_MISSING');
       }
     }
 
     if (registrationMode === 'REGULAR' && confirmed && resolved.isConfigured && !resolved.isConfirmed) {
-      exceptions.push(`Tax configuration for "${item.productName}" (HSN ${resolved.hsnCode}) is unconfirmed`);
+      throw new AppError(
+        `Tax configuration for "${item.productName}" (HSN ${resolved.hsnCode}) is unconfirmed`,
+        422,
+        'GST_TAX_CONFIG_UNCONFIRMED'
+      );
     }
 
     let gstRate = 0;
@@ -378,6 +454,11 @@ export async function calculateOrderGst(
         ambiguousRateFlag = true;
         ambiguousRateReason = rateRes.reason;
         exceptions.push(`${item.productName}: ${rateRes.reason}`);
+        throw new AppError(
+          `GST cannot be calculated for "${item.productName}" until its tax slab is resolved.`,
+          422,
+          'GST_RATE_UNRESOLVED'
+        );
       }
     }
 

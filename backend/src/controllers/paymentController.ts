@@ -56,6 +56,21 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
     const { resolveIndianGstState, getGstStateByCode } = await import('../utils/gstStateCodes');
     const storeSettings = await getStoreSettings();
     const gstCfg = storeSettings?.gstConfig;
+    if (gstCfg?.confirmedByOwnerOrCA && (gstCfg.registrationMode === 'REGULAR' || gstCfg.registrationMode === 'COMPOSITION')) {
+      const expectedDocument = gstCfg.registrationMode === 'REGULAR' ? 'TAX_INVOICE' : 'BILL_OF_SUPPLY';
+      const snapshot = order.gstSummarySnapshot;
+      const snapshotComplete =
+        snapshot?.documentType === expectedDocument &&
+        !(snapshot.exceptions || []).length &&
+        (gstCfg.registrationMode !== 'REGULAR' || order.items.every((item: any) => item.gstSnapshot?.hsnCode));
+      if (!snapshotComplete) {
+        throw new AppError(
+          'This order predates the active GST configuration or has incomplete tax evidence. Please contact support; it cannot be charged as a statutory GST order.',
+          422,
+          'GST_SNAPSHOT_INCOMPLETE'
+        );
+      }
+    }
     if (
       gstCfg?.registrationMode === 'COMPOSITION' &&
       gstCfg?.confirmedByOwnerOrCA &&

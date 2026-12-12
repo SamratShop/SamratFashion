@@ -115,7 +115,46 @@
 
 ---
 
-## 8. Deployment, Rollback & Verdicts
+## 8. Final Production-Readiness Remediation (2026-12-13)
+
+### Confirmed and corrected findings
+
+| Finding | Severity | Resolution and evidence |
+|---|---:|---|
+| Regular GST flow could retain a zero-tax result for missing, unconfirmed, or conflicting configuration | Critical | `gstCalculationEngine.ts` now strictly rejects missing, unconfirmed, conflicting, or unresolved configuration for every confirmed Regular calculation. `adminGstController.ts` runs catalogue-wide activation readiness validation before confirmation. |
+| Inclusive slab resolver selected a rate for ambiguous values | Critical | `taxConfigResolver.ts` returns no rate for multiple matches or a transition gap; the engine rejects the statutory calculation rather than changing customer payable. |
+| Historical invoices reconstructed tax from current catalog/settings and used earlier transaction dates as invoice date | Critical | `invoiceController.ts` no longer rebuilds historical GST. Missing evidence produces an unverified commercial bill; statutory Tax Invoices require immutable supplier/item snapshots and documents use their actual issue timestamp. |
+| Historical tax values appeared as derived or zero in reports | High | `Invoice.ts` records `taxDataStatus`; accounting/XLSX preserve gross totals but exclude unknown historic tax from verified GST totals and show explicit exceptions/blanks. |
+| Historical readiness audit accepted a normal application URI | Critical | `auditHistoricalGstReadiness.ts` requires `READONLY_MONGODB_URI`, refuses `MONGODB_URI`, and disables auto-index/create before models load. |
+| B2B credit notes assumed GST adjustment without recipient ITC evidence | High | `creditNoteService.ts` marks the GST adjustment pending accounting review without blocking the financial refund. |
+| GST tests were outside the normal backend gate | Medium | `backend/package.json` now includes the GST suite in `npm test`. |
+
+### Legal limits and activation checklist
+
+- Ordinary goods use the delivery state under IGST Act section 10(1)(a); genuine bill-to/ship-to cases under section 10(1)(b) need explicit evidence and CA review.
+- Credit-note adjustment follows CGST Act section 34; B2B recipient ITC evidence is not inferred.
+- Composition uses CGST Act section 10/Rule 49; inter-State outward supply remains blocked.
+- The HSN data is a curated `CBIC-HSN-2025.09` local seed, not an official-completeness claim.
+- Before activation, obtain owner/CA confirmation of legal identity, GSTIN, state, effective date, active-category HSN/rate rules, valuation basis, historical exceptions, migrations/indexes, and sample PDF/XLSX output.
+
+Read-only audit command (with dedicated MongoDB read-only credentials only):
+
+```bash
+cd backend
+READONLY_MONGODB_URI="mongodb+srv://readonly-user:.../samrat_fashion" npm run audit:gst-readiness
+```
+
+### Verification evidence
+
+- `backend npm run build`: passed (exit 0).
+- Isolated-replica `npm run test:gst`: **28 passed, 0 failed**. No Atlas or application database was used.
+- Full `backend npm test` was stopped after the upload-security runner booted the application with the ordinary Atlas URI despite `TEST_MONGODB_URI`; this violates isolation. The focused payment suite passed **16/16**, and the focused GST suite passed **28/28** on the local replica. Frontend lint/typecheck/unit tests and production build passed (15 pre-existing lint warnings). A clean backend gate remains blocked until every runner fails closed on non-test database connections.
+
+**Merge readiness:** blocked by the unsafe backend test runner and incomplete full backend gate.
+**Deployment with GST disabled:** suitable after normal release verification; default remains `UNCONFIGURED`.
+**GST activation readiness:** **not ready** pending owner/CA confirmation, official rate/HSN verification, historical-exception review, required database validation, and clean full regression evidence.
+
+## 9. Original Implementation Deployment, Rollback & Verdicts
 
 - **Deployment:** Deploy backend (`npm run build && npm start`) and frontend (`npm run build`) normally; `gstConfig.registrationMode` defaults safely to `UNCONFIGURED`, so live checkout and pricing remain 100% unchanged until explicitly confirmed by Owner/CA.
 - **Rollback:** Revert the PR/branch or set `gstConfig.registrationMode = 'UNCONFIGURED'` and `confirmedByOwnerOrCA = false` in Store Settings.
