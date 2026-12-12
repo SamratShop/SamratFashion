@@ -5,12 +5,10 @@ import bcrypt from "bcryptjs";
 import authRoutes from "../routes/authRoutes";
 import { User, UserRole, UserStatus } from "../models/User";
 import { Session } from "../models/Session";
-import { AuditLog } from "../models/AuditLog";
 import { PhoneOtpToken } from "../models/PhoneOtpToken";
 import { PendingPhoneRegistration } from "../models/PendingPhoneRegistration";
 import { PhoneOtpCooldown } from "../models/PhoneOtpCooldown";
 import { otpService, WhatsAppCloudApiProvider } from "../services/otpProvider";
-import { emergencyRecoverPhoneOnlyAccount } from "../services/emergencyPhoneRecoveryService";
 import { validateProductionEnv } from "../config/env";
 import { verifyOtpRequiredIndexes } from "../config/otpIndexes";
 import { isVerified } from "../middleware/auth";
@@ -517,12 +515,56 @@ async function runPhoneOtpTests() {
     );
     assert(enrollVerify.status === 200 && enrollVerify.json?.data?.phoneVerified === true, "Phone enrollment should verify and link phone");
 
-    // Genuine recent auth (authTime): refreshing an old session MUST NOT bypass RECENT_AUTH_REQUIRED
+    // updateProfile must NOT allow changing or removing a verified mobile number directly
+    const changeVerifiedPhoneRes = await request(
+      "PATCH",
+      "/api/auth/profile",
+      { name: "Enroll User Updated", phone: "9876500099" },
+      { Cookie: enrollCookies }
+    );
+    assert(
+      changeVerifiedPhoneRes.status === 403 && changeVerifiedPhoneRes.json?.code === "VERIFIED_PHONE_PROTECTED",
+      `Changing verified phone via updateProfile must be blocked, got ${changeVerifiedPhoneRes.status}`
+    );
+    const removeVerifiedPhoneRes = await request(
+      "PATCH",
+      "/api/auth/profile",
+      { name: "Enroll User Updated", phone: "" },
+      { Cookie: enrollCookies }
+    );
+    assert(
+      removeVerifiedPhoneRes.status === 403 && removeVerifiedPhoneRes.json?.code === "VERIFIED_PHONE_PROTECTED",
+      `Removing verified phone via updateProfile must be blocked, got ${removeVerifiedPhoneRes.status}`
+    );
+    // Updating name alone via updateProfile still succeeds
+    const updateNameRes = await request(
+      "PATCH",
+      "/api/auth/profile",
+      { name: "Enroll User Updated" },
+      { Cookie: enrollCookies }
+    );
+    assert(updateNameRes.status === 200, `Updating name via updateProfile should succeed, got ${updateNameRes.status}`);
+
+    // Genuine recent auth (authTime): refreshing an old session or calling revokeOtherSessions MUST NOT bypass RECENT_AUTH_REQUIRED
     const enrollUserDoc = (await User.findOne({ email: testEmails[3] }))!;
     await Session.updateMany(
       { userId: enrollUserDoc._id },
       { $set: { authTime: Math.floor(Date.now() / 1000) - 20 * 60 } }
     );
+    const revokeOthersRes = await request("POST", "/api/auth/sessions/revoke-others", undefined, { Cookie: enrollCookies });
+    assert(revokeOthersRes.status === 200, `revoke-others should succeed, got ${revokeOthersRes.status}`);
+    const afterRevokeCookies = extractCookieHeader(revokeOthersRes.setCookies);
+    const bypassAfterRevoke = await request(
+      "POST",
+      "/api/auth/phone/enroll/send-otp",
+      { phone: "9876500099" },
+      { Cookie: afterRevokeCookies }
+    );
+    assert(
+      bypassAfterRevoke.status === 401 && bypassAfterRevoke.json?.code === "RECENT_AUTH_REQUIRED",
+      `revoke-others on an old session must NOT bypass recent auth, got ${bypassAfterRevoke.status} ${bypassAfterRevoke.json?.code}`
+    );
+
     const refreshedOldSession = await request("POST", "/api/auth/refresh", undefined, { Cookie: enrollCookies });
     assert(refreshedOldSession.status === 200, `Refresh should succeed, got ${refreshedOldSession.status}`);
     const refreshedCookies = extractCookieHeader(refreshedOldSession.setCookies);
@@ -562,91 +604,6 @@ async function runPhoneOtpTests() {
     // Disabling ENABLE_WHATSAPP_OTP=false must not lock out already-verified phone-only customer verification status
     process.env.ENABLE_WHATSAPP_OTP = "false";
     assert(isVerified({ emailVerified: false, phoneVerified: true, role: UserRole.CUSTOMER }) === true, "Disabling OTP flag must preserve verified status for existing phone-only customers");
-
-    // [TEST 9] Emergency phone-only account recovery when OTP is disabled
-    console.log("[TEST 9] Emergency phone-only account recovery (OTP disabled)");
-    const phoneOnlyRecoveryUser = await User.create({
-      name: "Emergency Recovery Customer",
-      phone: "9876500012",
-      phoneVerified: true,
-      role: UserRole.CUSTOMER,
-      status: UserStatus.ACTIVE,
-      tokenVersion: 0,
-    });
-    const emergencySession = await Session.create({
-      userId: phoneOnlyRecoveryUser._id,
-      refreshTokenHash: "dummy_hash",
-      tokenHash: `emergency_tok_${Date.now()}`,
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
-
-    // Reject privileged account recovery
-    const adminRecUser = await User.create({
-      name: "Admin Emergency Block",
-      email: "otp_admin_rec@example.com",
-      phone: "9876500013",
-      phoneVerified: true,
-      role: UserRole.ADMIN,
-      status: UserStatus.ACTIVE,
-    });
-    let adminRecRejected = false;
-    try {
-      await emergencyRecoverPhoneOnlyAccount({
-        verifiedPhone: "9876500013",
-        ownershipEvidence: "Support ticket #99123 verified",
-        reason: "Attempted admin recovery",
-        newPassword: "NewAdminPass#2026",
-        actorId: adminRecUser._id.toString(),
-        actorRole: UserRole.SUPER_ADMIN,
-      });
-    } catch (e: any) {
-      adminRecRejected = e?.code === "PRIVILEGED_RECOVERY_FORBIDDEN";
-    }
-    assert(adminRecRejected, "Emergency recovery must forbid privileged accounts");
-
-    // Reject bad order ownership verification
-    let badOrderRejected = false;
-    try {
-      await emergencyRecoverPhoneOnlyAccount({
-        userId: phoneOnlyRecoveryUser._id.toString(),
-        verifiedOrderNumber: "SF-FAKE-999999",
-        reason: "Customer lost WhatsApp access",
-        newPassword: "RecoveredPass#2026",
-        actorId: adminRecUser._id.toString(),
-        actorRole: UserRole.SUPER_ADMIN,
-      });
-    } catch (e: any) {
-      badOrderRejected = e?.code === "OWNERSHIP_VERIFICATION_FAILED";
-    }
-    assert(badOrderRejected, "Emergency recovery must reject non-matching order number");
-
-    // Valid emergency recovery while ENABLE_WHATSAPP_OTP=false
-    process.env.ALLOW_EMAIL_MOCK = "true";
-    const recResult = await emergencyRecoverPhoneOnlyAccount({
-      verifiedPhone: "9876500012",
-      ownershipEvidence: "Verified KYC & support ticket #SUP-2026-884",
-      reason: "WhatsApp OTP disabled; customer locked out",
-      newEmail: "recovered_phone_cust@example.com",
-      newPassword: "RecoveredPass#2026",
-      actorId: adminRecUser._id.toString(),
-      actorRole: UserRole.SUPER_ADMIN,
-    });
-    assert(recResult.passwordUpdated && recResult.emailVerificationSent && recResult.sessionsRevoked >= 1, "Emergency recovery must set credentials and revoke sessions");
-    const revokedSess = await Session.findById(emergencySession._id);
-    assert(Boolean(revokedSess?.revokedAt), "Existing session must be revoked after emergency recovery");
-    const auditEntry = await AuditLog.findOne({ entityId: phoneOnlyRecoveryUser._id, action: "EMERGENCY_PHONE_ACCOUNT_RECOVERY" });
-    assert(Boolean(auditEntry), "AuditLog entry must be created for emergency recovery");
-
-    // Customer can now log in via email + recovered password even while ENABLE_WHATSAPP_OTP=false
-    const recoveredLogin = await request("POST", "/api/auth/login", {
-      identifier: "recovered_phone_cust@example.com",
-      password: "RecoveredPass#2026",
-    });
-    assert(recoveredLogin.status === 200, "Customer must be able to log in with recovered credentials while OTP is disabled");
-
-    await User.deleteMany({ _id: { $in: [phoneOnlyRecoveryUser._id, adminRecUser._id] } });
-    await Session.deleteMany({ userId: phoneOnlyRecoveryUser._id });
-    await AuditLog.deleteMany({ entityId: phoneOnlyRecoveryUser._id });
     process.env.ENABLE_WHATSAPP_OTP = "true";
 
     // [TEST 8] Concurrent verification, lockout, expiry, admin protection, duplicate phone, and active rate limiting

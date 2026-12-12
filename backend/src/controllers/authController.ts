@@ -849,7 +849,16 @@ export const revokeSession = async (req: Request, res: Response, next: NextFunct
         { returnDocument: "after" }
       );
       if (currentSess) {
-        const { accessToken } = generateTokens(updatedUser._id.toString(), updatedUser.role, newVer);
+        const originalAuthTime =
+          typeof currentSess.authTime === "number"
+            ? currentSess.authTime
+            : Math.floor((currentSess.createdAt?.getTime?.() || 0) / 1000);
+        const { accessToken } = generateTokens(
+          updatedUser._id.toString(),
+          updatedUser.role,
+          newVer,
+          originalAuthTime
+        );
         res.cookie("accessToken", accessToken, accessTokenCookieOptions);
       }
     }
@@ -903,14 +912,26 @@ export const revokeOtherSessions = async (req: Request, res: Response, next: Nex
       { $set: { revokedAt: new Date() } }
     );
 
-    await Session.updateOne(
+    const currentSess = await Session.findOneAndUpdate(
       { userId, tokenHash: currentTokenHash, revokedAt: { $exists: false } },
-      { $set: { tokenVersion: user.tokenVersion } }
+      { $set: { tokenVersion: user.tokenVersion } },
+      { returnDocument: "after" }
     );
 
+    const originalAuthTime = currentSess
+      ? (typeof currentSess.authTime === "number"
+          ? currentSess.authTime
+          : Math.floor((currentSess.createdAt?.getTime?.() || 0) / 1000))
+      : (typeof (req as any).user?.authTime === "number" ? (req as any).user.authTime : 0);
+
     // Re-issue only the current device's access token with the bumped tokenVersion;
-    // keep the existing refresh token and Session row intact.
-    const { accessToken } = generateTokens(user._id.toString(), user.role, user.tokenVersion);
+    // preserve the original authTime so session rotation never bypasses recent-auth checks.
+    const { accessToken } = generateTokens(
+      user._id.toString(),
+      user.role,
+      user.tokenVersion,
+      originalAuthTime
+    );
     res.cookie("accessToken", accessToken, accessTokenCookieOptions);
 
     res.status(200).json({
@@ -1056,10 +1077,21 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
 
     user.name = cleanName;
     if (phone !== undefined) {
+      const currentCanonical = user.phone ? normalizeIndianPhone(user.phone) || user.phone : undefined;
+      const nextCanonical = cleanPhone ? normalizeIndianPhone(cleanPhone) || cleanPhone : undefined;
+      if (user.phoneVerified && nextCanonical !== currentCanonical) {
+        return next(
+          new AppError(
+            "Verified mobile numbers can only be changed through the WhatsApp OTP verification flow.",
+            403,
+            "VERIFIED_PHONE_PROTECTED"
+          )
+        );
+      }
       if (cleanPhone !== user.phone) {
         (user as any).phoneVerified = false;
+        user.phone = cleanPhone;
       }
-      user.phone = cleanPhone;
     }
     await user.save();
 
