@@ -350,6 +350,50 @@ async function runTests() {
       assert.equal(refusedUnknown.restored, 0);
       console.log('PASS: 6. Recovers ambiguous failed/pending writes via SHA-256 and refuses unknown remote hashes');
     }
+
+    // 9. Single-pass provenanceMap metadata embedding on <= thresholdBytes image (lossless/q92 without unnecessary lossy recompression)
+    {
+      const smallKey = 'samrat-fashion/products/small-no-xmp.webp';
+      const smallUrl = `https://pub-test.r2.dev/${smallKey}`;
+      const smallRaw = Buffer.alloc(64 * 64 * 3, 128);
+      const smallWebp = await sharp(smallRaw, { raw: { width: 64, height: 64, channels: 3 } })
+        .webp({ lossless: true })
+        .toBuffer();
+      assert.ok(smallWebp.length < thresholdBytes, 'fixture must be <= thresholdBytes');
+
+      const mock = createMockR2({
+        [smallKey]: { Body: smallWebp, ETag: '"orig-small-etag"', CacheControl: 'public, max-age=3600' },
+      });
+      const provDir = path.join(tmpRoot, 'prov-small');
+      const provSummary = await runOptimizer(
+        {
+          apply: true,
+          feedUrl: 'https://virasatclub.com/feeds/google-merchant.xml',
+          thresholdBytes,
+          backupDir: provDir,
+          bucket: 'test-bucket',
+          provenanceMap: { [smallUrl]: 'ai_model_real_product' },
+        },
+        { storage: mock.storage, fetchUrls: async () => [smallUrl] }
+      );
+      assert.equal(provSummary.errorCount, 0);
+      assert.equal(provSummary.results.length, 1);
+      assert.equal(provSummary.results[0].status, 'optimized');
+      const updated = mock.store.get(smallKey)!;
+      assert.ok(updated.Body.length <= thresholdBytes, 'updated small image stays within threshold');
+      const updatedMeta = await sharp(updated.Body).metadata();
+      assert.equal(updatedMeta.width, 64);
+      assert.equal(updatedMeta.height, 64);
+      const xmpStr = updatedMeta.xmp ? updatedMeta.xmp.toString('utf8') : '';
+      assert.ok(
+        xmpStr.includes('http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia'),
+        'expected IPTC trainedAlgorithmicMedia DigitalSourceType in XMP'
+      );
+      const rb = await runRollback(provSummary.manifestPath!, mock.storage, 'test-bucket', false);
+      assert.equal(rb.restored, 1);
+      assert.equal(sha256Hex(mock.store.get(smallKey)!.Body), sha256Hex(smallWebp));
+      console.log('PASS: 7. Single-pass provenanceMap metadata embedding on <= threshold image');
+    }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
