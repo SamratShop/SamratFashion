@@ -117,6 +117,9 @@
 
 ## 8. Final Production-Readiness Remediation (2026-12-13)
 
+**Starting commit:** `160ecedfdb0e4f896a1ebccc51e0b1cfd9f25cbb`  
+**Implementation commit:** `400807d337ecfcc2e92406c1d7ef95824edd932f`
+
 ### Confirmed and corrected findings
 
 | Finding | Severity | Resolution and evidence |
