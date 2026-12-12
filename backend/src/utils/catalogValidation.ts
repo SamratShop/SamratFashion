@@ -261,6 +261,7 @@ export const createProductSchema = z.object({
   defaultImageSourceType: imageSourceTypeSchema.optional(),
   imageProvenance: z.array(imageProvenanceSchema).optional(),
   productAccuracyVerified: z.boolean().optional(),
+  confirmFreshAccuracyVerification: z.boolean().optional(),
   specifications: z.object({
     pocketCount: z.string().max(100).optional(),
     closureType: z.string().max(100).optional(),

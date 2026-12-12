@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { extractDigitalSourceUriFromXmp } from '../utils/contentProvenance';
+import { extractAllDigitalSourceUrisFromXmp, getDigitalSourceUri, ImageSourceType } from '../utils/contentProvenance';
 
 const DEFAULT_CATALOG_API = 'https://virasatclub.com/api/catalog/merchant-feed';
 const DEFAULT_FEED_XML = 'https://virasatclub.com/feeds/google-merchant.xml';
@@ -13,9 +13,103 @@ export interface ComplianceProductReport {
   missingGender: boolean;
   missingMaterial: boolean;
   missingGoogleCategory: boolean;
+  totalUniqueImages: number;
   unclassifiedImages: number;
   missingDigitalSourceMetadataImages: number;
+  duplicateProvenanceCount: number;
+  staleProvenanceCount: number;
   conflictingClassifications: string[];
+}
+
+export function analyzeProductCompliance(
+  p: any,
+  imageDetails: { url: string; kb: number; digitalSourceUri: string | null }[]
+): ComplianceProductReport {
+  const productImages: string[] = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+  const variantImages: string[] = (Array.isArray(p.variants) ? p.variants : []).flatMap((v: any) =>
+    Array.isArray(v.images) ? v.images.filter(Boolean) : []
+  );
+  const allUniqueImages = [...new Set([...productImages, ...variantImages])];
+
+  const prodProvList: any[] = Array.isArray(p.imageProvenance) ? p.imageProvenance : [];
+  const variantProvLists: any[][] = (Array.isArray(p.variants) ? p.variants : []).map((v: any) =>
+    Array.isArray(v.imageProvenance) ? v.imageProvenance : []
+  );
+  const allProvEntries: any[] = [...prodProvList, ...variantProvLists.flat()];
+
+  let duplicateProvenanceCount = 0;
+  const checkDupes = (list: any[]) => {
+    const seen = new Set<string>();
+    for (const item of list) {
+      if (seen.has(item.url)) duplicateProvenanceCount++;
+      seen.add(item.url);
+    }
+  };
+  checkDupes(prodProvList);
+  for (const vList of variantProvLists) checkDupes(vList);
+
+  const staleProvenanceCount = allProvEntries.filter((prov) => !allUniqueImages.includes(prov.url)).length;
+
+  const byUrl = new Map<string, any>();
+  const conflicts: string[] = [];
+
+  for (const prov of allProvEntries) {
+    const existing = byUrl.get(prov.url);
+    if (existing && existing.sourceType !== prov.sourceType) {
+      conflicts.push(
+        `Image ${prov.url.split('/').pop()} has conflicting classifications (${existing.sourceType} vs ${prov.sourceType})`
+      );
+    }
+    byUrl.set(prov.url, prov);
+
+    const expectedUri = getDigitalSourceUri(prov.sourceType as ImageSourceType);
+    if (prov.digitalSourceTypeUri && expectedUri && prov.digitalSourceTypeUri !== expectedUri) {
+      conflicts.push(
+        `Image ${prov.url.split('/').pop()} has stored URI ${prov.digitalSourceTypeUri} mismatching ${prov.sourceType}`
+      );
+    }
+    if (prov.sourceType === 'unknown' && prov.metadataVerified) {
+      conflicts.push(`Image ${prov.url.split('/').pop()} is unclassified but marked metadataVerified=true`);
+    }
+
+    const d = imageDetails.find((x) => x.url === prov.url);
+    if (d?.digitalSourceUri && expectedUri && d.digitalSourceUri !== expectedUri) {
+      conflicts.push(
+        `Image ${prov.url.split('/').pop()} has embedded ${d.digitalSourceUri} conflicting with admin ${expectedUri}`
+      );
+    }
+  }
+
+  if (p.aiGeneratedImages && allProvEntries.some((x) => x.sourceType === 'original_photo')) {
+    conflicts.push('Product has aiGeneratedImages=true while some images are marked original_photo');
+  }
+
+  const unclassifiedImages = allUniqueImages.filter((u) => {
+    const prov = byUrl.get(u);
+    return !prov || !prov.sourceType || prov.sourceType === 'unknown';
+  }).length;
+
+  const missingDigitalSourceMetadataImages = allUniqueImages.filter((u) => {
+    const d = imageDetails.find((x) => x.url === u);
+    return !d?.digitalSourceUri;
+  }).length;
+
+  return {
+    slug: p.slug,
+    name: p.name,
+    titleSourceType: p.titleSourceType || 'unknown',
+    descriptionSourceType: p.descriptionSourceType || 'unknown',
+    productAccuracyVerified: Boolean(p.productAccuracyVerified),
+    missingGender: !p.gender || p.gender === 'UNISEX',
+    missingMaterial: !p.material && !p.fabric,
+    missingGoogleCategory: !p.googleProductCategory && !p.categoryId?.googleProductCategory,
+    totalUniqueImages: allUniqueImages.length,
+    unclassifiedImages,
+    missingDigitalSourceMetadataImages,
+    duplicateProvenanceCount,
+    staleProvenanceCount,
+    conflictingClassifications: [...new Set(conflicts)],
+  };
 }
 
 export async function runLiveReadOnlyComplianceAudit(
@@ -46,53 +140,14 @@ export async function runLiveReadOnlyComplianceAudit(
     const r = await fetch(url);
     const buf = Buffer.from(await r.arrayBuffer());
     const meta = await sharp(buf).metadata();
-    const uri = extractDigitalSourceUriFromXmp(meta.xmp);
+    const uris = extractAllDigitalSourceUrisFromXmp(meta.xmp);
+    const uri = uris.length > 0 ? uris[0] : null;
     if (buf.length > 400 * 1024) oversizedCount++;
     if (!uri) missingDigitalSourceCount++;
     imageDetails.push({ url, kb: Math.round(buf.length / 1024), digitalSourceUri: uri });
   }
 
-  const productReports: ComplianceProductReport[] = products.map((p: any) => {
-    const provList: any[] = Array.isArray(p.imageProvenance) ? p.imageProvenance : [];
-    const allProductImages: string[] = Array.isArray(p.images) ? p.images : [];
-    const unclassifiedImages = allProductImages.filter(
-      (u) => !provList.find((x) => x.url === u && x.sourceType && x.sourceType !== 'unknown')
-    ).length;
-
-    const conflicts: string[] = [];
-    if (p.aiGeneratedImages && provList.some((x) => x.sourceType === 'original_photo')) {
-      conflicts.push('Product has aiGeneratedImages=true while some images are marked original_photo');
-    }
-    for (const prov of provList) {
-      const d = imageDetails.find((x) => x.url === prov.url);
-      if (
-        d?.digitalSourceUri &&
-        prov.digitalSourceTypeUri &&
-        d.digitalSourceUri !== prov.digitalSourceTypeUri
-      ) {
-        conflicts.push(
-          `Image ${prov.url.split('/').pop()} has embedded ${d.digitalSourceUri} conflicting with admin ${prov.digitalSourceTypeUri}`
-        );
-      }
-    }
-
-    return {
-      slug: p.slug,
-      name: p.name,
-      titleSourceType: p.titleSourceType || 'unknown',
-      descriptionSourceType: p.descriptionSourceType || 'unknown',
-      productAccuracyVerified: Boolean(p.productAccuracyVerified),
-      missingGender: !p.gender || p.gender === 'UNISEX',
-      missingMaterial: !p.material && !p.fabric,
-      missingGoogleCategory: !p.googleProductCategory && !p.categoryId?.googleProductCategory,
-      unclassifiedImages,
-      missingDigitalSourceMetadataImages: allProductImages.filter((u) => {
-        const d = imageDetails.find((x) => x.url === u);
-        return !d?.digitalSourceUri;
-      }).length,
-      conflictingClassifications: conflicts,
-    };
-  });
+  const productReports = products.map((p: any) => analyzeProductCompliance(p, imageDetails));
 
   return {
     productCount: products.length,

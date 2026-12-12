@@ -598,7 +598,9 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
       ...(data.variants ?? existingProduct.variants ?? []).flatMap((v: any) => v.images || []),
     ]);
     const hasNewOrReplacedImage = [...nextImgSet].some((u) => !prevImgSet.has(u));
-    if (hasNewOrReplacedImage && data.productAccuracyVerified === undefined) {
+    const confirmFresh = Boolean((data as any).confirmFreshAccuracyVerification);
+    delete (data as any).confirmFreshAccuracyVerification;
+    if (hasNewOrReplacedImage && !confirmFresh) {
       data.productAccuracyVerified = false;
     }
 

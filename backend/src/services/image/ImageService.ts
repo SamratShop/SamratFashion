@@ -8,6 +8,7 @@ import { isPrivateUploadId, normalizeUploadRelativePath } from '../../utils/uplo
 import { isStrictProductionOrStaging } from '../../config/env';
 import {
   buildXmpWithDigitalSource,
+  extractAllDigitalSourceUrisFromXmp,
   extractDigitalSourceUriFromXmp,
   getDigitalSourceUri,
   ImageSourceType,
@@ -52,7 +53,8 @@ export class ImageService {
    */
   private static async optimizeAdminUpload(
     file: string | Buffer,
-    imageSourceType?: ImageSourceType
+    imageSourceType?: ImageSourceType,
+    allowOverwriteConflict = false
   ): Promise<{ buffer: string | Buffer; metadataVerified: boolean; digitalSourceTypeUri?: string }> {
     const expectedUri = getDigitalSourceUri(imageSourceType);
     if (!Buffer.isBuffer(file)) {
@@ -67,7 +69,9 @@ export class ImageService {
         .keepMetadata();
 
       if (expectedUri) {
-        const xmpPacket = buildXmpWithDigitalSource(expectedUri, origMeta.xmp);
+        const xmpPacket = buildXmpWithDigitalSource(expectedUri, origMeta.xmp, {
+          allowOverwriteConflict,
+        });
         pipeline = pipeline.withXmp(xmpPacket);
       }
 
@@ -79,13 +83,14 @@ export class ImageService {
       }
 
       const outMeta = await sharp(outBuf).metadata();
-      const actualUri = extractDigitalSourceUriFromXmp(outMeta.xmp);
-      let metadataVerified = Boolean(actualUri);
+      const allUris = extractAllDigitalSourceUrisFromXmp(outMeta.xmp);
+      const actualUri = allUris.length > 0 ? allUris[0] : null;
+      let metadataVerified = allUris.length === 1;
 
       if (expectedUri) {
-        if (actualUri !== expectedUri) {
+        if (allUris.length !== 1 || actualUri !== expectedUri) {
           throw new Error(
-            `IPTC DigitalSourceType read-back verification failed: expected ${expectedUri}, got ${actualUri || 'none'}`
+            `IPTC DigitalSourceType read-back verification failed: expected single ${expectedUri}, got [${allUris.join(', ')}]`
           );
         }
         metadataVerified = true;
@@ -127,9 +132,13 @@ export class ImageService {
   public static async uploadProductImage(
     file: string | Buffer,
     productId?: string,
-    options?: { imageSourceType?: ImageSourceType }
+    options?: { imageSourceType?: ImageSourceType; allowOverwriteConflict?: boolean }
   ): Promise<ImageUploadResult> {
-    const optimized = await this.optimizeAdminUpload(file, options?.imageSourceType);
+    const optimized = await this.optimizeAdminUpload(
+      file,
+      options?.imageSourceType,
+      Boolean(options?.allowOverwriteConflict)
+    );
     const optimizedFile = optimized.buffer;
     const folder = this.getAssetFolder('products');
     try {

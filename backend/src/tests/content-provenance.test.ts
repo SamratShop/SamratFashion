@@ -4,9 +4,11 @@ import { ImageService } from '../services/image/ImageService';
 import { IImageStorageProvider, ImageUploadResult } from '../services/image/IImageStorageProvider';
 import {
   buildXmpWithDigitalSource,
+  extractAllDigitalSourceUrisFromXmp,
   extractDigitalSourceUriFromXmp,
   IPTC_DIGITAL_SOURCE_URIS,
 } from '../utils/contentProvenance';
+import { analyzeProductCompliance } from '../scripts/auditCatalogCompliance';
 
 async function makeTestPngBuffer(withExistingXmp = false): Promise<Buffer> {
   let p = sharp({
@@ -93,13 +95,75 @@ async function runTests() {
     assert.equal(extractDigitalSourceUriFromXmp(outMeta4.xmp), null);
     console.log('PASS: 4. Unclassified upload does not fabricate DigitalSourceType');
 
-    // 5. buildXmpWithDigitalSource replaces existing DigitalSourceType cleanly
+    // 5. buildXmpWithDigitalSource fails closed on conflicting DigitalSourceType unless allowOverwriteConflict=true
+    const origXmpBuf = Buffer.from(buildXmpWithDigitalSource(IPTC_DIGITAL_SOURCE_URIS.original_photo), 'utf8');
+    assert.throws(
+      () => buildXmpWithDigitalSource(IPTC_DIGITAL_SOURCE_URIS.ai_edited_composite, origXmpBuf),
+      /Conflicting existing IPTC DigitalSourceType/
+    );
     const updated = buildXmpWithDigitalSource(
       IPTC_DIGITAL_SOURCE_URIS.ai_edited_composite,
-      Buffer.from(buildXmpWithDigitalSource(IPTC_DIGITAL_SOURCE_URIS.original_photo), 'utf8')
+      origXmpBuf,
+      { allowOverwriteConflict: true }
     );
-    assert.equal(extractDigitalSourceUriFromXmp(Buffer.from(updated, 'utf8')), IPTC_DIGITAL_SOURCE_URIS.ai_edited_composite);
-    console.log('PASS: 5. XMP DigitalSourceType updates cleanly without duplication');
+    const urisAfterUpdate = extractAllDigitalSourceUrisFromXmp(Buffer.from(updated, 'utf8'));
+    assert.equal(urisAfterUpdate.length, 1);
+    assert.equal(urisAfterUpdate[0], IPTC_DIGITAL_SOURCE_URIS.ai_edited_composite);
+    console.log('PASS: 5. Conflicting XMP fails closed by default and deduplicates when explicitly overwritten');
+
+    // 6. Namespace-aware XMP parsing (custom prefix + rdf:resource) & uploadProductImage fail-closed conflict
+    const customNsXmp = Buffer.from(
+      `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:iptcX="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"><iptcX:DigitalSourceType rdf:resource="${IPTC_DIGITAL_SOURCE_URIS.original_photo}"/></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`,
+      'utf8'
+    );
+    assert.equal(extractDigitalSourceUriFromXmp(customNsXmp), IPTC_DIGITAL_SOURCE_URIS.original_photo);
+    const conflictPng = await sharp({
+      create: { width: 200, height: 200, channels: 3, background: { r: 50, g: 50, b: 50 } },
+    })
+      .withXmp(customNsXmp.toString('utf8'))
+      .png()
+      .toBuffer();
+    await assert.rejects(
+      () =>
+        ImageService.uploadProductImage(conflictPng, undefined, {
+          imageSourceType: 'ai_model_real_product',
+        }),
+      /Conflicting existing IPTC DigitalSourceType/
+    );
+    console.log('PASS: 6. Namespace-aware XMP parsing & uploadProductImage fail-closed conflict guard');
+
+    // 7. analyzeProductCompliance catches variant unclassified, duplicate, stale, and conflicting records
+    const report = analyzeProductCompliance(
+      {
+        slug: 'comp-test',
+        name: 'Compliance Test',
+        images: ['https://cdn.example.com/p1.webp'],
+        imageProvenance: [
+          { url: 'https://cdn.example.com/p1.webp', sourceType: 'original_photo', digitalSourceTypeUri: IPTC_DIGITAL_SOURCE_URIS.original_photo },
+          { url: 'https://cdn.example.com/p1.webp', sourceType: 'original_photo' },
+          { url: 'https://cdn.example.com/stale.webp', sourceType: 'unknown', metadataVerified: true },
+        ],
+        variants: [
+          {
+            images: ['https://cdn.example.com/v1.webp'],
+            imageProvenance: [
+              { url: 'https://cdn.example.com/p1.webp', sourceType: 'ai_model_real_product' },
+            ],
+          },
+        ],
+      },
+      [
+        { url: 'https://cdn.example.com/p1.webp', kb: 80, digitalSourceUri: IPTC_DIGITAL_SOURCE_URIS.ai_model_real_product },
+        { url: 'https://cdn.example.com/v1.webp', kb: 70, digitalSourceUri: null },
+      ]
+    );
+    assert.equal(report.totalUniqueImages, 2);
+    assert.equal(report.unclassifiedImages, 1);
+    assert.equal(report.missingDigitalSourceMetadataImages, 1);
+    assert.equal(report.duplicateProvenanceCount, 1);
+    assert.equal(report.staleProvenanceCount, 1);
+    assert.ok(report.conflictingClassifications.length >= 2);
+    console.log('PASS: 7. analyzeProductCompliance detects variant, duplicate, stale, and conflicting records');
   } finally {
     ImageService.resetProvider();
   }
