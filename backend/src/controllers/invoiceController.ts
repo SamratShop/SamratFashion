@@ -152,22 +152,23 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
   }
 
   // 5. Generate consecutive Financial-Year document number (<= 16 chars per CGST Rule 46/49)
+  // Format: SFI-26-27-000001 (Tax Invoice), SFB-26-27-000001 (Bill of Supply), SFM-26-27-000001 (Commercial Bill)
   const useFySeries = gstCfg?.documentNumbering?.useFinancialYearSeries ?? true;
   let invoiceNumber: string;
   if (useFySeries) {
     const rawPrefix =
       documentType === 'BILL_OF_SUPPLY'
-        ? gstCfg?.documentNumbering?.billOfSupplyPrefix || 'SFBOS'
+        ? gstCfg?.documentNumbering?.billOfSupplyPrefix || 'SFB'
         : documentType === 'COMMERCIAL_BILL'
-        ? 'SFCM'
-        : gstCfg?.documentNumbering?.invoicePrefix || 'SFINV';
-    const prefix = rawPrefix.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 5);
+        ? 'SFM'
+        : gstCfg?.documentNumbering?.invoicePrefix || 'SFI';
+    const prefix = rawPrefix.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 3);
     const counterKey = `${documentType}_FY_${fy.shortCode}`;
     const existingForFy = await Invoice.countDocuments({
-      invoiceNumber: new RegExp(`^${prefix}/${fy.shortCode}/`),
+      invoiceNumber: new RegExp(`^${prefix}-${fy.fyLabel}-`),
     });
     const seq = await incrementCounter(counterKey, existingForFy);
-    invoiceNumber = `${prefix}/${fy.shortCode}/${String(seq).padStart(5, '0')}`;
+    invoiceNumber = `${prefix}-${fy.fyLabel}-${String(seq).padStart(6, '0')}`;
   } else {
     const year = new Date().getFullYear();
     const existingForYear = await Invoice.countDocuments({

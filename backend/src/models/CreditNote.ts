@@ -130,13 +130,13 @@ export async function generateCreditNoteNumber(
 ): Promise<string> {
   const fy = getIndianFinancialYear(issueDate);
   const defaultPrefix =
-    docType === 'DEBIT_NOTE' ? 'SFDN' : docType === 'COMMERCIAL_ADJUSTMENT' ? 'SFCA' : 'SFCN';
-  const prefix = (customPrefix || defaultPrefix).replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 5);
+    docType === 'DEBIT_NOTE' ? 'SFD' : docType === 'COMMERCIAL_ADJUSTMENT' ? 'SFA' : 'SFC';
+  const prefix = (customPrefix || defaultPrefix).replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 3);
   const counterKey = `${docType}_FY_${fy.shortCode}`;
   const existing = await CreditNote.countDocuments({
-    creditNoteNumber: new RegExp(`^${prefix}/${fy.shortCode}/`),
+    creditNoteNumber: new RegExp(`^${prefix}-${fy.fyLabel}-`),
   });
   const seq = await incrementCounter(counterKey, existing);
-  // Format: SFCN/2627/00001 (<= 16 chars max per CGST Rule 53)
-  return `${prefix}/${fy.shortCode}/${String(seq).padStart(5, '0')}`;
+  // Format: SFC-26-27-000001 (16 chars max per CGST Rule 53)
+  return `${prefix}-${fy.fyLabel}-${String(seq).padStart(6, '0')}`;
 }

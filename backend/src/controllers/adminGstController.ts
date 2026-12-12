@@ -80,11 +80,11 @@ const gstSettingsBodySchema = z.object({
     .optional(),
   documentNumbering: z
     .object({
-      invoicePrefix: z.string().trim().max(8).default('SFINV'),
-      billOfSupplyPrefix: z.string().trim().max(8).default('SFBOS'),
-      creditNotePrefix: z.string().trim().max(8).default('SFCN'),
-      debitNotePrefix: z.string().trim().max(8).default('SFDN'),
-      commercialNotePrefix: z.string().trim().max(8).default('SFCA'),
+      invoicePrefix: z.string().trim().max(3).default('SFI'),
+      billOfSupplyPrefix: z.string().trim().max(3).default('SFB'),
+      creditNotePrefix: z.string().trim().max(3).default('SFC'),
+      debitNotePrefix: z.string().trim().max(3).default('SFD'),
+      commercialNotePrefix: z.string().trim().max(3).default('SFA'),
       useFinancialYearSeries: z.boolean().default(true),
     })
     .optional(),

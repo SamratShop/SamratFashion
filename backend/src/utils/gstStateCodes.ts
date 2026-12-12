@@ -172,6 +172,7 @@ export function validateGstin(
  */
 export function getIndianFinancialYear(date: Date = new Date()): {
   financialYear: string;
+  fyLabel: string;
   shortCode: string;
   startYear: number;
   endYear: number;
@@ -188,9 +189,10 @@ export function getIndianFinancialYear(date: Date = new Date()): {
   const startYear = istMonth >= 4 ? istYear : istYear - 1;
   const endYear = startYear + 1;
   const financialYear = `${startYear}-${String(endYear).slice(-2)}`;
+  const fyLabel = `${String(startYear).slice(-2)}-${String(endYear).slice(-2)}`;
   const shortCode = `${String(startYear).slice(-2)}${String(endYear).slice(-2)}`;
 
-  return { financialYear, shortCode, startYear, endYear, istYear, istMonth, istDay };
+  return { financialYear, fyLabel, shortCode, startYear, endYear, istYear, istMonth, istDay };
 }
 
 /**

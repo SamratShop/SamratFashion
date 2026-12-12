@@ -35,7 +35,7 @@
   - Pre-supply/at-supply discounts recorded on the invoice are excluded (Sec 15(3)(a)).
   - Incidental shipping/packing charged up to delivery forms part of composite supply (Sec 15(2)(c)).
 - **Document Numbering & Credit Notes (CGST Rules 46, 49, 53 & Section 34):**
-  - Consecutive serial number **≤ 16 characters**, unique per financial year (`SFINV/2627/00001`, `SFBOS/2627/00001`, `SFCN/2627/00001`).
+  - Consecutive serial number **≤ 16 characters**, unique per financial year (`SFI-26-27-000001`, `SFB-26-27-000001`, `SFC-26-27-000001`).
   - Rule 46 HSN digits: 4-digit mandatory for B2B (≤ ₹5 Cr turnover); 6-digit mandatory for all B2B & B2C (> ₹5 Cr turnover).
   - Sec 34(2): Credit note GST output-tax reduction eligible only if issued on/before **30th November** following the end of the FY of supply.
 
