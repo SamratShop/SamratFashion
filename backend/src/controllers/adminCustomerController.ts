@@ -6,6 +6,7 @@ import { Order } from '../models/Order';
 import { Address } from '../models/Address';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
+import { emergencyRecoverPhoneOnlyAccount } from '../services/emergencyPhoneRecoveryService';
 
 interface AuthRequest extends Request {
   user?: {
@@ -28,6 +29,46 @@ export function sanitizeCsvCell(value: unknown): string {
 }
 
 
+
+export const emergencyRecoverCustomerAccount = async (req: AuthRequest, res: Response) => {
+  try {
+    const actorId = req.user?.id;
+    const actorRole = req.user?.role;
+    if (!actorId || !actorRole) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
+
+    const { verifiedPhone, verifiedOrderNumber, ownershipEvidence, reason, newEmail, newPassword } =
+      req.body || {};
+
+    const result = await emergencyRecoverPhoneOnlyAccount({
+      userId: String(req.params.id || ''),
+      verifiedPhone,
+      verifiedOrderNumber,
+      ownershipEvidence,
+      reason,
+      newEmail,
+      newPassword,
+      actorId,
+      actorRole,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Emergency customer account recovery completed.',
+      data: result,
+    });
+  } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+    }
+    res.status(500).json({ success: false, message: 'Emergency recovery failed' });
+  }
+};
 
 export const getCustomers = async (req: AuthRequest, res: Response) => {
   try {

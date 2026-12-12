@@ -27,7 +27,8 @@ import {
   getCustomers,
   exportCustomersCSV,
   getCustomerById,
-  updateCustomerStatus
+  updateCustomerStatus,
+  emergencyRecoverCustomerAccount
 } from '../controllers/adminCustomerController';
 import { initiateRefund, getOrderRefunds, syncOrderRefunds, settleOfflineOrderRefund } from '../controllers/refundController';
 import { 
@@ -172,6 +173,7 @@ router.get('/customers/export', requirePermission('customers', 'view'), exportCu
 router.get('/customers', requirePermission('customers', 'view'), getCustomers);
 router.get('/customers/:id', requirePermission('customers', 'view'), getCustomerById);
 router.patch('/customers/:id/status', requirePermission('customers', 'manage', 'canSuspendUsers'), updateCustomerStatus);
+router.post('/customers/:id/emergency-recovery', requirePermission('customers', 'manage'), emergencyRecoverCustomerAccount);
 
 // Coupons (Admin)
 router.get('/coupons', requirePermission('coupons', 'view'), adminCouponController.getAdminCoupons);

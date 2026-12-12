@@ -92,9 +92,14 @@ export const sha256Hex = (value: string) => crypto.createHash("sha256").update(v
 export const hashOtp = (otp: string): string =>
   crypto.createHmac("sha256", getJwtAccessSecret()).update(otp).digest("hex");
 
-const generateTokens = (userId: string, role: string, tokenVersion = 0) => {
+const generateTokens = (
+  userId: string,
+  role: string,
+  tokenVersion = 0,
+  authTime = Math.floor(Date.now() / 1000)
+) => {
   const accessToken = jwt.sign(
-    { sub: userId, role, tokenVersion },
+    { sub: userId, role, tokenVersion, authTime },
     getJwtAccessSecret(),
     { expiresIn: ACCESS_TOKEN_EXPIRES_IN }
   );
@@ -107,7 +112,8 @@ const createRefreshSession = async (
   refreshToken: string,
   familyId: string | undefined,
   req: Request,
-  tokenVersion = 0
+  tokenVersion = 0,
+  authTime = Math.floor(Date.now() / 1000)
 ) => {
   const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
@@ -118,6 +124,7 @@ const createRefreshSession = async (
     tokenHash: sha256Hex(refreshToken),
     familyId,
     tokenVersion,
+    authTime,
     expiresAt,
     lastUsedAt: new Date(),
     userAgent: req.headers["user-agent"],
@@ -605,8 +612,24 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
     }
 
     const currentTokenVersion = user.tokenVersion || 0;
-    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user._id.toString(), user.role, currentTokenVersion);
-    await createRefreshSession(user._id, newRefreshToken, session.familyId, req, currentTokenVersion);
+    const originalAuthTime =
+      typeof session.authTime === "number"
+        ? session.authTime
+        : Math.floor((session.createdAt?.getTime?.() || 0) / 1000);
+    const { accessToken, refreshToken: newRefreshToken } = generateTokens(
+      user._id.toString(),
+      user.role,
+      currentTokenVersion,
+      originalAuthTime
+    );
+    await createRefreshSession(
+      user._id,
+      newRefreshToken,
+      session.familyId,
+      req,
+      currentTokenVersion,
+      originalAuthTime
+    );
 
     res.cookie("accessToken", accessToken, accessTokenCookieOptions);
     res.cookie("refreshToken", newRefreshToken, refreshTokenCookieOptions);
@@ -1888,8 +1911,8 @@ export const verifyPhoneOtp = async (req: Request, res: Response, next: NextFunc
 const RECENT_AUTH_WINDOW_SECONDS = 15 * 60;
 
 const assertRecentAuth = (req: Request, message: string) => {
-  const issuedAt = (req as any).user?.tokenIssuedAt;
-  if (typeof issuedAt !== "number" || Math.floor(Date.now() / 1000) - issuedAt > RECENT_AUTH_WINDOW_SECONDS) {
+  const authTime = (req as any).user?.authTime;
+  if (typeof authTime !== "number" || Math.floor(Date.now() / 1000) - authTime > RECENT_AUTH_WINDOW_SECONDS) {
     throw new AppError(message, 401, "RECENT_AUTH_REQUIRED");
   }
 };

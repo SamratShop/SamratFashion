@@ -15,6 +15,7 @@
     "verify-db-tx": "tsc && node dist/scripts/verifyDatabaseTransactions.js",
     "migrate:coupon-indexes": "tsc && node dist/scripts/migrateCouponUsageIndexes.js",
     "check:offline-refund-dups": "tsc && node dist/scripts/checkDuplicateOfflineRefundRefs.js",
+    "audit:phone-otp": "tsc && node dist/scripts/auditPhoneOtpReadiness.js",
     "sync:images:dry-run": "tsc && node dist/scripts/syncCloudinaryToR2.js --dry-run",
     "sync:images": "tsc && node dist/scripts/syncCloudinaryToR2.js",
     "seed": "ts-node src/seeder.ts",

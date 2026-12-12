@@ -8,6 +8,7 @@ interface JwtPayload {
   sub: string;
   role: string;
   tokenVersion?: number;
+  authTime?: number;
   iat: number;
   exp: number;
 }
@@ -94,6 +95,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       emailVerified: Boolean(user.emailVerified),
       phoneVerified: Boolean(user.phoneVerified),
       customRoleId: (user as any).customRoleId || null,
+      authTime: typeof decoded.authTime === "number" ? decoded.authTime : undefined,
       tokenIssuedAt: decoded.iat,
     };
 
