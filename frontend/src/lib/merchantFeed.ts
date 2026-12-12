@@ -5,6 +5,7 @@ import {
   computeEffectiveMerchantPricing,
 } from "./seo.ts";
 import { translateCloudinaryUrlToR2 } from "./imageUtils.ts";
+import type { ImageProvenanceEntry, ImageSourceType, TextSourceType } from "./contentProvenance.ts";
 
 export interface MerchantFeedCategory {
   _id?: string;
@@ -26,6 +27,7 @@ export interface MerchantFeedVariant {
   stock?: number;
   additionalPrice?: number;
   images?: string[];
+  imageProvenance?: ImageProvenanceEntry[];
   isAvailable?: boolean;
 }
 
@@ -53,6 +55,11 @@ export interface MerchantFeedProduct {
   googleProductCategory?: string;
   productType?: string;
   weightGrams?: number;
+  titleSourceType?: TextSourceType;
+  descriptionSourceType?: TextSourceType;
+  defaultImageSourceType?: ImageSourceType;
+  imageProvenance?: ImageProvenanceEntry[];
+  productAccuracyVerified?: boolean;
   variants?: MerchantFeedVariant[];
 }
 
@@ -247,12 +254,31 @@ export function buildGoogleMerchantXml(
       const mpn = variant.mpn?.trim();
       const identifierExists = Boolean(gtin || mpn) ? "yes" : "no";
 
+      const isAiTitle = product.titleSourceType === "ai_generated";
+      const isAiDescription = product.descriptionSourceType === "ai_generated";
+      const titleLines = isAiTitle
+        ? [
+            "      <g:structured_title>",
+            "        <g:digital_source_type>trained_algorithmic_media</g:digital_source_type>",
+            `        <g:content>${escapeXml(itemTitle)}</g:content>`,
+            "      </g:structured_title>",
+          ]
+        : [`      <g:title>${escapeXml(itemTitle)}</g:title>`];
+      const descriptionLines = isAiDescription
+        ? [
+            "      <g:structured_description>",
+            "        <g:digital_source_type>trained_algorithmic_media</g:digital_source_type>",
+            `        <g:content>${escapeXml(baseDescription.slice(0, 5000))}</g:content>`,
+            "      </g:structured_description>",
+          ]
+        : [`      <g:description>${escapeXml(baseDescription.slice(0, 5000))}</g:description>`];
+
       const lines: string[] = [
         "    <item>",
         `      <g:id>${escapeXml(sku)}</g:id>`,
         `      <g:item_group_id>${escapeXml(groupId)}</g:item_group_id>`,
-        `      <g:title>${escapeXml(itemTitle)}</g:title>`,
-        `      <g:description>${escapeXml(baseDescription.slice(0, 5000))}</g:description>`,
+        ...titleLines,
+        ...descriptionLines,
         `      <g:link>${escapeXml(link)}</g:link>`,
         `      <g:image_link>${escapeXml(primaryImage)}</g:image_link>`,
         ...additionalImages.map(

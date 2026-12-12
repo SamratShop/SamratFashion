@@ -499,3 +499,81 @@ test("ShopCatalogLayout renders semantic h1 and next.config.ts protects auth res
     assert.ok(nextConfig.includes(`source: "${route}"`), `next.config.ts must include X-Robots-Tag rule for ${route}`);
   }
 });
+
+test("buildGoogleMerchantXml emits structured_title/structured_description for AI text and standard tags for human/unknown", () => {
+  const xmlRes = buildGoogleMerchantXml(
+    [
+      {
+        _id: "grp-ai-text",
+        name: "AI Assisted Nehru Jacket",
+        slug: "ai-assisted-nehru-jacket",
+        description: "Crafted woven jacket",
+        images: ["https://cdn.virasatclub.com/ai.webp"],
+        basePrice: 1299,
+        titleSourceType: "ai_generated",
+        descriptionSourceType: "ai_generated",
+        status: "ACTIVE",
+        variants: [{ sku: "AI-1", color: "Black", size: "M", stock: 4, isAvailable: true }],
+      },
+      {
+        _id: "grp-human-text",
+        name: "Human Copy Jacket",
+        slug: "human-copy-jacket",
+        description: "Written by human copywriter",
+        images: ["https://cdn.virasatclub.com/human.webp"],
+        basePrice: 1199,
+        titleSourceType: "human",
+        descriptionSourceType: "unknown",
+        status: "ACTIVE",
+        variants: [{ sku: "HM-1", color: "Navy", size: "L", stock: 2, isAvailable: true }],
+      },
+    ],
+    { freeShippingThreshold: 999, standardShippingFee: 99 }
+  );
+
+  assert.strictEqual(xmlRes.itemCount, 2);
+  // Item 1 has structured_title & structured_description with trained_algorithmic_media and no standard title/description
+  assert.ok(xmlRes.xml.includes("<g:structured_title>"));
+  assert.ok(xmlRes.xml.includes("<g:structured_description>"));
+  assert.ok(xmlRes.xml.includes("<g:digital_source_type>trained_algorithmic_media</g:digital_source_type>"));
+  assert.strictEqual((xmlRes.xml.match(/<g:title>/g) || []).length, 1);
+  assert.strictEqual((xmlRes.xml.match(/<g:description>/g) || []).length, 1);
+});
+
+test("buildGoogleMerchantXml handles independent AI title vs human description and vice versa", () => {
+  const xmlRes = buildGoogleMerchantXml(
+    [
+      {
+        _id: "grp-title-only-ai",
+        name: "AI Title Jacket",
+        slug: "ai-title-jacket",
+        description: "Human written description",
+        images: ["https://cdn.virasatclub.com/t1.webp"],
+        basePrice: 999,
+        titleSourceType: "ai_generated",
+        descriptionSourceType: "human",
+        status: "ACTIVE",
+        variants: [{ sku: "AT-1", color: "Black", size: "M", stock: 2, isAvailable: true }],
+      },
+      {
+        _id: "grp-desc-only-ai",
+        name: "Human Title Jacket",
+        slug: "human-title-jacket",
+        description: "AI generated description",
+        images: ["https://cdn.virasatclub.com/t2.webp"],
+        basePrice: 1099,
+        titleSourceType: "human",
+        descriptionSourceType: "ai_generated",
+        status: "ACTIVE",
+        variants: [{ sku: "AD-1", color: "Navy", size: "L", stock: 3, isAvailable: true }],
+      },
+    ],
+    { freeShippingThreshold: 999, standardShippingFee: 99 }
+  );
+
+  assert.strictEqual(xmlRes.itemCount, 2);
+  assert.strictEqual((xmlRes.xml.match(/<g:structured_title>/g) || []).length, 1);
+  assert.strictEqual((xmlRes.xml.match(/<g:title>/g) || []).length, 1);
+  assert.strictEqual((xmlRes.xml.match(/<g:structured_description>/g) || []).length, 1);
+  assert.strictEqual((xmlRes.xml.match(/<g:description>/g) || []).length, 1);
+});

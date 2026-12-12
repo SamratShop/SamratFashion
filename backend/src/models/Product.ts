@@ -1,5 +1,12 @@
 import mongoose, { Document, Schema } from "mongoose";
 import { findDuplicateSkus, normalizeSku } from "../utils/skuFormat";
+import {
+  ImageProvenanceEntry,
+  ImageSourceType,
+  IMAGE_SOURCE_TYPES,
+  TextSourceType,
+  TEXT_SOURCE_TYPES,
+} from "../utils/contentProvenance";
 
 export enum ProductStatus {
   DRAFT = "DRAFT",
@@ -76,6 +83,7 @@ export interface IProductVariant {
   images: string[];
   imageAlts?: string[];
   aiGeneratedImages?: boolean;
+  imageProvenance?: ImageProvenanceEntry[];
   isAvailable: boolean;
   recentTxIds?: mongoose.Types.ObjectId[];
   pendingTxIds?: mongoose.Types.ObjectId[];
@@ -135,6 +143,11 @@ export interface IProduct extends Document {
   weightGrams?: number;
   imageAlts?: string[];
   aiGeneratedImages?: boolean;
+  titleSourceType?: TextSourceType;
+  descriptionSourceType?: TextSourceType;
+  defaultImageSourceType?: ImageSourceType;
+  imageProvenance?: ImageProvenanceEntry[];
+  productAccuracyVerified?: boolean;
   specifications?: IProductSpecifications;
   careInstructions?: string[];
   printTypes?: ProductPrintType[]; // Legacy/General print types enum
@@ -154,6 +167,18 @@ export interface IProduct extends Document {
   updatedAt: Date;
 }
 
+const imageProvenanceSchema = new Schema<ImageProvenanceEntry>(
+  {
+    url: { type: String, required: true, trim: true },
+    sourceType: { type: String, enum: IMAGE_SOURCE_TYPES, default: "unknown" },
+    digitalSourceTypeUri: { type: String, trim: true },
+    metadataVerified: { type: Boolean, default: false },
+    productAccuracyVerified: { type: Boolean, default: false },
+    verifiedAt: { type: String, trim: true },
+  },
+  { _id: false }
+);
+
 const productVariantSchema = new Schema<IProductVariant>({
   size: { type: String, trim: true },
   color: { type: String, trim: true },
@@ -169,6 +194,7 @@ const productVariantSchema = new Schema<IProductVariant>({
   images: [{ type: String }],
   imageAlts: [{ type: String, trim: true }],
   aiGeneratedImages: { type: Boolean, default: false },
+  imageProvenance: { type: [imageProvenanceSchema], default: [] },
   isAvailable: { type: Boolean, default: true },
   recentTxIds: [{ type: Schema.Types.ObjectId, ref: 'InventoryTransaction' }],
   pendingTxIds: [{ type: Schema.Types.ObjectId, ref: 'InventoryTransaction' }],
@@ -228,6 +254,11 @@ const productSchema = new Schema<IProduct>(
     weightGrams: { type: Number, min: 0 },
     imageAlts: [{ type: String, trim: true }],
     aiGeneratedImages: { type: Boolean, default: false },
+    titleSourceType: { type: String, enum: TEXT_SOURCE_TYPES, default: "unknown" },
+    descriptionSourceType: { type: String, enum: TEXT_SOURCE_TYPES, default: "unknown" },
+    defaultImageSourceType: { type: String, enum: IMAGE_SOURCE_TYPES, default: "unknown" },
+    imageProvenance: { type: [imageProvenanceSchema], default: [] },
+    productAccuracyVerified: { type: Boolean, default: false },
     specifications: {
       pocketCount: { type: String, trim: true },
       closureType: { type: String, trim: true },

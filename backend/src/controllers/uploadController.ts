@@ -9,6 +9,7 @@ import { ContentBanner } from '../models/ContentBanner';
 import { resolveEffectivePermissions } from '../middleware/rbac';
 import { isCustomDesignEnabled } from '../config/features';
 import { isPrivateUploadId, normalizeUploadRelativePath } from '../utils/uploadPathSecurity';
+import { IMAGE_SOURCE_TYPES, ImageSourceType } from '../utils/contentProvenance';
 
 const ALLOWED_CATEGORIES = ['product', 'banner', 'campaign', 'custom-artwork', 'review'] as const;
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/svg+xml', 'application/pdf'];
@@ -203,7 +204,11 @@ export async function uploadImage(req: Request, res: Response): Promise<void> {
     let result;
     // N-L14: Do not pass unvalidated client-supplied record IDs into asset tags
     if (category === 'product') {
-      result = await ImageService.uploadProductImage(uploadPayload);
+      const rawSource = typeof req.body?.imageSourceType === 'string' ? req.body.imageSourceType.trim() : 'unknown';
+      const imageSourceType: ImageSourceType = (IMAGE_SOURCE_TYPES as readonly string[]).includes(rawSource)
+        ? (rawSource as ImageSourceType)
+        : 'unknown';
+      result = await ImageService.uploadProductImage(uploadPayload, undefined, { imageSourceType });
     } else if (category === 'custom-artwork') {
       result = await ImageService.uploadCustomArtwork(uploadPayload, userId);
     } else if (category === 'review') {
@@ -225,6 +230,9 @@ export async function uploadImage(req: Request, res: Response): Promise<void> {
         width: result.width,
         height: result.height,
         format: result.format,
+        metadataVerified: result.metadataVerified,
+        digitalSourceTypeUri: result.digitalSourceTypeUri,
+        imageSourceType: result.imageSourceType,
       },
     });
   } catch (err: any) {

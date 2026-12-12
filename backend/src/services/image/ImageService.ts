@@ -6,6 +6,12 @@ import { CloudflareR2StorageProvider } from './CloudflareR2StorageProvider';
 import { LocalImageStorageProvider } from './LocalImageStorageProvider';
 import { isPrivateUploadId, normalizeUploadRelativePath } from '../../utils/uploadPathSecurity';
 import { isStrictProductionOrStaging } from '../../config/env';
+import {
+  buildXmpWithDigitalSource,
+  extractDigitalSourceUriFromXmp,
+  getDigitalSourceUri,
+  ImageSourceType,
+} from '../../utils/contentProvenance';
 
 const CLOUDINARY_SAMRAT_URL_REGEX =
   /^https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:(?:[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+|[a-zA-Z]_[^/]+),?\/)*(?:v\d+\/)?(samrat-fashion\/.+)$/i;
@@ -42,27 +48,72 @@ export class ImageService {
   /**
    * Resizes and compresses admin product/banner uploads before storing on R2 or Cloudinary.
    * Max dimension 1600px, WebP quality 80 (JPEG fallback if WebP encode fails).
-   * Falls back to original buffer if sharp cannot decode (e.g. minimal synthetic test buffers).
+   * Preserves existing metadata and embeds/verifies IPTC DigitalSourceType XMP when classified.
    */
-  private static async optimizeAdminUpload(file: string | Buffer): Promise<string | Buffer> {
+  private static async optimizeAdminUpload(
+    file: string | Buffer,
+    imageSourceType?: ImageSourceType
+  ): Promise<{ buffer: string | Buffer; metadataVerified: boolean; digitalSourceTypeUri?: string }> {
+    const expectedUri = getDigitalSourceUri(imageSourceType);
     if (!Buffer.isBuffer(file)) {
-      return file;
+      return { buffer: file, metadataVerified: false, digitalSourceTypeUri: expectedUri };
     }
 
     try {
-      const pipeline = sharp(file)
+      const origMeta = await sharp(file).metadata();
+      let pipeline = sharp(file)
         .rotate()
         .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
         .keepMetadata();
 
-      try {
-        return await pipeline.clone().webp({ quality: 80 }).toBuffer();
-      } catch {
-        return await pipeline.clone().jpeg({ quality: 80 }).toBuffer();
+      if (expectedUri) {
+        const xmpPacket = buildXmpWithDigitalSource(expectedUri, origMeta.xmp);
+        pipeline = pipeline.withXmp(xmpPacket);
       }
-    } catch {
-      return file;
+
+      let outBuf: Buffer;
+      try {
+        outBuf = await pipeline.clone().webp({ quality: 80 }).toBuffer();
+      } catch {
+        outBuf = await pipeline.clone().jpeg({ quality: 80 }).toBuffer();
+      }
+
+      const outMeta = await sharp(outBuf).metadata();
+      const actualUri = extractDigitalSourceUriFromXmp(outMeta.xmp);
+      let metadataVerified = Boolean(actualUri);
+
+      if (expectedUri) {
+        if (actualUri !== expectedUri) {
+          throw new Error(
+            `IPTC DigitalSourceType read-back verification failed: expected ${expectedUri}, got ${actualUri || 'none'}`
+          );
+        }
+        metadataVerified = true;
+      }
+
+      return { buffer: outBuf, metadataVerified, digitalSourceTypeUri: actualUri || expectedUri };
+    } catch (err) {
+      if (expectedUri) {
+        throw err;
+      }
+      return { buffer: file, metadataVerified: false };
     }
+  }
+
+  public static async verifyPublicImageMetadata(
+    imageUrl: string,
+    expectedSourceType?: ImageSourceType
+  ): Promise<{ verified: boolean; actualUri: string | null; expectedUri?: string; bytes: number }> {
+    const res = await fetch(imageUrl);
+    if (!res.ok) {
+      throw new Error(`Failed to fetch public image ${imageUrl}: HTTP ${res.status}`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    const meta = await sharp(buf).metadata();
+    const actualUri = extractDigitalSourceUriFromXmp(meta.xmp);
+    const expectedUri = getDigitalSourceUri(expectedSourceType);
+    const verified = expectedUri ? actualUri === expectedUri : Boolean(actualUri);
+    return { verified, actualUri, expectedUri, bytes: buf.length };
   }
 
   private static getAssetFolder(category: 'products' | 'banners' | 'reviews' | 'custom-designs'): string {
@@ -75,16 +126,24 @@ export class ImageService {
 
   public static async uploadProductImage(
     file: string | Buffer,
-    productId?: string
+    productId?: string,
+    options?: { imageSourceType?: ImageSourceType }
   ): Promise<ImageUploadResult> {
-    const optimizedFile = await this.optimizeAdminUpload(file);
+    const optimized = await this.optimizeAdminUpload(file, options?.imageSourceType);
+    const optimizedFile = optimized.buffer;
     const folder = this.getAssetFolder('products');
     try {
       const provider = this.getProvider();
-      return await provider.upload(optimizedFile, {
+      const uploaded = await provider.upload(optimizedFile, {
         folder,
         tags: ['product', productId || 'general'].filter(Boolean),
       });
+      return {
+        ...uploaded,
+        metadataVerified: optimized.metadataVerified,
+        digitalSourceTypeUri: optimized.digitalSourceTypeUri,
+        imageSourceType: options?.imageSourceType || 'unknown',
+      };
     } catch (err: unknown) {
       const isStrict = isStrictProductionOrStaging();
       const providerType = (process.env.IMAGE_PROVIDER || 'local').trim().toLowerCase();
@@ -94,10 +153,16 @@ export class ImageService {
       const errMessage = err instanceof Error ? err.message : String(err);
       console.warn(`[ImageService] Primary provider failed (${errMessage}), falling back to LocalImageStorageProvider.`);
       const fallback = new LocalImageStorageProvider();
-      return await fallback.upload(optimizedFile, {
+      const uploaded = await fallback.upload(optimizedFile, {
         folder,
         tags: ['product', productId || 'general'].filter(Boolean),
       });
+      return {
+        ...uploaded,
+        metadataVerified: optimized.metadataVerified,
+        digitalSourceTypeUri: optimized.digitalSourceTypeUri,
+        imageSourceType: options?.imageSourceType || 'unknown',
+      };
     }
   }
 
@@ -169,7 +234,8 @@ export class ImageService {
     file: string | Buffer,
     bannerId?: string
   ): Promise<ImageUploadResult> {
-    const optimizedFile = await this.optimizeAdminUpload(file);
+    const optimized = await this.optimizeAdminUpload(file);
+    const optimizedFile = optimized.buffer;
     const folder = this.getAssetFolder('banners');
     try {
       const provider = this.getProvider();

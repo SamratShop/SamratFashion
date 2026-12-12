@@ -15,6 +15,9 @@ export interface ImageUploadResult {
   height?: number;
   format?: string;
   bytes?: number;
+  metadataVerified?: boolean;
+  digitalSourceTypeUri?: string;
+  imageSourceType?: string;
 }
 
 export interface ImageTransformationOptions {

@@ -586,7 +586,7 @@ export const getMerchantFeedData = async (req: Request, res: Response, next: Nex
     const [products, total, storeSettings] = await Promise.all([
       Product.find(filter)
         .select(
-          "name slug description images categoryId basePrice mrp discount tags status freeDelivery averageRating reviewCount fabric gsm fit gender ageGroup brand material pattern condition sizeSystem sizeType googleProductCategory productType countryOfOrigin weightGrams imageAlts aiGeneratedImages specifications careInstructions seo createdAt updatedAt variants._id variants.size variants.color variants.hexCode variants.sku variants.gtin variants.mpn variants.weightGrams variants.stock variants.additionalPrice variants.images variants.imageAlts variants.aiGeneratedImages variants.isAvailable"
+          "name slug description images categoryId basePrice mrp discount tags status freeDelivery averageRating reviewCount fabric gsm fit gender ageGroup brand material pattern condition sizeSystem sizeType googleProductCategory productType countryOfOrigin weightGrams imageAlts aiGeneratedImages titleSourceType descriptionSourceType defaultImageSourceType imageProvenance productAccuracyVerified specifications careInstructions seo createdAt updatedAt variants._id variants.size variants.color variants.hexCode variants.sku variants.gtin variants.mpn variants.weightGrams variants.stock variants.additionalPrice variants.images variants.imageAlts variants.aiGeneratedImages variants.imageProvenance variants.isAvailable"
         )
         .sort({ updatedAt: -1, _id: 1 })
         .skip(skip)
