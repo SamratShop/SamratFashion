@@ -221,9 +221,11 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     igstPaise += invIgst;
     cessPaise += invCess;
     totalGstPaise += invGst;
-    supplyValuePaise += toPaise(inv.subtotal - inv.discount);
+    if (taxDataVerified) {
+      supplyValuePaise += toPaise(inv.subtotal - inv.discount);
+    }
 
-    if (docType === 'BILL_OF_SUPPLY' || regMode === 'COMPOSITION') {
+    if (taxDataVerified && (docType === 'BILL_OF_SUPPLY' || regMode === 'COMPOSITION')) {
       compositionTurnoverPaise += toPaise(inv.total);
       compositionLiabilityPaise += toPaise(inv.compositionLiabilityWorking);
     }
@@ -247,6 +249,10 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     if (!inv.placeOfSupplyStateCode) {
       exceptions.push({ severity: 'MEDIUM', entity: 'INVOICE', ref: inv.invoiceNumber, issue: 'Missing Place of Supply State Code' });
     }
+
+    // Historical totals without immutable tax evidence are deliberately kept
+    // out of every statutory working, including state-wise supply tables.
+    if (!taxDataVerified) continue;
 
     // State-wise aggregation
     const stKey = `${inv.placeOfSupplyStateCode || 'NA'}-${inv.placeOfSupply || inv.shippingAddressSnapshot?.state || 'Unknown'}`;
@@ -277,7 +283,6 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
 
     // Item-wise & HSN & Rate aggregation
     for (const it of inv.itemsSnapshot || []) {
-      if (!taxDataVerified) continue;
       if (!it.hsnCode && regMode === 'REGULAR') {
         exceptions.push({
           severity: 'HIGH',

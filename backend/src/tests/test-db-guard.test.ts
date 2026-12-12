@@ -24,7 +24,9 @@ import {
   maskMongoUri,
   ensureEnvLoaded,
   PROHIBITED_DATABASE_NAMES,
+  validateLocalTestDatabaseUri,
 } from "../config/testDbGuard";
+import mongoose from "mongoose";
 import {
   ensureMigrationConnection,
   MigrationClientInterface,
@@ -238,6 +240,23 @@ async function runSafetyGuardTests(): Promise<void> {
     );
   }
 
+  // The complete local runner must reject any non-loopback destination even
+  // when the name appears to be an isolated test database.
+  expectThrow(
+    () => validateLocalTestDatabaseUri("mongodb+srv://user:pass@cluster.example.com/samrat_fashion_test_isolated"),
+    "3.16 Rejects Atlas URI for the local regression runner",
+    "mongodb+srv"
+  );
+  expectThrow(
+    () => validateLocalTestDatabaseUri("mongodb://10.0.0.10:27017/samrat_fashion_test_isolated"),
+    "3.17 Rejects non-loopback host for the local regression runner",
+    "loopback"
+  );
+  check(
+    validateLocalTestDatabaseUri("mongodb://127.0.0.1:27018/samrat_fashion_test_isolated?replicaSet=samratFashionTestRs").databaseName === "samrat_fashion_test_isolated",
+    "3.18 Accepts dedicated loopback replica-set URI"
+  );
+
   // ─────────────────────────────────────────────────────────────────────────────
   // 4. getVerifiedTestMongoUri Environment Enforcement
   // ─────────────────────────────────────────────────────────────────────────────
@@ -318,6 +337,16 @@ async function runSafetyGuardTests(): Promise<void> {
     safeDbThrew = true;
   }
   check(!safeDbThrew, "5.5 Accepts Mongoose connection targeting 'samrat_fashion_test_isolated'");
+
+  // Requiring the app must construct routes only. It must not start a server,
+  // scheduler, or ordinary MONGODB_URI connection as an import side effect.
+  const beforeImportState = mongoose.connection.readyState;
+  const importedApp = require("../index").app;
+  check(Boolean(importedApp), "5.6 Direct application import exposes app without starting it");
+  check(
+    mongoose.connection.readyState === beforeImportState,
+    "5.7 Direct application import does not initiate a database connection"
+  );
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 6. Credential Sanitization: maskMongoUri

@@ -157,7 +157,35 @@ READONLY_MONGODB_URI="mongodb+srv://readonly-user:.../samrat_fashion" npm run au
 **Deployment with GST disabled:** suitable after normal release verification; default remains `UNCONFIGURED`.
 **GST activation readiness:** **not ready** pending owner/CA confirmation, official rate/HSN verification, historical-exception review, required database validation, and clean full regression evidence.
 
-## 9. Original Implementation Deployment, Rollback & Verdicts
+## 10. Final Release-Blocker Remediation (2026-12-13)
+
+### Test-database isolation incident and correction
+
+The prior attempted full backend regression imported `backend/src/index.ts` from the upload-security test. The module automatically started the application and `connectDB()` selected the ordinary `MONGODB_URI`; the observed connection target was MongoDB Atlas. The run was stopped immediately. **Data impact is unknown**: no conclusion is made about reads or writes, and no production/Atlas investigation was performed.
+
+The fix is central: `backend/src/index.ts` only starts when executed as the entrypoint; `backend/src/config/db.ts` uses only a verified `TEST_MONGODB_URI` in tests; and `backend/src/config/testDbGuard.ts` plus preloaded `backend/src/tests/testBootstrap.ts` reject missing configuration, application URI fallback, Atlas/SRV, non-loopback destinations, and direct `mongoose.connect` bypasses before connection. The complete `npm test` runner now establishes this environment before loading application modules, disables recovery, and uses mock payment credentials.
+
+Evidence: `backend/src/tests/test-db-guard.test.ts` passed **70/70** checks, including a direct application import assertion that it starts neither a MongoDB connection nor a worker. The local-only guard accepts the dedicated loopback replica set and validates the active database before test writes. The complete backend `npm test` chain then passed (exit 0) on `127.0.0.1:27018` / `samrat_fashion_test_isolated`; no Atlas connection was attempted during that run.
+
+### Credit-note integrity and GST boundaries
+
+- New invoice snapshots copy immutable `invoiceLineId` values from original order lines. Credit-note items persist this identity; ambiguous or legacy matching requires CA review.
+- Credit-note issuance is transactional. It verifies cumulative quantity, eligible financial amount, taxable value, CGST/SGST/UTGST/IGST/cess, shipping amount, and shipping tax, then atomically increments `Invoice.creditNoteReservationVersion` before creating the note. The unique `operationId` idempotency index remains in force; `{ invoiceId, status }` supports the cumulative lookup.
+- The isolated GST suite passed **33/33** checks, including sequential partial notes, duplicate operation idempotency, cumulative over-limit rejection, a concurrent race where exactly one reservation issued, and paise-level calculations.
+- Confirmed Regular GST rejects unresolved supplier/delivery jurisdiction. Supported B2B requires valid recipient/billing/delivery jurisdiction; different-state bill-to/ship-to is rejected before payment (`B2B_BILL_TO_SHIP_TO_UNSUPPORTED`). Confirmed Composition interstate restriction is unconditional.
+- Historical unverified records are excluded from state-wise, composition, supply-value, HSN/rate, and return-working totals while remaining separately disclosed as exceptions; unknown tax is not represented as confirmed zero.
+
+### Migration, deployment, and current verdicts
+
+Deploy the model/index changes before GST activation and verify the new `creditnotes { invoiceId: 1, status: 1 }` index. Existing invoices/notes without stable line IDs are intentionally not inferred from SKU; further adjustments need documented CA review. Credit-note issuance requires a replica set.
+
+Final commands/results: backend `npm run build` (exit 0); local-replica `npm test` (exit 0); local-replica GST suite (33/33); frontend `npx tsc --noEmit` (exit 0), lint (0 errors, 15 pre-existing warnings), unit suite (162/162), and production build (61 pages, exit 0); backend and frontend `npm audit --omit=dev --audit-level=high` (0 vulnerabilities). PDF/XLSX test evidence is structural: synthetic Hindi/COD invoice and credit-note PDFs were generated as valid PDFs, and the reconciled CA workbook contains 20 sheets. A human visual PDF sign-off remains required before production GST activation.
+
+- **Merge readiness:** ready for code review and merge after the normal frontend release checks already recorded above; the complete isolated backend gate now passes.
+- **Deployment with GST accounting disabled:** acceptable after the normal release gate; default remains `UNCONFIGURED`.
+- **Production GST activation readiness:** not ready until owner/CA configuration and historical/Section 34/recipient-ITC review, migration/index completion, and final regression evidence are complete.
+
+## 11. Original Implementation Deployment, Rollback & Verdicts
 
 - **Deployment:** Deploy backend (`npm run build && npm start`) and frontend (`npm run build`) normally; `gstConfig.registrationMode` defaults safely to `UNCONFIGURED`, so live checkout and pricing remain 100% unchanged until explicitly confirmed by Owner/CA.
 - **Rollback:** Revert the PR/branch or set `gstConfig.registrationMode = 'UNCONFIGURED'` and `confirmedByOwnerOrCA = false` in Store Settings.

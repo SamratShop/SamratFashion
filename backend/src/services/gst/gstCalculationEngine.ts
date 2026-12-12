@@ -318,6 +318,7 @@ export async function calculateOrderGst(
   // Validate optional B2B customer GSTIN
   let isB2B = false;
   let normalizedCustomerGstin: string | undefined;
+  let customerGstinStateCode: string | undefined;
   if (input.customerGstin && input.customerGstin.trim()) {
     const gstinCheck = validateGstin(input.customerGstin);
     if (!gstinCheck.valid) {
@@ -325,6 +326,7 @@ export async function calculateOrderGst(
     }
     isB2B = true;
     normalizedCustomerGstin = gstinCheck.normalized;
+    customerGstinStateCode = gstinCheck.stateCode;
   }
 
   // Place of supply: IGST Act Sec 10(1)(ca) + CBIC Circular 209/03/2024-GST -> delivery address state
@@ -340,11 +342,18 @@ export async function calculateOrderGst(
     Boolean(supplierStateCode && placeOfSupplyStateCode) &&
     supplierStateCode !== placeOfSupplyStateCode;
 
+  if (strictRegularConfig && (!supplierStateInfo || !posStateInfo)) {
+    throw new AppError(
+      'GST jurisdiction cannot be determined from the supplier registration or delivery state. Please correct the address before payment.',
+      422,
+      'GST_JURISDICTION_UNRESOLVED'
+    );
+  }
+
   // Enforce Composition Scheme interstate outward supply restriction (CGST Act Sec 10(2)(c))
   if (
     registrationMode === 'COMPOSITION' &&
-    confirmed &&
-    (gstConfig?.compositionScheme?.restrictInterstateOutwardSupply ?? true)
+    confirmed
   ) {
     if (!supplierStateCode || !placeOfSupplyStateCode) {
       throw new AppError(
@@ -362,13 +371,22 @@ export async function calculateOrderGst(
     }
   }
 
-  if (
-    isB2B &&
-    input.billingAddress?.state &&
-    input.shippingAddress?.state &&
-    resolveIndianGstState(input.billingAddress.state)?.code !== placeOfSupplyStateCode
-  ) {
-    exceptions.push('B2B billing state differs from shipping state (Bill-To / Ship-To arrangement); verify Place of Supply under IGST Act Sec 10(1)(b)');
+  if (isB2B && strictRegularConfig) {
+    const billingStateInfo = resolveIndianGstState(input.billingAddress?.state);
+    if (!billingStateInfo || !customerGstinStateCode || billingStateInfo.code !== customerGstinStateCode) {
+      throw new AppError(
+        'The recipient GSTIN must match a recognized billing-state jurisdiction before payment.',
+        422,
+        'B2B_RECIPIENT_JURISDICTION_UNRESOLVED'
+      );
+    }
+    if (billingStateInfo.code !== placeOfSupplyStateCode) {
+      throw new AppError(
+        'B2B bill-to/ship-to transactions across different states are not supported. Use the recipient delivery-state billing address or contact an administrator.',
+        422,
+        'B2B_BILL_TO_SHIP_TO_UNSUPPORTED'
+      );
+    }
   }
 
   // Determine document type

@@ -10,9 +10,6 @@
  * 6. Base64 uploads enforce the same format and size rules as multipart uploads.
  */
 
-import dotenv from "dotenv";
-dotenv.config();
-
 import fs from "fs";
 import path from "path";
 import http from "http";
@@ -22,6 +19,7 @@ import { ImageService } from "../services/image/ImageService";
 import { LocalImageStorageProvider } from "../services/image/LocalImageStorageProvider";
 import { IImageStorageProvider, ImageUploadResult } from "../services/image/IImageStorageProvider";
 import { Request, Response } from "express";
+import { connectSafeTestDb } from "./testHelpers";
 
 let passed = 0;
 let failed = 0;
@@ -73,6 +71,10 @@ async function runUploadSecurityTests() {
   console.log("╔════════════════════════════════════════════════════════════════╗");
   console.log("║  Artwork Upload Security & Magic-Byte Validation Test Suite   ║");
   console.log("╚════════════════════════════════════════════════════════════════╝\n");
+
+  // This suite reaches authorization lookups through the upload controller.
+  // The application import itself remains connection-free.
+  await connectSafeTestDb();
 
   // Stub ImageService provider to capture upload calls without network
   const mockStorageProvider: IImageStorageProvider = {
@@ -377,9 +379,8 @@ async function runUploadSecurityTests() {
   if (failed > 0) {
     process.exit(1);
   }
-  // The suite imports the Express app, which starts Mongo connection and
-  // recovery schedulers. Exit explicitly so a passing run does not hang the
-  // `npm test` chain on open handles.
+  // Importing the Express app must not start MongoDB or recovery workers.
+  // Exit explicitly because this standalone script owns a temporary HTTP server.
   process.exit(0);
 }
 

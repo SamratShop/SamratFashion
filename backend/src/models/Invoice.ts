@@ -29,6 +29,8 @@ export interface IInvoiceAddressSnapshot {
 }
 
 export interface IInvoiceItemSnapshot {
+  /** Immutable identifier copied from the original order line for adjustments. */
+  invoiceLineId?: string;
   productId: mongoose.Types.ObjectId;
   productName: string;
   productImage?: string;
@@ -141,6 +143,8 @@ export interface IInvoice extends Document {
   itemsSnapshot: IInvoiceItemSnapshot[];
   taxBreakup?: IInvoiceTaxBreakup;
   compositionLiabilityWorking?: number;
+  /** Optimistic-concurrency fence touched with every issued credit note. */
+  creditNoteReservationVersion?: number;
   subtotal: number;
   discount: number;
   shipping: number;
@@ -173,6 +177,7 @@ const InvoiceAddressSnapshotSchema = new Schema<IInvoiceAddressSnapshot>({
 }, { _id: false });
 
 const InvoiceItemSnapshotSchema = new Schema<IInvoiceItemSnapshot>({
+  invoiceLineId: { type: String, trim: true },
   productId: { type: Schema.Types.ObjectId, required: true },
   productName: { type: String, required: true },
   productImage: { type: String },
@@ -254,6 +259,7 @@ const InvoiceSchema = new Schema<IInvoice>(
     itemsSnapshot: { type: [InvoiceItemSnapshotSchema], required: true },
     taxBreakup: { type: Schema.Types.Mixed, default: undefined },
     compositionLiabilityWorking: { type: Number, default: 0 },
+    creditNoteReservationVersion: { type: Number, default: 0, min: 0 },
     subtotal: { type: Number, required: true, min: 0 },
     discount: { type: Number, required: true, min: 0, default: 0 },
     shipping: { type: Number, required: true, min: 0, default: 0 },

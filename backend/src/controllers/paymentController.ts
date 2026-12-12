@@ -73,8 +73,7 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
     }
     if (
       gstCfg?.registrationMode === 'COMPOSITION' &&
-      gstCfg?.confirmedByOwnerOrCA &&
-      (gstCfg?.compositionScheme?.restrictInterstateOutwardSupply ?? true)
+      gstCfg?.confirmedByOwnerOrCA
     ) {
       const supplierCode =
         gstCfg?.registeredAddress?.stateCode || (gstCfg?.gstin ? gstCfg.gstin.slice(0, 2) : '');

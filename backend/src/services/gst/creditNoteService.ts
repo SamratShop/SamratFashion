@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { CreditNote, CreditNoteDocumentType, ICreditNote, generateCreditNoteNumber } from '../../models/CreditNote';
-import { IInvoice, IInvoiceItemSnapshot } from '../../models/Invoice';
+import { Invoice, IInvoice, IInvoiceItemSnapshot } from '../../models/Invoice';
 import { getIndianFinancialYear } from '../../utils/gstStateCodes';
 
 const toPaise = (n: number | undefined): number => Math.round((Number(n) || 0) * 100);
@@ -58,6 +58,7 @@ export function evaluateGstCreditNoteEligibility(
 }
 
 export interface CreditNoteLineInput {
+  invoiceLineId?: string;
   productId: mongoose.Types.ObjectId;
   productName: string;
   productImage?: string;
@@ -90,13 +91,19 @@ export function computeCreditNoteTaxFromInvoice(
   let totalIgstPaise = 0;
 
   const enrichedItems = lines.map((line) => {
-    // Match original invoice line by productId + size + color (or sku)
-    const invItem: IInvoiceItemSnapshot | undefined = invoice.itemsSnapshot.find(
+    // SKU/variant matching is only a legacy fallback and must be unambiguous.
+    // Every new invoice supplies an immutable invoiceLineId copied from Order.
+    const matches = invoice.itemsSnapshot.filter(
       (ii) =>
+        (!line.invoiceLineId || ii.invoiceLineId === line.invoiceLineId) &&
         ii.productId.toString() === line.productId.toString() &&
         ((line.sku && ii.sku && line.sku === ii.sku) ||
           (ii.selectedSize === line.selectedSize && ii.selectedColor === line.selectedColor))
     );
+    if (matches.length !== 1 || !matches[0].invoiceLineId) {
+      throw new Error('Credit-note adjustment requires one stable original invoice line identifier; ambiguous or legacy lines require CA review.');
+    }
+    const invItem: IInvoiceItemSnapshot = matches[0];
 
     const refundPaise = toPaise(line.refundAmount);
     const gstRate = invItem?.gstRate || 0;
@@ -138,6 +145,7 @@ export function computeCreditNoteTaxFromInvoice(
 
     return {
       ...line,
+      invoiceLineId: invItem.invoiceLineId,
       sku: line.sku || invItem?.sku,
       hsnCode: invItem?.hsnCode,
       uqc: invItem?.uqc || 'PCS',
@@ -147,31 +155,32 @@ export function computeCreditNoteTaxFromInvoice(
       sgstAmount: fromPaise(sgstPaise),
       utgstAmount: fromPaise(utgstPaise),
       igstAmount: fromPaise(igstPaise),
+      cessAmount: 0,
     };
   });
 
   // Handle any shipping/rounding remainder if totalRefundAmount > sum(lines.refundAmount)
   const totalRefundPaise = toPaise(totalRefundAmount);
   const itemsRefundPaise = lines.reduce((s, l) => s + toPaise(l.refundAmount), 0);
-  if (
-    eligibility.documentType === 'CREDIT_NOTE' &&
-    totalRefundPaise > itemsRefundPaise &&
-    invoice.taxBreakup &&
-    (invoice.taxBreakup.shippingGst || 0) > 0 &&
-    (invoice.shipping || 0) > 0
-  ) {
+  let shippingRefundPaise = 0;
+  let shippingTaxRefundedPaise = 0;
+  if (totalRefundPaise > itemsRefundPaise && (invoice.shipping || 0) > 0) {
     const extraPaise = Math.min(toPaise(invoice.shipping), totalRefundPaise - itemsRefundPaise);
-    const shipRatio = Math.min(1, extraPaise / Math.max(1, toPaise(invoice.shipping)));
-    const shipGstPaise = Math.round(toPaise(invoice.taxBreakup.shippingGst) * shipRatio);
-    const shipTaxablePaise = Math.max(0, extraPaise - shipGstPaise);
-    totalTaxablePaise += shipTaxablePaise;
-    if (invoice.isInterState) {
-      totalIgstPaise += shipGstPaise;
-    } else {
-      const half = Math.floor(shipGstPaise / 2);
-      totalCgstPaise += half;
-      if (invoice.isUtgst) totalUtgstPaise += shipGstPaise - half;
-      else totalSgstPaise += shipGstPaise - half;
+    shippingRefundPaise = extraPaise;
+    if (eligibility.documentType === 'CREDIT_NOTE' && invoice.taxBreakup && (invoice.taxBreakup.shippingGst || 0) > 0) {
+      const shipRatio = Math.min(1, extraPaise / Math.max(1, toPaise(invoice.shipping)));
+      const shipGstPaise = Math.round(toPaise(invoice.taxBreakup.shippingGst) * shipRatio);
+      shippingTaxRefundedPaise = shipGstPaise;
+      const shipTaxablePaise = Math.max(0, extraPaise - shipGstPaise);
+      totalTaxablePaise += shipTaxablePaise;
+      if (invoice.isInterState) {
+        totalIgstPaise += shipGstPaise;
+      } else {
+        const half = Math.floor(shipGstPaise / 2);
+        totalCgstPaise += half;
+        if (invoice.isUtgst) totalUtgstPaise += shipGstPaise - half;
+        else totalSgstPaise += shipGstPaise - half;
+      }
     }
   }
 
@@ -193,7 +202,74 @@ export function computeCreditNoteTaxFromInvoice(
       igstRefunded: fromPaise(totalIgstPaise),
       cessRefunded: 0,
     },
+    shippingRefundAmount: fromPaise(shippingRefundPaise),
+    shippingTaxRefunded: fromPaise(shippingTaxRefundedPaise),
   };
+}
+
+function sumPaise(notes: ICreditNote[], field: (note: ICreditNote) => number | undefined): number {
+  return notes.reduce((sum, note) => sum + toPaise(field(note)), 0);
+}
+
+function assertCumulativeAdjustmentWithinInvoice(
+  invoice: IInvoice,
+  previous: ICreditNote[],
+  computed: ReturnType<typeof computeCreditNoteTaxFromInvoice>,
+  requestedTotal: number
+): void {
+  if (previous.some((note) => (note.items || []).some((item) => !item.invoiceLineId))) {
+    throw new Error('Existing legacy credit-note adjustment lacks stable line identifiers; further adjustment requires CA review.');
+  }
+  const requestedByLine = new Map<string, { quantity: number; refundPaise: number }>();
+  for (const item of computed.items) {
+    if (!item.invoiceLineId) throw new Error('Credit-note computation did not resolve a stable invoice line identifier.');
+    const used = requestedByLine.get(item.invoiceLineId) || { quantity: 0, refundPaise: 0 };
+    used.quantity += item.quantity;
+    used.refundPaise += toPaise(item.refundAmount);
+    requestedByLine.set(item.invoiceLineId, used);
+  }
+  for (const original of invoice.itemsSnapshot) {
+    if (!original.invoiceLineId) throw new Error('Credit-note adjustment for a legacy invoice without stable line identifiers requires CA review.');
+    const requested = requestedByLine.get(original.invoiceLineId);
+    if (!requested) continue;
+    let priorQuantity = 0;
+    let priorRefundPaise = 0;
+    previous.forEach((note) => note.items.forEach((item) => {
+      if (item.invoiceLineId === original.invoiceLineId) {
+        priorQuantity += item.quantity || 0;
+        priorRefundPaise += toPaise(item.refundAmount);
+      }
+    }));
+    if (
+      priorQuantity + requested.quantity > original.quantity ||
+      priorRefundPaise + requested.refundPaise > toPaise(original.supplyValue ?? original.lineTotal)
+    ) {
+      throw new Error('Credit-note adjustment exceeds the original eligible quantity or financial amount for an invoice line.');
+    }
+  }
+  const originalTaxes = invoice.taxBreakup || {
+    taxableValue: invoice.itemsSnapshot.reduce((s, item) => s + (item.taxableValue ?? item.supplyValue ?? item.lineTotal), 0),
+    cgst: invoice.itemsSnapshot.reduce((s, item) => s + (item.cgstAmount || 0), 0),
+    sgst: invoice.itemsSnapshot.reduce((s, item) => s + (item.sgstAmount || 0), 0),
+    utgst: invoice.itemsSnapshot.reduce((s, item) => s + (item.utgstAmount || 0), 0),
+    igst: invoice.itemsSnapshot.reduce((s, item) => s + (item.igstAmount || 0), 0),
+    cess: invoice.itemsSnapshot.reduce((s, item) => s + (item.cessAmount || 0), 0),
+    shippingGst: 0,
+  };
+  const limits: Array<[string, number, number]> = [
+    ['eligible financial amount', toPaise(invoice.total), sumPaise(previous, (n) => n.totalRefundAmount) + toPaise(requestedTotal)],
+    ['taxable value', toPaise(originalTaxes.taxableValue), sumPaise(previous, (n) => n.taxBreakup?.taxableRefunded) + toPaise(computed.taxBreakup.taxableRefunded)],
+    ['CGST', toPaise(originalTaxes.cgst), sumPaise(previous, (n) => n.taxBreakup?.cgstRefunded) + toPaise(computed.taxBreakup.cgstRefunded)],
+    ['SGST', toPaise(originalTaxes.sgst), sumPaise(previous, (n) => n.taxBreakup?.sgstRefunded) + toPaise(computed.taxBreakup.sgstRefunded)],
+    ['UTGST', toPaise(originalTaxes.utgst), sumPaise(previous, (n) => n.taxBreakup?.utgstRefunded) + toPaise(computed.taxBreakup.utgstRefunded)],
+    ['IGST', toPaise(originalTaxes.igst), sumPaise(previous, (n) => n.taxBreakup?.igstRefunded) + toPaise(computed.taxBreakup.igstRefunded)],
+    ['cess', toPaise(originalTaxes.cess), sumPaise(previous, (n) => n.taxBreakup?.cessRefunded) + toPaise(computed.taxBreakup.cessRefunded)],
+    ['shipping amount', toPaise(invoice.shipping), sumPaise(previous, (n) => n.shippingRefundAmount) + toPaise(computed.shippingRefundAmount)],
+    ['shipping tax', toPaise(originalTaxes.shippingGst), sumPaise(previous, (n) => n.shippingTaxRefunded) + toPaise(computed.shippingTaxRefunded)],
+  ];
+  limits.forEach(([label, limit, used]) => {
+    if (used > limit) throw new Error(`Credit-note cumulative ${label} exceeds the original invoice.`);
+  });
 }
 
 export async function createIdempotentCreditNoteFromInvoice(params: {
@@ -210,20 +286,30 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
   reason?: string;
   session?: mongoose.ClientSession;
 }): Promise<ICreditNote> {
-  const existing = await CreditNote.findOne({ operationId: params.operationId }).session(params.session || null);
-  if (existing) return existing;
+  const issue = async (session: mongoose.ClientSession): Promise<ICreditNote> => {
+    const existing = await CreditNote.findOne({ operationId: params.operationId }).session(session);
+    if (existing) return existing;
 
-  const issueDate = new Date();
-  const computed = computeCreditNoteTaxFromInvoice(
-    params.invoice,
-    params.items,
-    params.totalRefundAmount,
-    issueDate
-  );
+    const invoice = await Invoice.findById(params.invoice._id).session(session);
+    if (!invoice) throw new Error('Original invoice no longer exists for credit-note adjustment.');
+    const issueDate = new Date();
+    const computed = computeCreditNoteTaxFromInvoice(invoice, params.items, params.totalRefundAmount, issueDate);
+    const previous = await CreditNote.find({ invoiceId: invoice._id, status: 'ISSUED' }).session(session);
+    assertCumulativeAdjustmentWithinInvoice(invoice, previous, computed, params.totalRefundAmount);
 
-  const creditNoteNumber = await generateCreditNoteNumber(computed.documentType, issueDate);
+    // A shared write fence makes the cumulative check transaction-safe. A
+    // concurrent issuer cannot both reserve capacity from the same snapshot.
+    const reserved = await Invoice.updateOne(
+      { _id: invoice._id, creditNoteReservationVersion: invoice.creditNoteReservationVersion || 0 },
+      { $inc: { creditNoteReservationVersion: 1 } },
+      { session }
+    );
+    if (reserved.modifiedCount !== 1) {
+      throw new Error('Concurrent credit-note reservation changed; retry the accounting adjustment.');
+    }
 
-  const docs = await CreditNote.create(
+    const creditNoteNumber = await generateCreditNoteNumber(computed.documentType, issueDate, undefined, session);
+    const docs = await CreditNote.create(
     [
       {
         creditNoteNumber,
@@ -232,8 +318,8 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
         originalDocumentType: computed.originalDocumentType,
         gstAdjustmentEligible: computed.gstAdjustmentEligible,
         ineligibilityReason: computed.ineligibilityReason,
-        invoiceId: params.invoice._id,
-        invoiceNumber: params.invoice.invoiceNumber,
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
         orderId: params.orderId,
         orderNumber: params.orderNumber,
         userId: params.userId,
@@ -246,13 +332,27 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
         discountAdjusted: params.discountAdjusted,
         taxRefunded: computed.taxRefunded,
         taxBreakup: computed.taxBreakup,
+        shippingRefundAmount: computed.shippingRefundAmount,
+        shippingTaxRefunded: computed.shippingTaxRefunded,
         totalRefundAmount: params.totalRefundAmount,
         currency: 'INR',
         reason: params.reason,
       },
     ],
-    params.session ? { session: params.session } : undefined
-  );
+      { session }
+    );
+    return docs[0];
+  };
 
-  return docs[0];
+  if (params.session) return issue(params.session);
+  const session = await mongoose.startSession();
+  try {
+    let created!: ICreditNote;
+    await session.withTransaction(async () => {
+      created = await issue(session);
+    });
+    return created;
+  } finally {
+    await session.endSession();
+  }
 }

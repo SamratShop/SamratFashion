@@ -5,6 +5,8 @@ import { getIndianFinancialYear } from '../utils/gstStateCodes';
 export type CreditNoteDocumentType = 'CREDIT_NOTE' | 'DEBIT_NOTE' | 'COMMERCIAL_ADJUSTMENT';
 
 export interface ICreditNoteItemSnapshot {
+  /** Original immutable Invoice.itemsSnapshot.invoiceLineId. */
+  invoiceLineId: string;
   productId: mongoose.Types.ObjectId;
   productName: string;
   productImage?: string;
@@ -23,6 +25,7 @@ export interface ICreditNoteItemSnapshot {
   sgstAmount?: number;
   utgstAmount?: number;
   igstAmount?: number;
+  cessAmount?: number;
 }
 
 export interface ICreditNoteTaxBreakup {
@@ -55,6 +58,8 @@ export interface ICreditNote extends Document {
   discountAdjusted: number;
   taxRefunded: number;
   taxBreakup?: ICreditNoteTaxBreakup;
+  shippingRefundAmount?: number;
+  shippingTaxRefunded?: number;
   totalRefundAmount: number;
   currency: string;
   reason?: string;
@@ -64,6 +69,7 @@ export interface ICreditNote extends Document {
 
 const CreditNoteItemSnapshotSchema = new Schema<ICreditNoteItemSnapshot>(
   {
+    invoiceLineId: { type: String, required: true, trim: true },
     productId: { type: Schema.Types.ObjectId, required: true },
     productName: { type: String, required: true },
     productImage: { type: String },
@@ -82,6 +88,7 @@ const CreditNoteItemSnapshotSchema = new Schema<ICreditNoteItemSnapshot>(
     sgstAmount: { type: Number, default: 0 },
     utgstAmount: { type: Number, default: 0 },
     igstAmount: { type: Number, default: 0 },
+    cessAmount: { type: Number, default: 0 },
   },
   { _id: false }
 );
@@ -112,6 +119,8 @@ const CreditNoteSchema = new Schema<ICreditNote>(
     discountAdjusted: { type: Number, default: 0, min: 0 },
     taxRefunded: { type: Number, default: 0, min: 0 },
     taxBreakup: { type: Schema.Types.Mixed, default: undefined },
+    shippingRefundAmount: { type: Number, default: 0, min: 0 },
+    shippingTaxRefunded: { type: Number, default: 0, min: 0 },
     totalRefundAmount: { type: Number, required: true, min: 0 },
     currency: { type: String, default: 'INR' },
     reason: { type: String, trim: true },
@@ -120,13 +129,15 @@ const CreditNoteSchema = new Schema<ICreditNote>(
 );
 
 CreditNoteSchema.index({ operationId: 1 }, { unique: true });
+CreditNoteSchema.index({ invoiceId: 1, status: 1 });
 
 export const CreditNote = mongoose.model<ICreditNote>('CreditNote', CreditNoteSchema);
 
 export async function generateCreditNoteNumber(
   docType: CreditNoteDocumentType = 'CREDIT_NOTE',
   issueDate: Date = new Date(),
-  customPrefix?: string
+  customPrefix?: string,
+  session?: mongoose.ClientSession
 ): Promise<string> {
   const fy = getIndianFinancialYear(issueDate);
   const defaultPrefix =
@@ -135,8 +146,8 @@ export async function generateCreditNoteNumber(
   const counterKey = `${docType}_FY_${fy.shortCode}`;
   const existing = await CreditNote.countDocuments({
     creditNoteNumber: new RegExp(`^${prefix}-${fy.fyLabel}-`),
-  });
-  const seq = await incrementCounter(counterKey, existing);
+  }).session(session || null);
+  const seq = await incrementCounter(counterKey, existing, session);
   // Format: SFC-26-27-000001 (16 chars max per CGST Rule 53)
   return `${prefix}-${fy.fyLabel}-${String(seq).padStart(6, '0')}`;
 }

@@ -214,6 +214,7 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
     itemsSnapshot: order.items.map((item, idx) => {
       const g = itemGstByIndex[idx];
       return {
+        invoiceLineId: item._id?.toString(),
         productId: item.productId,
         productName: item.productName,
         productImage: item.productImage,

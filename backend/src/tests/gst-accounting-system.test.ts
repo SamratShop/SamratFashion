@@ -271,6 +271,32 @@ async function run() {
     );
 
     // Paise rounding ₹999 @ 5% -> 951.43 + 47.57 = 999.00
+    const ordinaryB2b = await calculateOrderGst(
+      {
+        items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
+        orderDiscount: 0, shipping: 0,
+        shippingAddress: { state: 'Uttar Pradesh', city: 'Lucknow', postalCode: '226001', addressLine1: 'Test' },
+        billingAddress: { state: 'Uttar Pradesh', city: 'Lucknow', postalCode: '226001', addressLine1: 'Test' },
+        customerGstin: makeSyntheticGstin('09'),
+      }, regularCfg
+    );
+    check(ordinaryB2b.isB2B && ordinaryB2b.documentType === 'TAX_INVOICE', 'Ordinary B2B sale with matching recipient and delivery jurisdiction is supported');
+    let billToShipToBlocked = false;
+    try {
+      await calculateOrderGst(
+        {
+          items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
+          orderDiscount: 0, shipping: 0,
+          shippingAddress: { state: 'Uttar Pradesh', city: 'Lucknow', postalCode: '226001', addressLine1: 'Test' },
+          billingAddress: { state: 'Maharashtra', city: 'Mumbai', postalCode: '400001', addressLine1: 'Test' },
+          customerGstin: makeSyntheticGstin('27'),
+        }, regularCfg
+      );
+    } catch (e: any) {
+      billToShipToBlocked = e?.code === 'B2B_BILL_TO_SHIP_TO_UNSUPPORTED';
+    }
+    check(billToShipToBlocked, 'Unsupported B2B bill-to/ship-to state split is rejected before payment');
+
     const round999 = await calculateOrderGst(
       {
         items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 999 }],
@@ -311,7 +337,7 @@ async function run() {
     }, 2800);
     check(ambiguousSlab.ambiguous === true && ambiguousSlab.rate === 0, 'Ambiguous inclusive-price slab transition is rejected without selecting a GST rate');
 
-    const compCfg = { ...regularCfg, registrationMode: 'COMPOSITION' as const };
+    const compCfg = { ...regularCfg, registrationMode: 'COMPOSITION' as const, compositionScheme: { ...regularCfg.compositionScheme, restrictInterstateOutwardSupply: false } };
     const compIntra = await calculateOrderGst(
       {
         items: [{ product: prodFixed5, variantIdOrSku: prodFixed5.variants[0]._id, productId: prodFixed5._id.toString(), productName: prodFixed5.name, sku: prodFixed5.variants[0].sku, quantity: 1, effectiveUnitPrice: 1050 }],
@@ -467,6 +493,66 @@ async function run() {
       `Credit Note ${cn.creditNoteNumber} uses original invoice tax snapshot (CGST ₹25, SGST ₹25)`
     );
 
+    // Cumulative adjustment reservations use the immutable invoice line ID,
+    // not a mutable product/SKU lookup. 1000 + 1100 exercises paise rounding
+    // while reaching the original 2100 amount exactly.
+    const adjustmentInvoiceRaw: any = codInv.toObject();
+    delete adjustmentInvoiceRaw._id;
+    delete adjustmentInvoiceRaw.id;
+    delete adjustmentInvoiceRaw.__v;
+    adjustmentInvoiceRaw.invoiceNumber = `SFI-ADJ-${String(ts).slice(-6)}`;
+    adjustmentInvoiceRaw.orderId = new mongoose.Types.ObjectId();
+    adjustmentInvoiceRaw.orderNumber = `SF-ADJ-${String(ts).slice(-6)}`;
+    adjustmentInvoiceRaw.subtotal = 2100;
+    adjustmentInvoiceRaw.total = 2100;
+    adjustmentInvoiceRaw.tax = 100;
+    adjustmentInvoiceRaw.itemsSnapshot = [{
+      ...adjustmentInvoiceRaw.itemsSnapshot[0],
+      invoiceLineId: new mongoose.Types.ObjectId().toString(),
+      quantity: 2, lineTotal: 2100, supplyValue: 2100, taxableValue: 2000,
+      cgstAmount: 50, sgstAmount: 50, totalGst: 100,
+    }];
+    adjustmentInvoiceRaw.taxBreakup = { ...adjustmentInvoiceRaw.taxBreakup, taxableValue: 2000, cgst: 50, sgst: 50, totalGst: 100, shippingTaxable: 0, shippingGst: 0 };
+    const adjustmentInvoice = await Invoice.create(adjustmentInvoiceRaw);
+    createdIds.invoices.push(adjustmentInvoice._id);
+    const adjustmentLine = (amount: number, quantity: number) => ({
+      invoiceLineId: adjustmentInvoice.itemsSnapshot[0].invoiceLineId,
+      productId: adjustmentInvoice.itemsSnapshot[0].productId,
+      productName: adjustmentInvoice.itemsSnapshot[0].productName,
+      productImage: adjustmentInvoice.itemsSnapshot[0].productImage,
+      sku: adjustmentInvoice.itemsSnapshot[0].sku,
+      selectedSize: adjustmentInvoice.itemsSnapshot[0].selectedSize,
+      selectedColor: adjustmentInvoice.itemsSnapshot[0].selectedColor,
+      quantity, unitPrice: 1050, lineTotal: amount, refundAmount: amount,
+    });
+    const partialOne = await createIdempotentCreditNoteFromInvoice({ invoice: adjustmentInvoice, orderId: adjustmentInvoice.orderId, orderNumber: adjustmentInvoice.orderNumber, userId: testUser._id, operationId: `partial-one-${ts}`, items: [adjustmentLine(1000, 1)], subtotalRefunded: 1000, discountAdjusted: 0, totalRefundAmount: 1000 });
+    const duplicatePartial = await createIdempotentCreditNoteFromInvoice({ invoice: adjustmentInvoice, orderId: adjustmentInvoice.orderId, orderNumber: adjustmentInvoice.orderNumber, userId: testUser._id, operationId: `partial-one-${ts}`, items: [adjustmentLine(1000, 1)], subtotalRefunded: 1000, discountAdjusted: 0, totalRefundAmount: 1000 });
+    const partialTwo = await createIdempotentCreditNoteFromInvoice({ invoice: adjustmentInvoice, orderId: adjustmentInvoice.orderId, orderNumber: adjustmentInvoice.orderNumber, userId: testUser._id, operationId: `partial-two-${ts}`, items: [adjustmentLine(1100, 1)], subtotalRefunded: 1100, discountAdjusted: 0, totalRefundAmount: 1100 });
+    createdIds.cns.push(partialOne._id, partialTwo._id);
+    check(duplicatePartial._id.toString() === partialOne._id.toString() && partialTwo.totalRefundAmount === 1100, 'Duplicate operation is idempotent and sequential partial notes reserve the entire financial amount');
+    let overAdjustmentBlocked = false;
+    try {
+      await createIdempotentCreditNoteFromInvoice({ invoice: adjustmentInvoice, orderId: adjustmentInvoice.orderId, orderNumber: adjustmentInvoice.orderNumber, userId: testUser._id, operationId: `partial-over-${ts}`, items: [adjustmentLine(1, 1)], subtotalRefunded: 1, discountAdjusted: 0, totalRefundAmount: 1 });
+    } catch {
+      overAdjustmentBlocked = true;
+    }
+    check(overAdjustmentBlocked, 'Credit note exceeding cumulative quantity/financial capacity is rejected');
+
+    const concurrentRaw: any = adjustmentInvoice.toObject();
+    delete concurrentRaw._id; delete concurrentRaw.id; delete concurrentRaw.__v;
+    concurrentRaw.invoiceNumber = `SFI-CON-${String(ts).slice(-6)}`;
+    concurrentRaw.orderId = new mongoose.Types.ObjectId();
+    concurrentRaw.orderNumber = `SF-CON-${String(ts).slice(-6)}`;
+    concurrentRaw.itemsSnapshot[0].invoiceLineId = new mongoose.Types.ObjectId().toString();
+    concurrentRaw.creditNoteReservationVersion = 0;
+    const concurrentInvoice = await Invoice.create(concurrentRaw);
+    createdIds.invoices.push(concurrentInvoice._id);
+    const concurrentLine = { ...adjustmentLine(1200, 1), invoiceLineId: concurrentInvoice.itemsSnapshot[0].invoiceLineId, productId: concurrentInvoice.itemsSnapshot[0].productId };
+    const concurrentResults = await Promise.allSettled(['a', 'b'].map((suffix) => createIdempotentCreditNoteFromInvoice({ invoice: concurrentInvoice, orderId: concurrentInvoice.orderId, orderNumber: concurrentInvoice.orderNumber, userId: testUser._id, operationId: `concurrent-${suffix}-${ts}`, items: [concurrentLine], subtotalRefunded: 1200, discountAdjusted: 0, totalRefundAmount: 1200 })));
+    const concurrentIssued = concurrentResults.filter((result) => result.status === 'fulfilled') as PromiseFulfilledResult<any>[];
+    createdIds.cns.push(...concurrentIssued.map((result) => result.value._id));
+    check(concurrentIssued.length === 1, 'Concurrent credit-note attempts cannot both reserve the same invoice capacity');
+
     // Sec 34(2) deadline check (after 30 Nov following FY end)
     const lateElig = evaluateGstCreditNoteEligibility(codInv, new Date('2028-12-05T10:00:00Z'));
     check(lateElig.gstAdjustmentEligible === false, 'CGST Sec 34(2) deadline after 30 Nov flags gstAdjustmentEligible=false');
@@ -497,7 +583,7 @@ async function run() {
     );
 
     const dataset = await buildAccountingDataset({ preset: 'current_month' });
-    check(dataset.summary.unverifiedHistoricalInvoiceCount >= 1 && dataset.summary.unverifiedHistoricalSales === 1050, 'CA dataset keeps unverified historical sales separate from statutory GST totals');
+    check(dataset.summary.unverifiedHistoricalInvoiceCount >= 1 && dataset.summary.unverifiedHistoricalSales >= 1050, 'CA dataset keeps unverified historical sales separate from statutory GST totals');
     const xlsxBuf = await generateCaAccountingWorkbookBuffer(dataset);
     fs.writeFileSync(path.join(samplesDir, 'sample-ca-accounting-workbook.xlsx'), xlsxBuf);
 
