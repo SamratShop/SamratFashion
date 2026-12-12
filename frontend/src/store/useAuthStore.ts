@@ -12,6 +12,7 @@ export interface User {
   avatar?: string;
   emailVerified: boolean;
   phoneVerified: boolean;
+  hasPassword?: boolean;
   authProvider?: string;
 }
 

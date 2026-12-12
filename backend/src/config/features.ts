@@ -30,3 +30,24 @@ export const requireBulkOrderEnabled = (_req: Request, _res: Response, next: Nex
   }
   next();
 };
+
+export const isWhatsAppOtpEnabled = (): boolean => {
+  const value = process.env.ENABLE_WHATSAPP_OTP;
+  if (value == null || value.trim() === "") {
+    return false;
+  }
+  return value.trim().toLowerCase() === "true";
+};
+
+export const requireWhatsAppOtpEnabled = (_req: Request, _res: Response, next: NextFunction): void => {
+  if (!isWhatsAppOtpEnabled()) {
+    return next(
+      new AppError(
+        "WhatsApp OTP authentication is currently disabled for this deployment.",
+        503,
+        "WHATSAPP_OTP_DISABLED"
+      )
+    );
+  }
+  next();
+};

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, CircleAlert, CircleCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -12,11 +12,22 @@ interface EditProfileModalProps {
 }
 
 export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProps) {
+  const hasRealEmail = Boolean(user?.email && !String(user.email).toLowerCase().endsWith(".local"));
   const [editName, setEditName] = useState(user?.name || "");
   const [editPhone, setEditPhone] = useState(user?.phone || "");
+  const [editEmail, setEditEmail] = useState(hasRealEmail ? user?.email || "" : "");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [editError, setEditError] = useState("");
   const [editSuccess, setEditSuccess] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setEditName(user?.name || "");
+    setEditPhone(user?.phone || "");
+    setEditEmail(hasRealEmail ? user?.email || "" : "");
+    setEditError("");
+    setEditSuccess("");
+  }, [isOpen, user?.name, user?.phone, user?.email, hasRealEmail]);
 
   if (!isOpen) return null;
 
@@ -35,15 +46,16 @@ export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProp
       const res = await api.patch("/auth/profile", {
         name: editName.trim(),
         phone: editPhone.trim() || undefined,
+        ...(!hasRealEmail && editEmail.trim() ? { email: editEmail.trim().toLowerCase() } : {}),
       });
 
       if (res.data?.success && res.data?.data?.user) {
         useAuthStore.getState().setUser(res.data.data.user);
-        setEditSuccess("Profile updated successfully!");
+        setEditSuccess(res.data?.message || "Profile updated successfully!");
         setTimeout(() => {
           onClose();
           setEditSuccess("");
-        }, 600);
+        }, 700);
       }
     } catch (err: any) {
       setEditError(
@@ -130,16 +142,24 @@ export function EditProfileModal({ isOpen, onClose, user }: EditProfileModalProp
 
           <div>
             <label className="block text-xs font-sans font-bold text-on-surface-variant uppercase mb-1.5">
-              Email Address
+              Email Address {!hasRealEmail ? <span className="text-on-surface-variant font-normal">(Optional)</span> : null}
             </label>
             <input
               type="email"
-              disabled
-              value={user?.email || ""}
-              className="w-full px-4 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-low text-on-surface-variant font-body-sm text-sm cursor-not-allowed opacity-80"
+              disabled={hasRealEmail}
+              value={hasRealEmail ? (user?.email || "") : editEmail}
+              onChange={(e) => setEditEmail(e.target.value)}
+              placeholder={hasRealEmail ? "" : "you@example.com"}
+              className={
+                hasRealEmail
+                  ? "w-full px-4 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-low text-on-surface-variant font-body-sm text-sm cursor-not-allowed opacity-80"
+                  : "w-full px-4 py-2.5 rounded-xl border border-outline-variant bg-surface text-on-surface font-body-sm text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+              }
             />
             <p className="text-[10px] text-on-surface-variant mt-1">
-              Email cannot be changed directly for security and order verification.
+              {hasRealEmail
+                ? "Email cannot be changed directly for security and order verification."
+                : "Add an email to receive order invoices and recovery links. A verification code will be sent."}
             </p>
           </div>
 
