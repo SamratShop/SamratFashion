@@ -2,22 +2,28 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { AppError } from "../utils/AppError";
 import { getJwtAccessSecret } from "../config/env";
-import { User, UserStatus } from "../models/User";
+import { User, UserRole, UserStatus } from "../models/User";
 
 interface JwtPayload {
   sub: string;
   role: string;
   tokenVersion?: number;
+  authTime?: number;
   iat: number;
   exp: number;
 }
 
 /**
- * Single verification helper so phoneVerified can later be added as an OR condition
- * without duplicating verification checks across middleware/routes.
+ * Single verification helper:
+ * - Privileged accounts (ADMIN, SUPER_ADMIN) MUST always have verified email.
+ * - Customer accounts may satisfy verification via verified email OR verified mobile.
  */
-export const isVerified = (user: { emailVerified?: boolean }): boolean =>
-  Boolean(user.emailVerified);
+export const isVerified = (user: { emailVerified?: boolean; phoneVerified?: boolean; role?: string }): boolean => {
+  if (user.role && user.role !== UserRole.CUSTOMER) {
+    return Boolean(user.emailVerified);
+  }
+  return Boolean(user.emailVerified || user.phoneVerified);
+};
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -38,7 +44,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     const decoded = jwt.verify(token, getJwtAccessSecret(), { algorithms: ["HS256"] }) as JwtPayload;
 
     // Load the user document so status changes (SUSPENDED / DISABLED) and token revocation take effect immediately
-    const user = await User.findById(decoded.sub).select("_id role status emailVerified tokenVersion customRoleId");
+    const user = await User.findById(decoded.sub).select("_id role status emailVerified phoneVerified tokenVersion customRoleId");
 
     if (!user) {
       return next(new AppError("Invalid token", 401, "UNAUTHORIZED"));
@@ -87,7 +93,10 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       _id: user._id,
       role: user.role,
       emailVerified: Boolean(user.emailVerified),
+      phoneVerified: Boolean(user.phoneVerified),
       customRoleId: (user as any).customRoleId || null,
+      authTime: typeof decoded.authTime === "number" ? decoded.authTime : undefined,
+      tokenIssuedAt: decoded.iat,
     };
 
     next();

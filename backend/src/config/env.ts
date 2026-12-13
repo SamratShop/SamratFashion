@@ -19,7 +19,7 @@ export const validateMandatorySecrets = (): void => {
   getJwtRefreshSecret();
 };
 
-import { isCustomDesignEnabled } from "./features";
+import { isCustomDesignEnabled, isWhatsAppOtpEnabled } from "./features";
 
 /**
  * Fail-closed environment check:
@@ -214,6 +214,17 @@ export const validateProductionEnv = (): void => {
     const revalSecret = process.env.FRONTEND_REVALIDATE_SECRET?.trim();
     if (!revalSecret || revalSecret.includes("replace_with_random")) {
       missing.push("FRONTEND_REVALIDATE_SECRET");
+    }
+
+    if (isWhatsAppOtpEnabled()) {
+      const waToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+      const waPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+      if (!waToken || waToken.includes("your_")) {
+        missing.push("WHATSAPP_ACCESS_TOKEN");
+      }
+      if (!waPhoneId || waPhoneId.includes("your_")) {
+        missing.push("WHATSAPP_PHONE_NUMBER_ID");
+      }
     }
 
     if (missing.length > 0) {

@@ -5,12 +5,14 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { Loader2, Mail, MessageCircle, RotateCw, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { api } from "@/lib/api";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
+import { normalizeIndianPhone, extractApiError } from "@/lib/phone";
+import { useAuthFeatures } from "@/lib/useAuthFeatures";
 
 const forgotPasswordSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -19,6 +21,15 @@ const forgotPasswordSchema = z.object({
 type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 
 export default function ForgotPasswordPage() {
+  const { whatsappOtpEnabled } = useAuthFeatures();
+  const [recoveryMode, setRecoveryMode] = useState<"email" | "otp">("email");
+  const [phone, setPhone] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [successMessage, setSuccessMessage] = useState("");
   const [devResetUrl, setDevResetUrl] = useState("");
   const [apiError, setApiError] = useState("");
@@ -26,6 +37,20 @@ export default function ForgotPasswordPage() {
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  useEffect(() => {
+    if (!whatsappOtpEnabled && recoveryMode === "otp") {
+      setRecoveryMode("email");
+    }
+  }, [whatsappOtpEnabled, recoveryMode]);
 
   const {
     register,
@@ -106,6 +131,91 @@ export default function ForgotPasswordPage() {
     }
   };
 
+  const handleSendResetOtp = async () => {
+    const canonicalPhone = normalizeIndianPhone(phone);
+    if (!canonicalPhone) {
+      setApiError("Please enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    if (resendCooldown > 0) return;
+    if (captchaRequired && !captchaToken) {
+      setApiError("Please complete the CAPTCHA verification and try again.");
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      setApiError("");
+      await api.post("/auth/phone/send-otp", {
+        phone: canonicalPhone,
+        purpose: "password_reset",
+        captchaToken: captchaToken || undefined,
+      });
+      setOtpSent(true);
+      setResendCooldown(60);
+      setCaptchaToken("");
+      setCaptchaResetKey((k) => k + 1);
+    } catch (error: unknown) {
+      setCaptchaToken("");
+      setCaptchaResetKey((k) => k + 1);
+      setApiError(extractApiError(error, "Failed to send WhatsApp OTP. Please try again."));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResetWithOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const canonicalPhone = normalizeIndianPhone(phone);
+    if (!canonicalPhone) {
+      setApiError("Please enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setApiError("Please enter the 6-digit OTP sent to your WhatsApp.");
+      return;
+    }
+    if (
+      newPassword.length < 8 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[a-z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword)
+    ) {
+      setApiError(
+        "Password must be at least 8 characters with 1 uppercase letter, 1 lowercase letter, and 1 number."
+      );
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setApiError("Passwords do not match.");
+      return;
+    }
+    if (captchaRequired && !captchaToken) {
+      setApiError("Please complete the CAPTCHA verification and try again.");
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      setApiError("");
+      const res = await api.post("/auth/phone/reset-password", {
+        phone: canonicalPhone,
+        otp: otp.trim(),
+        newPassword,
+        captchaToken: captchaToken || undefined,
+      });
+      if (res.data?.success) {
+        setSuccessMessage(res.data?.message || "Password reset successful. Please sign in.");
+      }
+    } catch (error: unknown) {
+      setCaptchaToken("");
+      setCaptchaResetKey((k) => k + 1);
+      setApiError(extractApiError(error, "Failed to reset password. Please try again."));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
       <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
@@ -116,9 +226,46 @@ export default function ForgotPasswordPage() {
               RESET PASSWORD
             </h1>
             <p className="text-xs font-sans text-on-surface-variant">
-              ENTER YOUR ACCOUNT EMAIL TO RECEIVE PASSWORD RECOVERY INSTRUCTIONS
+              {whatsappOtpEnabled
+                ? "RECOVER YOUR ACCOUNT VIA EMAIL OR WHATSAPP OTP"
+                : "ENTER YOUR ACCOUNT EMAIL TO RECEIVE PASSWORD RECOVERY INSTRUCTIONS"}
             </p>
           </div>
+
+          {!successMessage && whatsappOtpEnabled && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-surface-container-low p-1 border border-outline-variant/30">
+              <button
+                type="button"
+                onClick={() => {
+                  setRecoveryMode("email");
+                  setApiError("");
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  recoveryMode === "email"
+                    ? "bg-surface-container-lowest text-on-surface shadow-xs"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                Email Link
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecoveryMode("otp");
+                  setApiError("");
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  recoveryMode === "otp"
+                    ? "bg-surface-container-lowest text-on-surface shadow-xs"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                WhatsApp OTP
+              </button>
+            </div>
+          )}
 
           {successMessage ? (
             <div className="space-y-6 text-center">
@@ -152,6 +299,139 @@ export default function ForgotPasswordPage() {
                 <Button className="w-full" variant="outline">Return to Sign In</Button>
               </Link>
             </div>
+          ) : recoveryMode === "otp" && whatsappOtpEnabled ? (
+            <form onSubmit={handleResetWithOtp} className="space-y-4">
+              {apiError && (
+                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
+                  {apiError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium" htmlFor="reset-phone">
+                  Mobile Number
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-on-surface-variant font-medium">
+                    +91
+                  </span>
+                  <input
+                    id="reset-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    placeholder="9876543210"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="flex h-11 w-full rounded-md border border-input bg-background pl-12 pr-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+              </div>
+
+              {otpSent && (
+                <>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-sm font-medium" htmlFor="reset-otp">
+                        6-Digit WhatsApp OTP
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isLoading || resendCooldown > 0}
+                        onClick={handleSendResetOtp}
+                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"
+                      >
+                        <RotateCw className="h-3 w-3" />
+                        <span className="tabular-nums">
+                          {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend OTP"}
+                        </span>
+                      </button>
+                    </div>
+                    <input
+                      id="reset-otp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="123456"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm tracking-[0.25em] font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium" htmlFor="reset-new-password">
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="reset-new-password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        placeholder="At least 8 characters"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 pr-12 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute right-0 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center text-on-surface-variant hover:text-foreground transition-colors"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant">
+                      Must include 1 uppercase letter, 1 lowercase letter, and 1 number.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium" htmlFor="reset-confirm-password">
+                      Confirm Password
+                    </label>
+                    <input
+                      id="reset-confirm-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      placeholder="Re-enter new password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
+                </>
+              )}
+
+              <TurnstileWidget
+                action={otpSent ? "phone_reset_password" : "phone_send_otp"}
+                resetKey={captchaResetKey}
+                onToken={setCaptchaToken}
+                onExpire={() => setCaptchaToken("")}
+                onError={(message) => setApiError(message)}
+              />
+
+              {!otpSent ? (
+                <Button
+                  type="button"
+                  onClick={handleSendResetOtp}
+                  className="w-full h-11 active:scale-[0.97] transition-transform duration-150"
+                  disabled={isLoading}
+                >
+                  {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <MessageCircle className="h-4 w-4 mr-2" />}
+                  Send WhatsApp OTP
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  className="w-full h-11 active:scale-[0.97] transition-transform duration-150"
+                  disabled={isLoading}
+                >
+                  {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Reset Password
+                </Button>
+              )}
+            </form>
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               {apiError && (

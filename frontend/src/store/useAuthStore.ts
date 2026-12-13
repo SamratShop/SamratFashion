@@ -12,12 +12,19 @@ export interface User {
   avatar?: string;
   emailVerified: boolean;
   phoneVerified: boolean;
+  hasPassword?: boolean;
   authProvider?: string;
 }
 
 export const isUserVerified = (
-  user: { emailVerified?: boolean } | null | undefined
-): boolean => Boolean(user?.emailVerified);
+  user: { emailVerified?: boolean; phoneVerified?: boolean; role?: string } | null | undefined
+): boolean => {
+  if (!user) return false;
+  if (user.role && user.role !== "CUSTOMER") {
+    return Boolean(user.emailVerified);
+  }
+  return Boolean(user.emailVerified || user.phoneVerified);
+};
 
 interface AuthState {
   user: User | null;

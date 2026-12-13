@@ -22,6 +22,8 @@ import { useWishlistStore } from "@/store/useWishlistStore";
 import { useAddressStore } from "@/store/useAddressStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
+import { SetPasswordCard } from "@/components/account/SetPasswordCard";
+import { useAuthFeatures } from "@/lib/useAuthFeatures";
 import { LoyaltySection } from "@/components/account/LoyaltySection";
 import { DevicesSection } from "@/components/account/DevicesSection";
 import { api } from "@/lib/api";
@@ -34,6 +36,7 @@ const EditProfileModal = dynamic(
 export default function AccountHubClient() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading, logout } = useAuthStore();
+  const { whatsappOtpEnabled } = useAuthFeatures();
   const wishlistItems = useWishlistStore((state) => state.items);
   const { addresses, fetchAddresses } = useAddressStore();
 
@@ -169,16 +172,31 @@ export default function AccountHubClient() {
                 Welcome back, {user?.name || "Customer"}!
               </h1>
               <div className="text-xs text-on-surface-variant font-sans mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[40px]">
-                <span className="flex items-center gap-1 min-w-0 max-w-full">
-                  <Mail className="w-[15px] h-[15px] shrink-0" />
-                  <span className="truncate">{user?.email}</span>
-                </span>
+                {user?.email ? (
+                  <span className="flex items-center gap-1 min-w-0 max-w-full">
+                    <Mail className="w-[15px] h-[15px] shrink-0" />
+                    <span className="truncate">{user.email}</span>
+                  </span>
+                ) : null}
 
                 <span className="inline-flex items-center min-h-[20px] shrink-0">
                   {user?.phone ? (
-                    <span className="flex items-center gap-1 font-sans font-medium text-on-surface">
+                    <span className="flex items-center gap-1.5 font-sans font-medium text-on-surface">
                       <Phone className="w-[15px] h-[15px] shrink-0" />
-                      {user.phone}
+                      <span>{user.phone}</span>
+                      {user.phoneVerified ? (
+                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase">
+                          Verified
+                        </span>
+                      ) : whatsappOtpEnabled && (!user.role || user.role === "CUSTOMER") ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditModalOpen(true)}
+                          className="text-primary hover:underline text-[10px] font-bold uppercase cursor-pointer"
+                        >
+                          Verify
+                        </button>
+                      ) : null}
                     </span>
                   ) : (
                     <button
@@ -193,7 +211,7 @@ export default function AccountHubClient() {
                 </span>
 
                 <span className="inline-flex items-center min-h-[20px]">
-                  {user?.emailVerified ? (
+                  {(user?.role && user.role !== "CUSTOMER" ? user?.emailVerified : user?.emailVerified || user?.phoneVerified) ? (
                     <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
                       Verified Account
                     </span>
@@ -201,13 +219,17 @@ export default function AccountHubClient() {
                     <span className="bg-surface-container-low text-on-surface-variant text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
                       Internal Account
                     </span>
-                  ) : (
+                  ) : user?.email ? (
                     <Link
-                      href={`/verify-email?email=${encodeURIComponent(user?.email || "")}`}
+                      href={`/verify-email?email=${encodeURIComponent(user.email)}`}
                       className="bg-amber-100 text-amber-800 hover:bg-amber-200 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase transition-colors"
                     >
                       Unverified — Verify Now
                     </Link>
+                  ) : (
+                    <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                      Unverified Account
+                    </span>
                   )}
                 </span>
               </div>
@@ -232,6 +254,9 @@ export default function AccountHubClient() {
           onClose={() => setIsEditModalOpen(false)}
           user={user}
         />
+
+        {/* Set Password Section (only when account has no password & OTP is enabled) */}
+        <SetPasswordCard />
 
         {/* Loyalty Points & Influencer Partner Dashboard */}
         <LoyaltySection />

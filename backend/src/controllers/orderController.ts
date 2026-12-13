@@ -13,6 +13,7 @@ import { Coupon } from '../models/Coupon';
 import { Shipment } from '../models/Shipment';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
+import { isVerified } from '../middleware/auth';
 import { catchAsync } from '../utils/catchAsync';
 import { isStrictProductionOrStaging } from '../config/env';
 import { PricingService } from '../services/pricingService';
@@ -83,9 +84,9 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     throw new AppError('Unauthorized', 401);
   }
 
-  // M4: Checkout requires verified email address
-  if (req.user.emailVerified === false) {
-    throw new AppError('Please verify your email address before placing an order.', 403, 'EMAIL_NOT_VERIFIED');
+  // M4: Checkout requires verified email or verified mobile number
+  if (!isVerified(req.user)) {
+    throw new AppError('Please verify your email address or mobile number before placing an order.', 403, 'EMAIL_NOT_VERIFIED');
   }
 
   const { addressId, idempotencyKey: rawIdempotencyKey } = req.body || {};

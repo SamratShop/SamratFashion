@@ -6,6 +6,7 @@ export interface ISession extends Document {
   tokenHash?: string;
   familyId?: string;
   tokenVersion?: number;
+  authTime?: number;
   expiresAt: Date;
   revokedAt?: Date;
   lastUsedAt: Date;
@@ -23,6 +24,7 @@ const sessionSchema = new Schema<ISession>(
     // Group of sessions created by the same login session chain (rotation siblings).
     familyId: { type: String },
     tokenVersion: { type: Number, default: 0 },
+    authTime: { type: Number },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date },
     lastUsedAt: { type: Date, default: Date.now },
