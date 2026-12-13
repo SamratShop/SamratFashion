@@ -437,6 +437,18 @@ function LoginForm() {
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm tracking-[0.25em] font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 leading-relaxed">
+                    <p>
+                      If this mobile number is registered &amp; verified, a 6-digit OTP has been sent to your WhatsApp.
+                    </p>
+                    <p className="mt-1">
+                      Didn&apos;t get an OTP? Make sure your number is on WhatsApp and registered —{" "}
+                      <Link href="/register" className="font-semibold text-[#004AC6] underline">
+                        Create a new account
+                      </Link>
+                      .
+                    </p>
+                  </div>
                 </div>
               )}
 
