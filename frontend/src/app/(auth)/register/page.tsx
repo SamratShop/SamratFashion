@@ -29,9 +29,7 @@ const registerSchema = z.object({
   phone: z.string().optional(),
   password: z.string().optional(),
   confirmPassword: z.string().optional(),
-  acceptTerms: z.boolean().refine((val) => val === true, {
-    message: "You must accept the Terms & Conditions and Privacy Policy to continue",
-  }),
+  acceptTerms: z.boolean().optional().default(true),
 }).superRefine((data, ctx) => {
   const emailVal = (data.email || "").trim();
   const phoneVal = (data.phone || "").trim();
@@ -163,6 +161,7 @@ function RegisterForm() {
     resolver: zodResolver(registerSchema),
     defaultValues: {
       signupChannel: "email",
+      acceptTerms: true,
     },
   });
 
@@ -627,28 +626,6 @@ function RegisterForm() {
                   </>
                 )}
 
-                <div className="space-y-1.5 pt-1">
-                  <label className="flex items-start gap-2.5 text-xs text-on-surface-variant cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary"
-                      {...register("acceptTerms")}
-                    />
-                    <span>
-                      I agree to the{" "}
-                      <Link href="/terms" className="text-primary font-medium hover:underline">
-                        Terms &amp; Conditions
-                      </Link>{" "}
-                      and{" "}
-                      <Link href="/privacy" className="text-primary font-medium hover:underline">
-                        Privacy Policy
-                      </Link>
-                      .
-                    </span>
-                  </label>
-                  {errors.acceptTerms && <p className="text-xs text-red-500">{errors.acceptTerms.message}</p>}
-                </div>
-
                 <TurnstileWidget
                   action="register"
                   resetKey={captchaResetKey}
@@ -661,6 +638,18 @@ function RegisterForm() {
                   {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                   Create Account
                 </Button>
+
+                <p className="text-[11px] text-center text-on-surface-variant leading-relaxed">
+                  By clicking Create Account, you accept our{" "}
+                  <Link href="/terms" className="text-[#004AC6] font-medium hover:underline">
+                    Terms &amp; Conditions
+                  </Link>{" "}
+                  and{" "}
+                  <Link href="/privacy" className="text-[#004AC6] font-medium hover:underline">
+                    Privacy Policy
+                  </Link>
+                  .
+                </p>
               </form>
             </>
           )}
