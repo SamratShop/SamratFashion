@@ -281,7 +281,7 @@ export function SetPasswordCard() {
           )}
 
           <TurnstileWidget
-            action="set_password"
+            action={otpSent ? "set_password" : "set_password_send_otp"}
             resetKey={captchaResetKey}
             onToken={setCaptchaToken}
             onExpire={() => setCaptchaToken("")}
