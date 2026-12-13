@@ -19,7 +19,6 @@ import { normalizeIndianPhone, extractApiError } from "@/lib/phone";
 import { useAuthFeatures } from "@/lib/useAuthFeatures";
 
 const passwordSchema = z.string().min(8, "Password must be at least 8 characters long")
-  .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
   .regex(/[a-z]/, "Password must contain at least one lowercase letter")
   .regex(/[0-9]/, "Password must contain at least one number");
 
@@ -564,7 +563,7 @@ function RegisterForm() {
                     </button>
                   </div>
                   <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                    Must be at least 8 characters with 1 uppercase letter, 1 lowercase letter, and 1 number.
+                    Must be at least 8 characters with 1 lowercase letter and 1 number.
                   </p>
                   {errors.password && <p className="text-xs text-red-500">{errors.password.message}</p>}
                 </div>

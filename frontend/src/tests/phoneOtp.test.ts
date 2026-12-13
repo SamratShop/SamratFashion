@@ -36,7 +36,7 @@ test("Auth pages and SetPasswordCard gate OTP UI behind useAuthFeatures()", () =
   }
 });
 
-test("Password complexity policy preserves uppercase, lowercase, and digit requirements", () => {
+test("Password complexity policy requires lowercase and digit without forcing uppercase", () => {
   const regContent = fs.readFileSync(
     path.resolve(process.cwd(), "src/app/(auth)/register/page.tsx"),
     "utf-8"
@@ -45,6 +45,8 @@ test("Password complexity policy preserves uppercase, lowercase, and digit requi
     path.resolve(process.cwd(), "src/app/(auth)/reset-password/page.tsx"),
     "utf-8"
   );
-  assert.ok(regContent.includes("/[A-Z]/"), "register/page.tsx must preserve uppercase rule");
-  assert.ok(resetContent.includes("/[A-Z]/"), "reset-password/page.tsx must preserve uppercase rule");
+  assert.ok(!regContent.includes("/[A-Z]/"), "register/page.tsx must not require uppercase");
+  assert.ok(!resetContent.includes("/[A-Z]/"), "reset-password/page.tsx must not require uppercase");
+  assert.ok(regContent.includes("/[a-z]/") && regContent.includes("/[0-9]/"));
+  assert.ok(resetContent.includes("/[a-z]/") && resetContent.includes("/[0-9]/"));
 });
