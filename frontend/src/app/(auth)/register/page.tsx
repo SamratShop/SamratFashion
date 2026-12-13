@@ -319,6 +319,9 @@ function RegisterForm() {
       });
       if (res.data?.success) {
         setPhoneVerifiedDone(true);
+        setTimeout(() => {
+          router.replace(loginHref);
+        }, 1200);
       }
     } catch (error: unknown) {
       setCaptchaToken("");
