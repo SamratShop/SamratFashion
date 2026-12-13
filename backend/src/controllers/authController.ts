@@ -303,7 +303,12 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
   }
 };
 
-const issueLoginSession = async (user: IUser, req: Request, res: Response) => {
+const issueLoginSession = async (
+  user: IUser,
+  req: Request,
+  res: Response,
+  extraData?: Record<string, unknown>
+) => {
   // Reset lockout counters on successful credentials
   user.failedLoginAttempts = 0;
   user.lockedUntil = undefined;
@@ -322,6 +327,7 @@ const issueLoginSession = async (user: IUser, req: Request, res: Response) => {
   res.status(200).json({
     success: true,
     data: {
+      ...(extraData || {}),
       user: {
         id: user._id,
         name: user.name,
@@ -1921,20 +1927,7 @@ export const verifyPhoneOtp = async (req: Request, res: Response, next: NextFunc
       tokenVersion: 0,
     });
 
-    res.status(200).json({
-      success: true,
-      message: "Phone number verified and account created successfully.",
-      data: {
-        phoneVerified: true,
-        user: {
-          id: newUser._id,
-          name: newUser.name,
-          phone: newUser.phone || "",
-          phoneVerified: true,
-          hasPassword: Boolean(newUser.passwordHash),
-        },
-      },
-    });
+    await issueLoginSession(newUser, req, res, { phoneVerified: true });
   } catch (error) {
     next(error);
   }

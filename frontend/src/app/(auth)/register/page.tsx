@@ -317,7 +317,10 @@ function RegisterForm() {
         purpose: "register",
         captchaToken: captchaToken || undefined,
       });
-      if (res.data?.success) {
+      if (res.data?.success && res.data?.data?.user) {
+        setUser(res.data.data.user);
+        router.replace(rawRedirect ? redirectTarget : "/account");
+      } else if (res.data?.success) {
         setPhoneVerifiedDone(true);
         setTimeout(() => {
           router.replace(loginHref);
