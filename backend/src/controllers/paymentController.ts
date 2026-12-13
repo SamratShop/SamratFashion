@@ -51,6 +51,43 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
       throw new AppError(`This order is no longer payable (status ${order.status})`, 400);
     }
 
+    // Enforce Composition Scheme interstate outward supply restriction on payment initiation/retry
+    const { getStoreSettings } = await import('../services/storeSettingsService');
+    const { resolveIndianGstState, getGstStateByCode } = await import('../utils/gstStateCodes');
+    const storeSettings = await getStoreSettings();
+    const gstCfg = storeSettings?.gstConfig;
+    if (gstCfg?.confirmedByOwnerOrCA && (gstCfg.registrationMode === 'REGULAR' || gstCfg.registrationMode === 'COMPOSITION')) {
+      const expectedDocument = gstCfg.registrationMode === 'REGULAR' ? 'TAX_INVOICE' : 'BILL_OF_SUPPLY';
+      const snapshot = order.gstSummarySnapshot;
+      const snapshotComplete =
+        snapshot?.documentType === expectedDocument &&
+        !(snapshot.exceptions || []).length &&
+        (gstCfg.registrationMode !== 'REGULAR' || order.items.every((item: any) => item.gstSnapshot?.hsnCode));
+      if (!snapshotComplete) {
+        throw new AppError(
+          'This order predates the active GST configuration or has incomplete tax evidence. Please contact support; it cannot be charged as a statutory GST order.',
+          422,
+          'GST_SNAPSHOT_INCOMPLETE'
+        );
+      }
+    }
+    if (
+      gstCfg?.registrationMode === 'COMPOSITION' &&
+      gstCfg?.confirmedByOwnerOrCA
+    ) {
+      const supplierCode =
+        gstCfg?.registeredAddress?.stateCode || (gstCfg?.gstin ? gstCfg.gstin.slice(0, 2) : '');
+      const posState = resolveIndianGstState(order.shippingAddress?.state);
+      const supplierState = getGstStateByCode(supplierCode);
+      if (!supplierCode || !posState || posState.code !== supplierCode) {
+        throw new AppError(
+          `Inter-state delivery to ${posState?.name || order.shippingAddress?.state || 'this state'} is not permitted under GST Composition Scheme (CGST Act Section 10). Only intra-state deliveries within ${supplierState?.name || 'supplier state'} are allowed.`,
+          400,
+          'COMPOSITION_INTERSTATE_RESTRICTED'
+        );
+      }
+    }
+
     // A captured-but-unapplied payment must be reconciled by a human before a
     // second charge is allowed; retrying here would take the money twice.
     // This covers both the explicit reconciliation flag and any capture that is

@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { registerInvoiceFonts, drawUnicodeText, hasDevanagari } from './fontLoader';
 
 export interface OrdersReportRow {
   orderNumber: string;
@@ -226,16 +227,25 @@ function drawCellText(
   y: number,
   options: { font?: string; size?: number; color?: string; top?: number } = {}
 ): void {
-  doc
-    .font(options.font || 'Helvetica')
-    .fontSize(options.size || 7.5)
-    .fillColor(options.color || '#334155')
-    .text(
-      fitText(doc, text, column.width - 8),
-      column.x + 4,
-      y + (options.top ?? 7),
-      { width: column.width - 8, align: column.align, lineBreak: false }
-    );
+  const fontName = options.font || 'Helvetica';
+  const fontSize = options.size || 7.5;
+  const color = options.color || '#334155';
+  doc.font(fontName).fontSize(fontSize).fillColor(color);
+  if (hasDevanagari(text)) {
+    drawUnicodeText(doc, text, column.x + 4, y + (options.top ?? 7), {
+      width: column.width - 8,
+      align: column.align,
+      lineBreak: false,
+      bold: fontName.includes('Bold'),
+    });
+    return;
+  }
+  doc.text(
+    fitText(doc, text, column.width - 8),
+    column.x + 4,
+    y + (options.top ?? 7),
+    { width: column.width - 8, align: column.align, lineBreak: false }
+  );
 }
 
 function drawRow(
@@ -328,6 +338,8 @@ export function generateOrdersReportPDFStream(
       Creator: 'Virasat Club E-Commerce Platform',
     },
   });
+
+  registerInvoiceFonts(doc);
 
   const summary = rows.reduce(
     (acc, row) => {

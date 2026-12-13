@@ -41,10 +41,6 @@ import { disconnectDB } from "./config/db";
 import { RecoveryCoordinatorService } from "./services/recovery/recoveryCoordinatorService";
 import adminRecoveryRoutes from "./routes/adminRecoveryRoutes";
 
-// Validate mandatory environment secrets on server boot
-validateMandatorySecrets();
-validateProductionEnv();
-
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -55,6 +51,10 @@ if (isStrictProductionOrStaging()) {
 let serverInstance: http.Server | null = null;
 
 export async function startServer(): Promise<http.Server> {
+  // Keep configuration validation at the real process boundary. Importing
+  // `app` is intentionally side-effect free for HTTP tests, workers and CLIs.
+  validateMandatorySecrets();
+  validateProductionEnv();
   // Await database connection before accepting application traffic
   await connectDB();
 
@@ -361,7 +361,15 @@ process.on('SIGINT', async () => {
     process.exit(ok ? 0 : 1);
   }
 });
-if (process.env.NODE_ENV !== "test") {
+/** True only when this file is executed as the process entrypoint. */
+export function shouldAutoStart(
+  moduleRef: NodeModule = module,
+  requireRef: NodeRequire = require
+): boolean {
+  return requireRef.main === moduleRef;
+}
+
+if (shouldAutoStart()) {
   startServer().catch((err) => {
     console.error("FATAL: Failed to initialize backend server:", err);
     process.exit(1);

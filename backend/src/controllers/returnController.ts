@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { Order } from '../models/Order';
 import { Product } from '../models/Product';
 import { Invoice } from '../models/Invoice';
-import { CreditNote, generateCreditNoteNumber } from '../models/CreditNote';
+import { CreditNote } from '../models/CreditNote';
 import { ReturnRequest, IReturnRequest } from '../models/ReturnRequest';
 import { ReverseShipment } from '../models/ReverseShipment';
 import { Shipment } from '../models/Shipment';
@@ -229,6 +229,7 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
       returnedQuantities[variantId.toString()] = previouslyReturned + quantity;
       processedItems.push({
+        orderItemId: orderItem._id,
         productId: orderItem.productId,
         variantId,
         quantity,
@@ -480,9 +481,11 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
   let totalReturnSubtotalPaise = 0;
   let totalReturnDiscountPaise = 0;
   const returnLinePlans: Array<{
+    invoiceLineId?: string;
     productId: mongoose.Types.ObjectId;
     productName: string;
     productImage?: string;
+    sku?: string;
     selectedSize: string;
     selectedColor: string;
     quantity: number;
@@ -618,9 +621,11 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
         totalReturnRefundPaise += thisLineRefundPaise;
 
         returnLinePlans.push({
+          invoiceLineId: orderItem._id?.toString(),
           productId: item.productId,
           productName: orderItem.productName || 'Returned Item',
           productImage: orderItem.productImage,
+          sku: orderItem.sku,
           selectedSize: orderItem.selectedSize || '',
           selectedColor: orderItem.selectedColor || '',
           quantity: item.quantity,
@@ -658,6 +663,17 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     }
   } else {
     claimedReturn = returnRequest;
+  }
+
+  // Persist the original-line allocation before the gateway call. Recovery and
+  // reconciliation can then issue the same idempotent credit note after a
+  // process crash without re-pricing or re-matching a mutable catalog line.
+  if (!isExchange) {
+    claimedReturn.creditNoteLines = returnLinePlans;
+    claimedReturn.creditNoteSubtotalRefunded = totalReturnSubtotalPaise / 100;
+    claimedReturn.creditNoteDiscountAdjusted = totalReturnDiscountPaise / 100;
+    claimedReturn.creditNoteTotalRefundAmount = calculatedRefund;
+    await claimedReturn.save();
   }
 
   // Step 1: Safely and idempotently restore inventory for the return
@@ -890,23 +906,18 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
       if (invoice) {
         const existingCn = await CreditNote.findOne({ refundId: refund._id });
         if (!existingCn) {
-          const cnNumber = await generateCreditNoteNumber();
-          await CreditNote.create({
-            creditNoteNumber: cnNumber,
-            invoiceId: invoice._id,
-            invoiceNumber: invoice.invoiceNumber,
+          const { createIdempotentCreditNoteFromInvoice } = await import('../services/gst/creditNoteService');
+          await createIdempotentCreditNoteFromInvoice({
+            invoice,
             orderId: order._id,
             orderNumber: order.orderNumber,
             userId: order.userId,
             operationId: `RETURN-${claimedReturn._id}`,
             refundId: refund._id,
-            status: 'ISSUED',
             items: returnLinePlans,
             subtotalRefunded: totalReturnSubtotalPaise / 100,
             discountAdjusted: totalReturnDiscountPaise / 100,
-            taxRefunded: 0,
             totalRefundAmount: calculatedRefund,
-            currency: order.currency || 'INR',
             reason: `Return refund for Return #${claimedReturn._id}`,
           });
         }

@@ -61,6 +61,7 @@ export const navGroups: NavGroup[] = [
   {
     title: "Operations & Reporting",
     items: [
+      { name: "GST & Accounts", href: "/admin/gst-accounting", icon: "account_balance", module: "gstAccounting" },
       { name: "Invoice Register", href: "/admin/invoices", icon: "receipt_long", module: "invoices" },
       { name: "Inventory Ledger", href: "/admin/inventory-ledger", icon: "history", module: "inventoryLedger" },
       { name: "Notification Logs", href: "/admin/notifications", icon: "mail", module: "notifications" },
