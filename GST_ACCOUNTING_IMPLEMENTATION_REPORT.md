@@ -185,7 +185,84 @@ Final commands/results: backend `npm run build` (exit 0); local-replica `npm tes
 - **Deployment with GST accounting disabled:** acceptable after the normal release gate; default remains `UNCONFIGURED`.
 - **Production GST activation readiness:** not ready until owner/CA configuration and historical/Section 34/recipient-ITC review, migration/index completion, and final regression evidence are complete.
 
-## 12. Cancellation/Recovery Credit-Note Integration Completion (2026-12-13)
+## 12. Release Preparation Runbook (2026-12-13)
+
+### Frozen branch and verification
+
+- Frozen implementation baseline: `80d305aa0b75330c2b8dc1e856bab92df2fc14cd`. This runbook is release documentation only; it does not change GST behaviour.
+- Before this documentation update, local and `origin/feat/gst-accounting-and-sales-register` both resolved to the frozen commit. `origin/main` is the merge base: the branch is current with main (0 commits behind, 8 ahead).
+- The four untracked CI/CD files under `.github/` were preserved and are not part of this branch.
+- Isolated local replica-set results: `npm run test:gst` **40 passed, 0 failed**; `npm run test:refund` **8 passed, 0 failed**; complete backend `npm test` **passed (exit 0)** using only `127.0.0.1:27018/samrat_fashion_test_isolated`, never Atlas.
+- The diff against `origin/main` was scope-checked for GST/accounting, immutable invoice/credit-note, test-isolation, document/PDF/XLSX, and GST-admin activation work. A changed-line credential-pattern scan found only documented placeholders; no credential material is committed by this branch.
+
+### Activation blockers
+
+GST must remain disabled until owner/CA approval confirms legal entity, GSTIN, registered address/state code, registration mode/effective date, valuation basis, and active HSN/rate inheritance mappings. The following are also blockers:
+
+1. Run the read-only historical audit and review every exception. Never infer missing historical tax, invoice-line identity, or return allocation from SKU/variant data.
+2. Resolve/document CA treatment for B2B recipient ITC acknowledgement, unsupported bill-to/ship-to cases, legacy credit-note lines, and credit notes outside the CGST section 34 deadline.
+3. Complete the backup and index preflight below. A duplicate/non-string `operationId`, a missing required credit-note index, or a capacity/reconciliation exception blocks activation.
+4. Obtain human CA visual sign-off for representative Tax Invoice, Bill of Supply, commercial bill, credit-note PDF, and accounting workbook. Structural PDF/XLSX tests are not a substitute.
+
+### Production backup and read-only index preflight
+
+These commands are instructions for an authorized operator in an approved maintenance window. This release performed **no** production database operation.
+
+1. Take a backup using a credential with the MongoDB `backup` privilege (not the application credential):
+
+   ```bash
+   export PRODUCTION_BACKUP_URI='mongodb+srv://backup-user:<secret>@<cluster>/samrat_fashion?retryWrites=false'
+   export BACKUP_FILE="samrat_fashion-pre-gst-$(date -u +%Y%m%dT%H%M%SZ).archive.gz"
+   mongodump --uri="$PRODUCTION_BACKUP_URI" --db=samrat_fashion --archive="$BACKUP_FILE" --gzip
+   sha256sum "$BACKUP_FILE"
+   ```
+
+   Store the archive/checksum in approved encrypted storage, record the Atlas/PIT timestamp, and validate restoreability only on an isolated non-production target.
+
+2. Use a separate principal with only `read` on `samrat_fashion` for this verification (it uses only `getIndexes`, aggregation, and reads):
+
+   ```bash
+   export PRODUCTION_READONLY_URI='mongodb+srv://readonly-user:<secret>@<cluster>/samrat_fashion?readPreference=secondaryPreferred&retryWrites=false'
+   mongosh "$PRODUCTION_READONLY_URI" --quiet --eval '
+     const required = [
+       { key: { operationId: 1 }, unique: true },
+       { key: { invoiceId: 1, status: 1 } }
+     ];
+     const indexes = db.creditnotes.getIndexes();
+     const missing = required.filter((need) => !indexes.some((idx) =>
+       JSON.stringify(idx.key) === JSON.stringify(need.key) && (!need.unique || idx.unique === true)
+     ));
+     const duplicateOperationIds = db.creditnotes.aggregate([
+       { $group: { _id: "$operationId", n: { $sum: 1 }, types: { $addToSet: { $type: "$operationId" } } } },
+       { $match: { $or: [ { n: { $gt: 1 } }, { types: { $ne: ["string"] } } ] } },
+       { $limit: 50 }
+     ]).toArray();
+     printjson({ database: db.getName(), indexes, missing, duplicateOperationIds });
+     if (db.getName() !== "samrat_fashion" || missing.length || duplicateOperationIds.length) quit(2);
+   '
+   cd backend
+   READONLY_MONGODB_URI="$PRODUCTION_READONLY_URI" npm run audit:gst-readiness
+   ```
+
+   The audit disables `autoIndex`/`autoCreate` before loading models and refuses to fall back to `MONGODB_URI`. New model fields are optional and compatible with existing documents. Index build/repair and any optional reservation-version backfill are maintenance tasks, not release actions. Never backfill immutable line identifiers heuristically.
+
+### Deployment prerequisites
+
+**Render backend** (dashboard-managed; no `render.yaml` is present): Root Directory `backend`; build `npm ci && npm run build`; start `npm start`; Node 22. Set `NODE_ENV=production`, TLS `MONGODB_URI`, `FRONTEND_URL=https://virasatclub.com`, and `ALLOWED_ORIGINS` with exact Netlify origin(s), never localhost. Configure all strict boot dependencies: 32+ character JWT secrets, live Razorpay/webhook secrets, Turnstile, Upstash Redis, `OPS_SECRET`, logistics, email, image storage, and frontend revalidation secret. No mock flag may be `true`. Bind Render's injected `PORT` and configure exactly one recovery owner; set `DISABLE_EMBEDDED_RECOVERY=true` only if an external fenced scheduler exists.
+
+**Netlify frontend**: `netlify.toml` uses base `frontend`, `npm run build`, `@netlify/plugin-nextjs`, Node 22, and skew protection. Set `NEXT_PUBLIC_API_URL` to the public Render API URL with `/api`; set `BACKEND_API_ORIGIN` to the same origin without `/api`; the production build rejects mismatches. Set `NEXT_PUBLIC_SITE_URL=https://virasatclub.com`, ensure Render CORS matches exactly, and never expose a secret through `NEXT_PUBLIC_*`.
+
+Do not modify GST settings during deployment: `registrationMode` must remain `UNCONFIGURED` and `confirmedByOwnerOrCA=false`.
+
+### Post-deployment smoke and rollback
+
+1. Confirm Render passed configuration validation and `GET /api/health` is healthy; confirm Netlify build/deploy and `/api/*` rewrites resolve to the expected Render API.
+2. Verify production browser CORS/cookie-auth, catalog read, login, cart, checkout, payment-webhook signature path, and one non-GST order flow. Do not create a GST test order in production.
+3. Verify exactly one recovery scheduler/worker owner; review logs for configuration, CORS, webhook, and connection errors. Confirm Admin GST Settings still show `UNCONFIGURED` and unconfirmed; do not activate it during smoke testing.
+4. To roll back, stop the rollout and redeploy the prior known-good Render/Netlify release through provider rollback controls. Do not roll back data by hand.
+5. Preserve logs, webhook/event IDs, invoices, credit notes, payments, refunds, and the pre-release backup. Do not delete/recreate accounting documents to undo a rollout. Escalate any accounting, payment, reservation, or inventory discrepancy to finance/CA and engineering before retrying. Restore only from the validated backup under the approved incident procedure.
+
+## 13. Cancellation/Recovery Credit-Note Integration Completion (2026-12-13)
 
 - Cancellation replay no longer constructs `CreditNote` documents directly. It calls `createIdempotentCreditNoteFromInvoice()` with the original `Invoice.itemsSnapshot.invoiceLineId`; normal cancellation recovery uses that same issuer.
 - Return settlement and refund recovery persist an immutable return credit-note payload before gateway submission, then reconcile it through the centralized idempotent issuer whenever a processed return is completed or replayed. The return payload contains the originating order/invoice line identifier where available.
