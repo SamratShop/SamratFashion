@@ -229,6 +229,7 @@ export const createReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
       returnedQuantities[variantId.toString()] = previouslyReturned + quantity;
       processedItems.push({
+        orderItemId: orderItem._id,
         productId: orderItem.productId,
         variantId,
         quantity,
@@ -480,9 +481,11 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
   let totalReturnSubtotalPaise = 0;
   let totalReturnDiscountPaise = 0;
   const returnLinePlans: Array<{
+    invoiceLineId?: string;
     productId: mongoose.Types.ObjectId;
     productName: string;
     productImage?: string;
+    sku?: string;
     selectedSize: string;
     selectedColor: string;
     quantity: number;
@@ -618,9 +621,11 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
         totalReturnRefundPaise += thisLineRefundPaise;
 
         returnLinePlans.push({
+          invoiceLineId: orderItem._id?.toString(),
           productId: item.productId,
           productName: orderItem.productName || 'Returned Item',
           productImage: orderItem.productImage,
+          sku: orderItem.sku,
           selectedSize: orderItem.selectedSize || '',
           selectedColor: orderItem.selectedColor || '',
           quantity: item.quantity,
@@ -658,6 +663,17 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     }
   } else {
     claimedReturn = returnRequest;
+  }
+
+  // Persist the original-line allocation before the gateway call. Recovery and
+  // reconciliation can then issue the same idempotent credit note after a
+  // process crash without re-pricing or re-matching a mutable catalog line.
+  if (!isExchange) {
+    claimedReturn.creditNoteLines = returnLinePlans;
+    claimedReturn.creditNoteSubtotalRefunded = totalReturnSubtotalPaise / 100;
+    claimedReturn.creditNoteDiscountAdjusted = totalReturnDiscountPaise / 100;
+    claimedReturn.creditNoteTotalRefundAmount = calculatedRefund;
+    await claimedReturn.save();
   }
 
   // Step 1: Safely and idempotently restore inventory for the return

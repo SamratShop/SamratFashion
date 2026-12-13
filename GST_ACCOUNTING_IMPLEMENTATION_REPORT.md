@@ -185,7 +185,26 @@ Final commands/results: backend `npm run build` (exit 0); local-replica `npm tes
 - **Deployment with GST accounting disabled:** acceptable after the normal release gate; default remains `UNCONFIGURED`.
 - **Production GST activation readiness:** not ready until owner/CA configuration and historical/Section 34/recipient-ITC review, migration/index completion, and final regression evidence are complete.
 
-## 11. Original Implementation Deployment, Rollback & Verdicts
+## 12. Cancellation/Recovery Credit-Note Integration Completion (2026-12-13)
+
+- Cancellation replay no longer constructs `CreditNote` documents directly. It calls `createIdempotentCreditNoteFromInvoice()` with the original `Invoice.itemsSnapshot.invoiceLineId`; normal cancellation recovery uses that same issuer.
+- Return settlement and refund recovery persist an immutable return credit-note payload before gateway submission, then reconcile it through the centralized idempotent issuer whenever a processed return is completed or replayed. The return payload contains the originating order/invoice line identifier where available.
+- The issuer now allocates each tax component as the difference between rounded cumulative targets. Consequently, sequential partial adjustments deterministically consume the final original tax paise with no cumulative rounding drift, while existing quantity, line-amount, invoice-total, and tax-component limits remain enforced inside the transaction.
+- A full cancellation after a partial note derives only each line's remaining original quantity and eligible amount. It cannot re-consume the capacity already reserved by the partial note.
+- A legacy or ambiguous original line does not reverse an otherwise legitimate refund. It records `Invoice.accountingException = CREDIT_NOTE_CA_REVIEW_REQUIRED: ...` and leaves credit-note issuance for documented CA review; no SKU-only inference is performed.
+
+### Production-document and index compatibility / migration runbook (do not execute automatically)
+
+No production writes were executed for this work. `Invoice.creditNoteReservationVersion` remains optional/defaulted; the reservation compare-and-increment accepts both an explicit `0` and an absent legacy field, so existing invoice documents are compatible before backfill. New `ReturnRequest` fields (`items.orderItemId`, `creditNoteLines`, and financial totals) are optional and are only required for newly created/recoverable returns. Legacy processed returns without a durable immutable allocation are retained and flagged for CA review instead of being guessed.
+
+Before enabling the release in production, an authorized operator should:
+
+1. Take a backup and run read-only preflight checks for duplicate/non-string `CreditNote.operationId` values and for the existing `creditnotes` indexes. Resolve any duplicate operation IDs with accounting approval before attempting index repair.
+2. Confirm the unique `{ operationId: 1 }` index and `{ invoiceId: 1, status: 1 }` index exist. Build or repair indexes through the approved production maintenance window only after the preflight is clean.
+3. Optionally backfill missing `Invoice.creditNoteReservationVersion` to `0` in controlled batches. This is an operational optimization, not a prerequisite, because the release handles absent fields atomically.
+4. Do not backfill missing `invoiceLineId` or return allocations by SKU/variant heuristics. Preserve those records as CA-review exceptions and issue any corrective document only from verified source evidence.
+
+Focused isolated-replica verification completed: `npm run test:gst` passed **36/36** and `cancellation-credit-note-issuance.test.js` passed **10/10**. These include initial issuance failure then recovery, duplicate replay, concurrent recovery, deterministic sequential partial allocations, and partial cancellation followed by full cancellation. The final complete isolated backend `npm test` gate passed (exit 0), with its final GST section also **36/36**.
 
 - **Deployment:** Deploy backend (`npm run build && npm start`) and frontend (`npm run build`) normally; `gstConfig.registrationMode` defaults safely to `UNCONFIGURED`, so live checkout and pricing remain 100% unchanged until explicitly confirmed by Owner/CA.
 - **Rollback:** Revert the PR/branch or set `gstConfig.registrationMode = 'UNCONFIGURED'` and `confirmedByOwnerOrCA = false` in Store Settings.

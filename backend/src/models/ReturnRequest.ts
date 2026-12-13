@@ -1,6 +1,8 @@
 import mongoose, { Document, Schema, Types } from 'mongoose';
 
 export interface IReturnItem {
+  /** Immutable originating Order.items._id, present on all newly-created returns. */
+  orderItemId?: Types.ObjectId;
   productId: Types.ObjectId;
   variantId: Types.ObjectId;
   quantity: number;
@@ -11,6 +13,20 @@ export interface IReturnItem {
   exchangeSku?: string;
 }
 
+export interface IReturnCreditNoteLine {
+  invoiceLineId?: string;
+  productId: Types.ObjectId;
+  productName: string;
+  productImage?: string;
+  sku?: string;
+  selectedSize: string;
+  selectedColor: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  refundAmount: number;
+}
+
 export interface IReturnRequest extends Document {
   orderId: Types.ObjectId;
   userId: Types.ObjectId;
@@ -18,6 +34,11 @@ export interface IReturnRequest extends Document {
   exchangeOrderId?: Types.ObjectId;
   exchangeOrderNumber?: string;
   items: IReturnItem[];
+  /** Durable immutable issuance payload used by asynchronous refund recovery. */
+  creditNoteLines?: IReturnCreditNoteLine[];
+  creditNoteSubtotalRefunded?: number;
+  creditNoteDiscountAdjusted?: number;
+  creditNoteTotalRefundAmount?: number;
   status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'INSPECTING' | 'ACCEPTED' | 'REJECTED_AFTER_INSPECTION' | 'COMPLETED' | 'CANCELLED';
   customerNote?: string;
   adminNote?: string;
@@ -68,6 +89,7 @@ export interface IReturnRequest extends Document {
 }
 
 const returnItemSchema = new Schema<IReturnItem>({
+  orderItemId: { type: Schema.Types.ObjectId },
   productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
   variantId: { type: Schema.Types.ObjectId, required: true },
   quantity: { type: Number, required: true, min: 1 },
@@ -89,6 +111,10 @@ const returnRequestSchema = new Schema<IReturnRequest>({
   exchangeOrderId: { type: Schema.Types.ObjectId, ref: 'Order' },
   exchangeOrderNumber: { type: String },
   items: { type: [returnItemSchema], required: true },
+  creditNoteLines: { type: Schema.Types.Mixed, default: undefined },
+  creditNoteSubtotalRefunded: { type: Number, min: 0 },
+  creditNoteDiscountAdjusted: { type: Number, min: 0 },
+  creditNoteTotalRefundAmount: { type: Number, min: 0 },
   status: {
     type: String,
     enum: ['REQUESTED', 'APPROVED', 'REJECTED', 'RECEIVED', 'INSPECTING', 'ACCEPTED', 'REJECTED_AFTER_INSPECTION', 'COMPLETED', 'CANCELLED'],

@@ -79,7 +79,8 @@ export function computeCreditNoteTaxFromInvoice(
   invoice: IInvoice,
   lines: CreditNoteLineInput[],
   totalRefundAmount: number,
-  issueDate: Date = new Date()
+  issueDate: Date = new Date(),
+  previous: ICreditNote[] = []
 ) {
   const eligibility = evaluateGstCreditNoteEligibility(invoice, issueDate);
   const fy = getIndianFinancialYear(issueDate);
@@ -89,6 +90,27 @@ export function computeCreditNoteTaxFromInvoice(
   let totalSgstPaise = 0;
   let totalUtgstPaise = 0;
   let totalIgstPaise = 0;
+
+  const priorRefundPaiseForLine = (invoiceLineId: string) => previous.reduce(
+    (sum, note) => sum + (note.items || []).reduce(
+      (lineSum, item) => lineSum + (item.invoiceLineId === invoiceLineId ? toPaise(item.refundAmount) : 0),
+      0
+    ),
+    0
+  );
+  // Allocate each paise from the original snapshot by cumulative position.
+  // Taking the difference between two rounded cumulative targets means that
+  // any final eligible adjustment receives the exact remaining original tax;
+  // independent partial-note rounding can therefore never drift above it.
+  const allocateRemainingPaise = (originalPaise: number, originalEligiblePaise: number, priorUsedPaise: number, requestedPaise: number) => {
+    if (originalPaise <= 0 || originalEligiblePaise <= 0 || requestedPaise <= 0) return 0;
+    const prior = Math.min(originalEligiblePaise, Math.max(0, priorUsedPaise));
+    const cumulative = Math.min(originalEligiblePaise, prior + requestedPaise);
+    return Math.max(0,
+      Math.round((originalPaise * cumulative) / originalEligiblePaise) -
+      Math.round((originalPaise * prior) / originalEligiblePaise)
+    );
+  };
 
   const enrichedItems = lines.map((line) => {
     // SKU/variant matching is only a legacy fallback and must be unambiguous.
@@ -107,6 +129,8 @@ export function computeCreditNoteTaxFromInvoice(
 
     const refundPaise = toPaise(line.refundAmount);
     const gstRate = invItem?.gstRate || 0;
+    const originalSupplyPaise = toPaise(invItem.supplyValue || invItem.lineTotal);
+    const priorRefundPaise = priorRefundPaiseForLine(invItem.invoiceLineId!);
 
     let taxablePaise = refundPaise;
     let cgstPaise = 0;
@@ -116,14 +140,12 @@ export function computeCreditNoteTaxFromInvoice(
 
     if (eligibility.documentType === 'CREDIT_NOTE' && gstRate > 0) {
       if (invItem && (invItem.totalGst || 0) > 0 && (invItem.supplyValue || invItem.lineTotal) > 0) {
-        const origSupplyPaise = toPaise(invItem.supplyValue || invItem.lineTotal);
-        const ratio = Math.min(1, refundPaise / Math.max(1, origSupplyPaise));
-        cgstPaise = Math.round(toPaise(invItem.cgstAmount) * ratio);
-        sgstPaise = Math.round(toPaise(invItem.sgstAmount) * ratio);
-        utgstPaise = Math.round(toPaise(invItem.utgstAmount) * ratio);
-        igstPaise = Math.round(toPaise(invItem.igstAmount) * ratio);
-        const sumGst = cgstPaise + sgstPaise + utgstPaise + igstPaise;
-        taxablePaise = Math.max(0, refundPaise - sumGst);
+        cgstPaise = allocateRemainingPaise(toPaise(invItem.cgstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
+        sgstPaise = allocateRemainingPaise(toPaise(invItem.sgstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
+        utgstPaise = allocateRemainingPaise(toPaise(invItem.utgstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
+        igstPaise = allocateRemainingPaise(toPaise(invItem.igstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
+        const originalTaxablePaise = toPaise(invItem.taxableValue ?? Math.max(0, (invItem.supplyValue || invItem.lineTotal) - (invItem.totalGst || 0)));
+        taxablePaise = allocateRemainingPaise(originalTaxablePaise, originalSupplyPaise, priorRefundPaise, refundPaise);
       } else {
         taxablePaise = Math.round((refundPaise * 100) / (100 + gstRate));
         const gstPaise = Math.max(0, refundPaise - taxablePaise);
@@ -168,8 +190,13 @@ export function computeCreditNoteTaxFromInvoice(
     const extraPaise = Math.min(toPaise(invoice.shipping), totalRefundPaise - itemsRefundPaise);
     shippingRefundPaise = extraPaise;
     if (eligibility.documentType === 'CREDIT_NOTE' && invoice.taxBreakup && (invoice.taxBreakup.shippingGst || 0) > 0) {
-      const shipRatio = Math.min(1, extraPaise / Math.max(1, toPaise(invoice.shipping)));
-      const shipGstPaise = Math.round(toPaise(invoice.taxBreakup.shippingGst) * shipRatio);
+      const priorShippingPaise = previous.reduce((sum, note) => sum + toPaise(note.shippingRefundAmount), 0);
+      const shipGstPaise = allocateRemainingPaise(
+        toPaise(invoice.taxBreakup.shippingGst),
+        toPaise(invoice.shipping),
+        priorShippingPaise,
+        extraPaise
+      );
       shippingTaxRefundedPaise = shipGstPaise;
       const shipTaxablePaise = Math.max(0, extraPaise - shipGstPaise);
       totalTaxablePaise += shipTaxablePaise;
@@ -292,15 +319,21 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
 
     const invoice = await Invoice.findById(params.invoice._id).session(session);
     if (!invoice) throw new Error('Original invoice no longer exists for credit-note adjustment.');
-    const issueDate = new Date();
-    const computed = computeCreditNoteTaxFromInvoice(invoice, params.items, params.totalRefundAmount, issueDate);
     const previous = await CreditNote.find({ invoiceId: invoice._id, status: 'ISSUED' }).session(session);
+    const issueDate = new Date();
+    const computed = computeCreditNoteTaxFromInvoice(invoice, params.items, params.totalRefundAmount, issueDate, previous);
     assertCumulativeAdjustmentWithinInvoice(invoice, previous, computed, params.totalRefundAmount);
 
     // A shared write fence makes the cumulative check transaction-safe. A
     // concurrent issuer cannot both reserve capacity from the same snapshot.
     const reserved = await Invoice.updateOne(
-      { _id: invoice._id, creditNoteReservationVersion: invoice.creditNoteReservationVersion || 0 },
+      {
+        _id: invoice._id,
+        $or: [
+          { creditNoteReservationVersion: invoice.creditNoteReservationVersion || 0 },
+          { creditNoteReservationVersion: { $exists: false } },
+        ],
+      },
       { $inc: { creditNoteReservationVersion: 1 } },
       { session }
     );
@@ -344,7 +377,24 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
     return docs[0];
   };
 
-  if (params.session) return issue(params.session);
+  const recordAccountingException = async (err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!/stable original invoice line identifier|ambiguous or legacy|legacy credit-note adjustment/i.test(message)) return;
+    await Invoice.updateOne(
+      { _id: params.invoice._id },
+      { $set: { accountingException: `CREDIT_NOTE_CA_REVIEW_REQUIRED: ${message}` } },
+      { session: params.session || undefined }
+    ).catch(() => undefined);
+  };
+
+  if (params.session) {
+    try {
+      return await issue(params.session);
+    } catch (err) {
+      await recordAccountingException(err);
+      throw err;
+    }
+  }
   const session = await mongoose.startSession();
   try {
     let created!: ICreditNote;
@@ -352,6 +402,9 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
       created = await issue(session);
     });
     return created;
+  } catch (err) {
+    await recordAccountingException(err);
+    throw err;
   } finally {
     await session.endSession();
   }

@@ -6,6 +6,7 @@ import { PaymentAttempt } from '../../models/PaymentAttempt';
 import { Refund, IRefund } from '../../models/Refund';
 import { DuplicateCaptureRefund } from '../../models/DuplicateCaptureRefund';
 import { ReturnRequest, IReturnRequest } from '../../models/ReturnRequest';
+import { Invoice } from '../../models/Invoice';
 import { AuditLog } from '../../models/AuditLog';
 import { User } from '../../models/User';
 import { AppError } from '../../utils/AppError';
@@ -1129,6 +1130,46 @@ export async function syncReturnRequestWithRefund(params: {
   const retId = new mongoose.Types.ObjectId(params.returnId);
   const oId = new mongoose.Types.ObjectId(params.orderId);
 
+  const reconcileReturnCreditNote = async (returnDoc: IReturnRequest, session?: mongoose.ClientSession) => {
+    if (returnDoc.requestType !== 'RETURN') return;
+    const invoice = await Invoice.findOne({ orderId: oId }).session(session || null);
+    if (!invoice) return;
+    const lines = returnDoc.creditNoteLines || [];
+    if (!lines.length || returnDoc.creditNoteTotalRefundAmount === undefined) {
+      // Legacy returns do not carry an immutable financial line allocation.
+      // Preserve the customer refund, but leave a durable CA-review exception
+      // rather than guessing which invoice line or tax capacity to consume.
+      await Invoice.updateOne(
+        { _id: invoice._id },
+        { $set: { accountingException: 'CREDIT_NOTE_CA_REVIEW_REQUIRED: Processed legacy return has no immutable original-line credit-note allocation.' } }
+      );
+      return;
+    }
+    try {
+      const { createIdempotentCreditNoteFromInvoice } = await import('../gst/creditNoteService');
+      const order = await Order.findById(oId).select('orderNumber userId').session(session || null);
+      if (!order) return;
+      await createIdempotentCreditNoteFromInvoice({
+        invoice,
+        orderId: oId,
+        orderNumber: order.orderNumber,
+        userId: order.userId,
+        operationId: `RETURN-${returnDoc._id}`,
+        refundId: rId,
+        items: lines,
+        subtotalRefunded: returnDoc.creditNoteSubtotalRefunded || 0,
+        discountAdjusted: returnDoc.creditNoteDiscountAdjusted || 0,
+        totalRefundAmount: returnDoc.creditNoteTotalRefundAmount,
+        reason: `Return refund for Return #${returnDoc._id}`,
+        session,
+      });
+    } catch (err) {
+      // Credit-note service records CA-review exceptions for legacy/ambiguous
+      // lines. Never roll back a legitimate, independently settled refund.
+      console.error(`[RETURN-CREDIT-NOTE] Reconciliation failed for return ${returnDoc._id}:`, err);
+    }
+  };
+
   const retReq = await ReturnRequest.findById(retId).session(params.session || null);
   if (!retReq) {
     if (params.session) throw new AppError(`ReturnRequest ${retId} not found`, 404, 'RETURN_SYNC_FAILED');
@@ -1153,6 +1194,7 @@ export async function syncReturnRequestWithRefund(params: {
       ? retReq.refundAttempt === params.attemptNumber
       : true;
     if (retReq.status === 'COMPLETED' && retReq.refundStatus === 'PROCESSED' && isSameRefund && isSameAttempt && retReq.inventoryRestored) {
+      await reconcileReturnCreditNote(retReq, params.session || undefined);
       return { success: true, returnDoc: retReq, reason: 'ReturnRequest already COMPLETED' };
     }
 
@@ -1328,6 +1370,8 @@ export async function syncReturnRequestWithRefund(params: {
           reason: `Terminal verification failed on ReturnRequest (idMatch: ${correctId}, orderMatch: ${correctOrder}, refundMatch: ${correctRefund}, attemptMatch: ${correctAttempt}, isProcessed: ${isProcessed}, isCompleted: ${isCompleted}, isRestored: ${isRestored})`
         };
       }
+
+      await reconcileReturnCreditNote(persisted, sess);
 
       return { success: true, returnDoc: persisted };
     };

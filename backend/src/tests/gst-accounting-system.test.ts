@@ -553,6 +553,61 @@ async function run() {
     createdIds.cns.push(...concurrentIssued.map((result) => result.value._id));
     check(concurrentIssued.length === 1, 'Concurrent credit-note attempts cannot both reserve the same invoice capacity');
 
+    // Three partial adjustments across a non-divisible paise ratio must allocate
+    // the final original GST paise, rather than rounding each note independently.
+    const thirdsRaw: any = adjustmentInvoice.toObject();
+    delete thirdsRaw._id; delete thirdsRaw.id; delete thirdsRaw.__v;
+    thirdsRaw.invoiceNumber = `SFI-THIRDS-${String(ts).slice(-6)}`;
+    thirdsRaw.orderId = new mongoose.Types.ObjectId();
+    thirdsRaw.orderNumber = `SF-THIRDS-${String(ts).slice(-6)}`;
+    thirdsRaw.itemsSnapshot[0].invoiceLineId = new mongoose.Types.ObjectId().toString();
+    thirdsRaw.itemsSnapshot[0].quantity = 3;
+    thirdsRaw.creditNoteReservationVersion = 0;
+    const thirdsInvoice = await Invoice.create(thirdsRaw);
+    createdIds.invoices.push(thirdsInvoice._id);
+    const thirdsLine = { ...adjustmentLine(700, 1), invoiceLineId: thirdsInvoice.itemsSnapshot[0].invoiceLineId, productId: thirdsInvoice.itemsSnapshot[0].productId };
+    const thirdsNotes = [];
+    for (const part of [1, 2, 3]) {
+      thirdsNotes.push(await createIdempotentCreditNoteFromInvoice({ invoice: thirdsInvoice, orderId: thirdsInvoice.orderId, orderNumber: thirdsInvoice.orderNumber, userId: testUser._id, operationId: `third-${part}-${ts}`, items: [thirdsLine], subtotalRefunded: 700, discountAdjusted: 0, totalRefundAmount: 700 }));
+    }
+    createdIds.cns.push(...thirdsNotes.map((note) => note._id));
+    check(
+      thirdsNotes.reduce((sum, note) => sum + note.taxRefunded, 0) === 100 &&
+        thirdsNotes.reduce((sum, note) => sum + (note.taxBreakup?.cgstRefunded || 0), 0) === 50 &&
+        thirdsNotes.reduce((sum, note) => sum + (note.taxBreakup?.sgstRefunded || 0), 0) === 50,
+      'Sequential partial notes deterministically allocate all remaining original tax without rounding drift'
+    );
+
+    // Simulate an initial legacy-line issuance failure, then concurrent recovery
+    // after the immutable source id has been restored. The durable exception is
+    // retained for CA review and the operation id prevents duplicate recovery.
+    const recoveryRaw: any = adjustmentInvoice.toObject();
+    delete recoveryRaw._id; delete recoveryRaw.id; delete recoveryRaw.__v;
+    recoveryRaw.invoiceNumber = `SFI-REC-${String(ts).slice(-6)}`;
+    recoveryRaw.orderId = new mongoose.Types.ObjectId();
+    recoveryRaw.orderNumber = `SF-REC-${String(ts).slice(-6)}`;
+    delete recoveryRaw.itemsSnapshot[0].invoiceLineId;
+    recoveryRaw.creditNoteReservationVersion = 0;
+    const recoveryInvoice = await Invoice.create(recoveryRaw);
+    createdIds.invoices.push(recoveryInvoice._id);
+    const recoveryOperationId = `recovery-${ts}`;
+    const recoveryLineId = new mongoose.Types.ObjectId().toString();
+    const failedRecoveryLine = { ...adjustmentLine(2100, 2), invoiceLineId: recoveryLineId, productId: recoveryInvoice.itemsSnapshot[0].productId };
+    let initialRecoveryFailed = false;
+    try {
+      await createIdempotentCreditNoteFromInvoice({ invoice: recoveryInvoice, orderId: recoveryInvoice.orderId, orderNumber: recoveryInvoice.orderNumber, userId: testUser._id, operationId: recoveryOperationId, items: [failedRecoveryLine], subtotalRefunded: 2100, discountAdjusted: 0, totalRefundAmount: 2100 });
+    } catch {
+      initialRecoveryFailed = true;
+    }
+    const failedRecoveryInvoice = await Invoice.findById(recoveryInvoice._id);
+    check(initialRecoveryFailed && Boolean(failedRecoveryInvoice?.accountingException?.includes('CREDIT_NOTE_CA_REVIEW_REQUIRED')), 'Legacy/ambiguous recovery failure records a durable CA-review accounting exception');
+    await Invoice.updateOne({ _id: recoveryInvoice._id }, { $set: { 'itemsSnapshot.0.invoiceLineId': recoveryLineId } });
+    const repairedRecoveryInvoice = await Invoice.findById(recoveryInvoice._id) as any;
+    const recovered = await Promise.allSettled(['a', 'b'].map(() => createIdempotentCreditNoteFromInvoice({ invoice: repairedRecoveryInvoice, orderId: repairedRecoveryInvoice.orderId, orderNumber: repairedRecoveryInvoice.orderNumber, userId: testUser._id, operationId: recoveryOperationId, items: [{ ...failedRecoveryLine, invoiceLineId: recoveryLineId }], subtotalRefunded: 2100, discountAdjusted: 0, totalRefundAmount: 2100 })));
+    const recoveredNotes = await CreditNote.find({ operationId: recoveryOperationId });
+    createdIds.cns.push(...recoveredNotes.map((note) => note._id));
+    check(recovered.some((result) => result.status === 'fulfilled') && recoveredNotes.length === 1, 'Initial issuance failure recovers idempotently and concurrent recovery creates one credit note');
+
     // Sec 34(2) deadline check (after 30 Nov following FY end)
     const lateElig = evaluateGstCreditNoteEligibility(codInv, new Date('2028-12-05T10:00:00Z'));
     check(lateElig.gstAdjustmentEligible === false, 'CGST Sec 34(2) deadline after 30 Nov flags gstAdjustmentEligible=false');
