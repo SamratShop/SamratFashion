@@ -78,9 +78,22 @@ export interface IInvoicePaymentSnapshot {
   amount: number;
   amountReceived?: number;
   amountOutstanding?: number;
+  refundedAmount?: number;
+  netAmountReceived?: number;
   referenceId?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  bankReferenceId?: string;
   collectedAt?: Date;
   currency: string;
+  refundDetails?: Array<{
+    refundId?: string;
+    razorpayRefundId?: string;
+    amount: number;
+    status: string;
+    processedAt?: Date;
+    creditNoteNumber?: string;
+  }>;
 }
 
 export interface IInvoiceSupplierSnapshot {
@@ -224,9 +237,15 @@ const InvoicePaymentSnapshotSchema = new Schema<IInvoicePaymentSnapshot>({
   amount: { type: Number, required: true },
   amountReceived: { type: Number },
   amountOutstanding: { type: Number },
+  refundedAmount: { type: Number },
+  netAmountReceived: { type: Number },
   referenceId: { type: String },
+  razorpayOrderId: { type: String },
+  razorpayPaymentId: { type: String },
+  bankReferenceId: { type: String },
   collectedAt: { type: Date },
   currency: { type: String, required: true, default: 'INR' },
+  refundDetails: { type: [Schema.Types.Mixed], default: undefined },
 }, { _id: false });
 
 const InvoiceSchema = new Schema<IInvoice>(

@@ -391,11 +391,14 @@ export async function generateCaAccountingWorkbookBuffer(dataset: AccountingData
   styleHeaderRow(wsRec, 5);
   const taxSumCheck = Number((s.cgst + s.sgst + s.utgst + s.igst).toFixed(2));
   const taxVariance = Number((s.totalGst - taxSumCheck).toFixed(2));
+  const verifiedDocTotal = Number((s.verifiedStatutoryDocumentTotal ?? s.documentTotal).toFixed(2));
   const supplyPlusShip = Number((s.taxableSales + s.totalGst).toFixed(2));
-  const totalVariance = Number((s.documentTotal - supplyPlusShip).toFixed(2));
+  const totalVariance = Number((verifiedDocTotal - supplyPlusShip).toFixed(2));
+  const unverifiedHist = Number(((s as any).unverifiedHistoricalSales || 0).toFixed(2));
   wsRec.addRow(['Tax Component Sum vs Total GST', s.totalGst, taxSumCheck, taxVariance, Math.abs(taxVariance) <= 0.05 ? 'MATCHED' : 'VARIANCE']);
-  wsRec.addRow(['Taxable + Total GST vs Document Total', s.documentTotal, supplyPlusShip, totalVariance, Math.abs(totalVariance) <= 0.5 ? 'MATCHED' : 'VARIANCE']);
-  wsRec.columns.forEach((c) => { c.width = 28; });
+  wsRec.addRow(['Verified Taxable + GST vs Verified Document Total', verifiedDocTotal, supplyPlusShip, totalVariance, Math.abs(totalVariance) <= 0.5 ? 'MATCHED' : 'VARIANCE']);
+  wsRec.addRow(['Historical Unverified Document Total', unverifiedHist, 0, unverifiedHist, unverifiedHist > 0 ? 'Historical Unverified — CA Review Required' : 'NONE']);
+  wsRec.columns.forEach((c) => { c.width = 32; });
 
   // 19. Data Exceptions
   const wsExc = wb.addWorksheet('Data Exceptions');

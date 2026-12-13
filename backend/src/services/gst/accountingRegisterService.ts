@@ -159,6 +159,10 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   }
 
   const creditNotes = creditNotesRaw as unknown as ICreditNote[];
+  const paymentByOrderId = new Map<string, any>();
+  for (const p of paymentsRaw as any[]) {
+    if (p.orderId) paymentByOrderId.set(p.orderId.toString(), p);
+  }
   const exceptions: Array<{ severity: 'HIGH' | 'MEDIUM' | 'LOW'; entity: string; ref: string; issue: string }> = [];
 
   // Aggregate document-level & item-level totals in integer paise
@@ -231,12 +235,26 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     }
 
     const ps = inv.paymentSnapshot;
+    const authPay = inv.orderId ? paymentByOrderId.get(inv.orderId.toString()) : undefined;
     const recv = toPaise(ps?.amountReceived ?? (ps?.status === 'PAID' || ps?.status === 'REFUNDED' ? inv.total : 0));
     const outst = toPaise(ps?.amountOutstanding ?? Math.max(0, inv.total - fromPaise(recv)));
     amountReceivedPaise += recv;
-    if (ps?.method === 'OFFLINE_CASH' || ps?.method === 'CASH') {
+
+    const isOfflineCash = Boolean(
+      authPay?.isOffline ||
+        authPay?.manualPaymentMode === 'CASH' ||
+        authPay?.provider === 'CASH' ||
+        ps?.method === 'OFFLINE_CASH' ||
+        ps?.method === 'CASH'
+    );
+    const isCod = Boolean(
+      !isOfflineCash &&
+        (authPay?.provider === 'COD' || ps?.method === 'CASH_ON_DELIVERY' || ps?.provider === 'COD')
+    );
+
+    if (isOfflineCash) {
       offlineCashCollectionsPaise += recv;
-    } else if (ps?.method === 'CASH_ON_DELIVERY' || ps?.provider === 'COD') {
+    } else if (isCod) {
       codOutstandingPaise += outst;
     } else {
       onlineCollectionsPaise += recv;
@@ -408,16 +426,27 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     }
   }
 
-  // Refunds
-  let refundsPendingPaise = 0;
+  // Refunds (deduplicate pending obligations per order so repeated failed attempts are not multiplied)
   let refundsSettledPaise = 0;
+  let failedRefundAttemptsCount = 0;
+  let reconciliationRequiredRefundsCount = 0;
+  const pendingObligationByOrder = new Map<string, number>();
+
   for (const r of refundsRaw as any[]) {
     if (r.status === 'PROCESSED') {
       refundsSettledPaise += toPaise(r.amount);
+    } else if (r.status === 'FAILED') {
+      failedRefundAttemptsCount += 1;
     } else if (r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN') {
-      refundsPendingPaise += toPaise(r.amount);
+      const oid = r.orderId ? r.orderId.toString() : String(r._id);
+      const amt = toPaise(r.amount);
+      pendingObligationByOrder.set(oid, Math.max(pendingObligationByOrder.get(oid) || 0, amt));
+    }
+    if (r.accountingSettlementStatus === 'RECONCILIATION_REQUIRED') {
+      reconciliationRequiredRefundsCount += 1;
     }
   }
+  const refundsPendingPaise = Array.from(pendingObligationByOrder.values()).reduce((s, v) => s + v, 0);
 
   // Check orders missing invoices (e.g. PAID orders without Invoice)
   const invoicedOrderIds = new Set(invoices.map((i) => i.orderId.toString()));
@@ -463,6 +492,10 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     totalGst: fromPaise(totalGstPaise),
     documentTotal: fromPaise(documentTotalPaise),
     verifiedStatutoryDocumentTotal: fromPaise(documentTotalPaise - unverifiedHistoricalSalesPaise),
+    grossCollections: fromPaise(amountReceivedPaise),
+    netCashRetained: fromPaise(Math.max(0, amountReceivedPaise - refundsSettledPaise)),
+    failedRefundAttemptsCount,
+    reconciliationRequiredRefundsCount,
     unverifiedHistoricalSales: fromPaise(unverifiedHistoricalSalesPaise),
     unverifiedHistoricalInvoiceCount,
     compositionTurnoverWorking: fromPaise(compositionTurnoverPaise),
