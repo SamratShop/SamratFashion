@@ -1130,10 +1130,39 @@ export async function syncReturnRequestWithRefund(params: {
   const retId = new mongoose.Types.ObjectId(params.returnId);
   const oId = new mongoose.Types.ObjectId(params.orderId);
 
-  const reconcileReturnCreditNote = async (returnDoc: IReturnRequest, session?: mongoose.ClientSession) => {
+  // Accounting is deliberately reconciled after the financial transaction has
+  // committed. A credit-note write conflict must never abort/refute a settled
+  // refund, completed return, or inventory restoration.
+  const reconcileReturnCreditNote = async (returnDoc: IReturnRequest) => {
     if (returnDoc.requestType !== 'RETURN') return;
-    const invoice = await Invoice.findOne({ orderId: oId }).session(session || null);
-    if (!invoice) return;
+    const markRecovery = async (
+      creditNoteRecoveryStatus: 'PENDING' | 'COMPLETED' | 'CA_REVIEW_REQUIRED',
+      creditNoteRecoveryError?: string
+    ) => {
+      await ReturnRequest.updateOne(
+        {
+          _id: returnDoc._id,
+          // A racing transient failure must not downgrade a successfully
+          // issued idempotent note back to pending review.
+          ...(creditNoteRecoveryStatus === 'COMPLETED' ? {} : { creditNoteRecoveryStatus: { $ne: 'COMPLETED' } }),
+        },
+        {
+          $set: {
+            creditNoteRecoveryStatus,
+            ...(creditNoteRecoveryError ? { creditNoteRecoveryError } : {}),
+            ...(creditNoteRecoveryStatus === 'COMPLETED' ? { creditNoteReconciledAt: new Date() } : {}),
+          },
+          ...(creditNoteRecoveryStatus === 'COMPLETED'
+            ? { $unset: { creditNoteRecoveryError: 1 } }
+            : {}),
+        }
+      );
+    };
+    const invoice = await Invoice.findOne({ orderId: oId });
+    if (!invoice) {
+      await markRecovery('CA_REVIEW_REQUIRED', 'Original invoice is unavailable for credit-note reconciliation.');
+      return;
+    }
     const lines = returnDoc.creditNoteLines || [];
     if (!lines.length || returnDoc.creditNoteTotalRefundAmount === undefined) {
       // Legacy returns do not carry an immutable financial line allocation.
@@ -1143,12 +1172,16 @@ export async function syncReturnRequestWithRefund(params: {
         { _id: invoice._id },
         { $set: { accountingException: 'CREDIT_NOTE_CA_REVIEW_REQUIRED: Processed legacy return has no immutable original-line credit-note allocation.' } }
       );
+      await markRecovery('CA_REVIEW_REQUIRED');
       return;
     }
     try {
       const { createIdempotentCreditNoteFromInvoice } = await import('../gst/creditNoteService');
-      const order = await Order.findById(oId).select('orderNumber userId').session(session || null);
-      if (!order) return;
+      const order = await Order.findById(oId).select('orderNumber userId');
+      if (!order) {
+        await markRecovery('CA_REVIEW_REQUIRED', 'Original order is unavailable for credit-note reconciliation.');
+        return;
+      }
       await createIdempotentCreditNoteFromInvoice({
         invoice,
         orderId: oId,
@@ -1161,12 +1194,15 @@ export async function syncReturnRequestWithRefund(params: {
         discountAdjusted: returnDoc.creditNoteDiscountAdjusted || 0,
         totalRefundAmount: returnDoc.creditNoteTotalRefundAmount,
         reason: `Return refund for Return #${returnDoc._id}`,
-        session,
       });
+      await markRecovery('COMPLETED');
     } catch (err) {
       // Credit-note service records CA-review exceptions for legacy/ambiguous
       // lines. Never roll back a legitimate, independently settled refund.
       console.error(`[RETURN-CREDIT-NOTE] Reconciliation failed for return ${returnDoc._id}:`, err);
+      const message = err instanceof Error ? err.message : String(err);
+      const needsCaReview = /stable original invoice line identifier|ambiguous or legacy|legacy credit-note adjustment/i.test(message);
+      await markRecovery(needsCaReview ? 'CA_REVIEW_REQUIRED' : 'PENDING', message).catch(() => undefined);
     }
   };
 
@@ -1194,7 +1230,7 @@ export async function syncReturnRequestWithRefund(params: {
       ? retReq.refundAttempt === params.attemptNumber
       : true;
     if (retReq.status === 'COMPLETED' && retReq.refundStatus === 'PROCESSED' && isSameRefund && isSameAttempt && retReq.inventoryRestored) {
-      await reconcileReturnCreditNote(retReq, params.session || undefined);
+      if (!params.session) await reconcileReturnCreditNote(retReq);
       return { success: true, returnDoc: retReq, reason: 'ReturnRequest already COMPLETED' };
     }
 
@@ -1322,7 +1358,8 @@ export async function syncReturnRequestWithRefund(params: {
             refundStatus: 'PROCESSED',
             ...(typeof params.attemptNumber === 'number' ? { refundAttempt: params.attemptNumber } : {}),
             inventoryRestored: true,
-            inventoryRestoredAt: lockedRet.inventoryRestoredAt || new Date()
+            inventoryRestoredAt: lockedRet.inventoryRestoredAt || new Date(),
+            creditNoteRecoveryStatus: 'PENDING',
           },
           $unset: {
             refundClaimToken: 1,
@@ -1371,8 +1408,6 @@ export async function syncReturnRequestWithRefund(params: {
         };
       }
 
-      await reconcileReturnCreditNote(persisted, sess);
-
       return { success: true, returnDoc: persisted };
     };
 
@@ -1383,6 +1418,9 @@ export async function syncReturnRequestWithRefund(params: {
         const res = await runCompletion(session);
         if (session.inTransaction()) {
           await session.commitTransaction();
+        }
+        if (res.success && res.returnDoc) {
+          await reconcileReturnCreditNote(res.returnDoc);
         }
         return res;
       } catch (txErr: unknown) {
@@ -1400,7 +1438,9 @@ export async function syncReturnRequestWithRefund(params: {
 
         if (isNotReplicaSet) {
           // Fall back to running without a transaction session on standalone MongoDB
-          return await runCompletion(undefined);
+          const res = await runCompletion(undefined);
+          if (res.success && res.returnDoc) await reconcileReturnCreditNote(res.returnDoc);
+          return res;
         }
         return { success: false, returnDoc: retReq, reason: `Transactional return completion failed: ${errMessage}` };
       } finally {
@@ -5269,6 +5309,32 @@ export async function reconcileIncompleteRefundOperations(options: {
         }
       );
     }
+    }
+  });
+
+  // Accounting recovery is intentionally outside payment/inventory settlement
+  // transactions. The immutable return payload and this durable marker let a
+  // later worker issue exactly one idempotent credit note after a transient
+  // accounting write failure or caller-owned transaction has committed.
+  await runSection('pendingReturnCreditNotes', async () => {
+    const pendingReturns = await ReturnRequest.find({
+      requestType: 'RETURN',
+      status: 'COMPLETED',
+      refundStatus: 'PROCESSED',
+      creditNoteRecoveryStatus: { $nin: ['COMPLETED', 'CA_REVIEW_REQUIRED'] },
+    }).sort({ completedAt: 1, updatedAt: 1 }).limit(20);
+
+    for (const pendingReturn of pendingReturns) {
+      if (options.leaseGuard && !(await options.leaseGuard())) break;
+      if (!pendingReturn.refundId) continue;
+      const result = await syncReturnRequestWithRefund({
+        returnId: pendingReturn._id,
+        refundId: pendingReturn.refundId,
+        orderId: pendingReturn.orderId,
+        refundStatus: 'PROCESSED',
+        attemptNumber: pendingReturn.refundAttempt,
+      });
+      if (result.success) recoveredCount++;
     }
   });
 

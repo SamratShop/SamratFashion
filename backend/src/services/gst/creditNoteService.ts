@@ -90,6 +90,7 @@ export function computeCreditNoteTaxFromInvoice(
   let totalSgstPaise = 0;
   let totalUtgstPaise = 0;
   let totalIgstPaise = 0;
+  let totalCessPaise = 0;
 
   const priorRefundPaiseForLine = (invoiceLineId: string) => previous.reduce(
     (sum, note) => sum + (note.items || []).reduce(
@@ -137,6 +138,7 @@ export function computeCreditNoteTaxFromInvoice(
     let sgstPaise = 0;
     let utgstPaise = 0;
     let igstPaise = 0;
+    let cessPaise = 0;
 
     if (eligibility.documentType === 'CREDIT_NOTE' && gstRate > 0) {
       if (invItem && (invItem.totalGst || 0) > 0 && (invItem.supplyValue || invItem.lineTotal) > 0) {
@@ -144,8 +146,12 @@ export function computeCreditNoteTaxFromInvoice(
         sgstPaise = allocateRemainingPaise(toPaise(invItem.sgstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
         utgstPaise = allocateRemainingPaise(toPaise(invItem.utgstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
         igstPaise = allocateRemainingPaise(toPaise(invItem.igstAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
-        const originalTaxablePaise = toPaise(invItem.taxableValue ?? Math.max(0, (invItem.supplyValue || invItem.lineTotal) - (invItem.totalGst || 0)));
-        taxablePaise = allocateRemainingPaise(originalTaxablePaise, originalSupplyPaise, priorRefundPaise, refundPaise);
+        cessPaise = allocateRemainingPaise(toPaise(invItem.cessAmount), originalSupplyPaise, priorRefundPaise, refundPaise);
+        // Taxable value is the balancing component. The individual tax
+        // components use cumulative rounded allocation; deriving taxable from
+        // their exact remainder keeps every partial note in balance to paise
+        // while the final note still reconciles to the immutable source line.
+        taxablePaise = Math.max(0, refundPaise - cgstPaise - sgstPaise - utgstPaise - igstPaise - cessPaise);
       } else {
         taxablePaise = Math.round((refundPaise * 100) / (100 + gstRate));
         const gstPaise = Math.max(0, refundPaise - taxablePaise);
@@ -164,6 +170,7 @@ export function computeCreditNoteTaxFromInvoice(
     totalSgstPaise += sgstPaise;
     totalUtgstPaise += utgstPaise;
     totalIgstPaise += igstPaise;
+    totalCessPaise += cessPaise;
 
     return {
       ...line,
@@ -177,7 +184,7 @@ export function computeCreditNoteTaxFromInvoice(
       sgstAmount: fromPaise(sgstPaise),
       utgstAmount: fromPaise(utgstPaise),
       igstAmount: fromPaise(igstPaise),
-      cessAmount: 0,
+      cessAmount: fromPaise(cessPaise),
     };
   });
 
@@ -189,29 +196,54 @@ export function computeCreditNoteTaxFromInvoice(
   if (totalRefundPaise > itemsRefundPaise && (invoice.shipping || 0) > 0) {
     const extraPaise = Math.min(toPaise(invoice.shipping), totalRefundPaise - itemsRefundPaise);
     shippingRefundPaise = extraPaise;
+    let shippingCgstPaise = 0;
+    let shippingSgstPaise = 0;
+    let shippingUtgstPaise = 0;
+    let shippingIgstPaise = 0;
+    let shippingCessPaise = 0;
     if (eligibility.documentType === 'CREDIT_NOTE' && invoice.taxBreakup && (invoice.taxBreakup.shippingGst || 0) > 0) {
       const priorShippingPaise = previous.reduce((sum, note) => sum + toPaise(note.shippingRefundAmount), 0);
-      const shipGstPaise = allocateRemainingPaise(
-        toPaise(invoice.taxBreakup.shippingGst),
-        toPaise(invoice.shipping),
-        priorShippingPaise,
-        extraPaise
-      );
-      shippingTaxRefundedPaise = shipGstPaise;
-      const shipTaxablePaise = Math.max(0, extraPaise - shipGstPaise);
-      totalTaxablePaise += shipTaxablePaise;
-      if (invoice.isInterState) {
-        totalIgstPaise += shipGstPaise;
-      } else {
-        const half = Math.floor(shipGstPaise / 2);
-        totalCgstPaise += half;
-        if (invoice.isUtgst) totalUtgstPaise += shipGstPaise - half;
-        else totalSgstPaise += shipGstPaise - half;
+      const componentSource = (field: 'cgst' | 'sgst' | 'utgst' | 'igst' | 'cess') =>
+        Math.max(0, toPaise(invoice.taxBreakup?.[field]) - invoice.itemsSnapshot.reduce((sum, item) => sum + toPaise(item[`${field}Amount` as keyof IInvoiceItemSnapshot] as number | undefined), 0));
+      let originalShippingCgst = componentSource('cgst');
+      let originalShippingSgst = componentSource('sgst');
+      let originalShippingUtgst = componentSource('utgst');
+      let originalShippingIgst = componentSource('igst');
+      let originalShippingCess = componentSource('cess');
+      const knownShippingTax = originalShippingCgst + originalShippingSgst + originalShippingUtgst + originalShippingIgst + originalShippingCess;
+      if (knownShippingTax === 0) {
+        // Legacy snapshots stored only shippingGst. Split that source once,
+        // then allocate each resulting component cumulatively (never per note).
+        const originalShippingGst = toPaise(invoice.taxBreakup.shippingGst);
+        if (invoice.isInterState) {
+          originalShippingIgst = originalShippingGst;
+        } else {
+          originalShippingCgst = Math.floor(originalShippingGst / 2);
+          if (invoice.isUtgst) originalShippingUtgst = originalShippingGst - originalShippingCgst;
+          else originalShippingSgst = originalShippingGst - originalShippingCgst;
+        }
       }
+      shippingCgstPaise = allocateRemainingPaise(originalShippingCgst, toPaise(invoice.shipping), priorShippingPaise, extraPaise);
+      shippingSgstPaise = allocateRemainingPaise(originalShippingSgst, toPaise(invoice.shipping), priorShippingPaise, extraPaise);
+      shippingUtgstPaise = allocateRemainingPaise(originalShippingUtgst, toPaise(invoice.shipping), priorShippingPaise, extraPaise);
+      shippingIgstPaise = allocateRemainingPaise(originalShippingIgst, toPaise(invoice.shipping), priorShippingPaise, extraPaise);
+      shippingCessPaise = allocateRemainingPaise(originalShippingCess, toPaise(invoice.shipping), priorShippingPaise, extraPaise);
     }
+    const shipTaxPaise = shippingCgstPaise + shippingSgstPaise + shippingUtgstPaise + shippingIgstPaise + shippingCessPaise;
+    shippingTaxRefundedPaise = shipTaxPaise;
+    totalTaxablePaise += Math.max(0, extraPaise - shipTaxPaise);
+    totalCgstPaise += shippingCgstPaise;
+    totalSgstPaise += shippingSgstPaise;
+    totalUtgstPaise += shippingUtgstPaise;
+    totalIgstPaise += shippingIgstPaise;
+    totalCessPaise += shippingCessPaise;
   }
 
-  const totalGstPaise = totalCgstPaise + totalSgstPaise + totalUtgstPaise + totalIgstPaise;
+  if (totalRefundPaise > itemsRefundPaise + toPaise(invoice.shipping)) {
+    throw new Error('Credit-note adjustment exceeds the original item and shipping financial amount.');
+  }
+
+  const totalGstPaise = totalCgstPaise + totalSgstPaise + totalUtgstPaise + totalIgstPaise + totalCessPaise;
 
   return {
     documentType: eligibility.documentType,
@@ -227,7 +259,7 @@ export function computeCreditNoteTaxFromInvoice(
       sgstRefunded: fromPaise(totalSgstPaise),
       utgstRefunded: fromPaise(totalUtgstPaise),
       igstRefunded: fromPaise(totalIgstPaise),
-      cessRefunded: 0,
+      cessRefunded: fromPaise(totalCessPaise),
     },
     shippingRefundAmount: fromPaise(shippingRefundPaise),
     shippingTaxRefunded: fromPaise(shippingTaxRefundedPaise),

@@ -39,6 +39,10 @@ export interface IReturnRequest extends Document {
   creditNoteSubtotalRefunded?: number;
   creditNoteDiscountAdjusted?: number;
   creditNoteTotalRefundAmount?: number;
+  /** Durable post-settlement accounting recovery state; never gates the customer refund. */
+  creditNoteRecoveryStatus?: 'PENDING' | 'COMPLETED' | 'CA_REVIEW_REQUIRED';
+  creditNoteRecoveryError?: string;
+  creditNoteReconciledAt?: Date;
   status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'INSPECTING' | 'ACCEPTED' | 'REJECTED_AFTER_INSPECTION' | 'COMPLETED' | 'CANCELLED';
   customerNote?: string;
   adminNote?: string;
@@ -115,6 +119,9 @@ const returnRequestSchema = new Schema<IReturnRequest>({
   creditNoteSubtotalRefunded: { type: Number, min: 0 },
   creditNoteDiscountAdjusted: { type: Number, min: 0 },
   creditNoteTotalRefundAmount: { type: Number, min: 0 },
+  creditNoteRecoveryStatus: { type: String, enum: ['PENDING', 'COMPLETED', 'CA_REVIEW_REQUIRED'] },
+  creditNoteRecoveryError: { type: String },
+  creditNoteReconciledAt: { type: Date },
   status: {
     type: String,
     enum: ['REQUESTED', 'APPROVED', 'REJECTED', 'RECEIVED', 'INSPECTING', 'ACCEPTED', 'REJECTED_AFTER_INSPECTION', 'COMPLETED', 'CANCELLED'],

@@ -20,6 +20,8 @@ import { User, UserRole } from '../models/User';
 import { Order } from '../models/Order';
 import { Invoice } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
+import { ReturnRequest } from '../models/ReturnRequest';
+import { InventoryTransaction } from '../models/InventoryTransaction';
 import { StoreSettings } from '../models/StoreSettings';
 import {
   resolveTaxConfigForProduct,
@@ -33,6 +35,7 @@ import { generateInvoicePDFStream } from '../utils/pdfInvoiceGenerator';
 import { generateCreditNotePDFStream } from '../utils/pdfCreditNoteGenerator';
 import { buildAccountingDataset } from '../services/gst/accountingRegisterService';
 import { generateCaAccountingWorkbookBuffer, safeExcelStr } from '../services/gst/excelWorkbookService';
+import { syncReturnRequestWithRefund } from '../services/payment/refundService';
 
 let passed = 0;
 let failed = 0;
@@ -77,6 +80,7 @@ async function run() {
     orders: [] as any[],
     invoices: [] as any[],
     cns: [] as any[],
+    returns: [] as any[],
   };
 
   try {
@@ -577,6 +581,146 @@ async function run() {
         thirdsNotes.reduce((sum, note) => sum + (note.taxBreakup?.sgstRefunded || 0), 0) === 50,
       'Sequential partial notes deterministically allocate all remaining original tax without rounding drift'
     );
+    const noteComponentTotal = (note: any) =>
+      (note.taxBreakup?.taxableRefunded || 0) +
+      (note.taxBreakup?.cgstRefunded || 0) +
+      (note.taxBreakup?.sgstRefunded || 0) +
+      (note.taxBreakup?.utgstRefunded || 0) +
+      (note.taxBreakup?.igstRefunded || 0) +
+      (note.taxBreakup?.cessRefunded || 0);
+    check(
+      thirdsNotes.every((note) => Math.round(noteComponentTotal(note) * 100) === Math.round(note.totalRefundAmount * 100)),
+      'Every sequential partial note balances taxable value plus tax components exactly to its adjustment amount'
+    );
+
+    // Partial item + shipping adjustments use the same cumulative paise
+    // allocation and must finish at the immutable item and shipping capacity.
+    const shippingRaw: any = adjustmentInvoice.toObject();
+    delete shippingRaw._id; delete shippingRaw.id; delete shippingRaw.__v;
+    shippingRaw.invoiceNumber = `SFI-SHIP-${String(ts).slice(-6)}`;
+    shippingRaw.orderId = new mongoose.Types.ObjectId();
+    shippingRaw.orderNumber = `SF-SHIP-${String(ts).slice(-6)}`;
+    shippingRaw.subtotal = 1000;
+    shippingRaw.shipping = 105;
+    shippingRaw.tax = 52.62;
+    shippingRaw.total = 1105;
+    shippingRaw.itemsSnapshot = [{
+      ...shippingRaw.itemsSnapshot[0],
+      invoiceLineId: new mongoose.Types.ObjectId().toString(),
+      quantity: 3, unitPrice: 333.33, lineTotal: 1000, supplyValue: 1000,
+      taxableValue: 952.38, cgstAmount: 23.81, sgstAmount: 23.81, totalGst: 47.62,
+    }];
+    shippingRaw.taxBreakup = {
+      ...shippingRaw.taxBreakup,
+      taxableValue: 1052.38, cgst: 26.31, sgst: 26.31, utgst: 0, igst: 0, cess: 0,
+      totalGst: 52.62, shippingTaxable: 100, shippingGst: 5, roundOff: 0,
+    };
+    shippingRaw.creditNoteReservationVersion = 0;
+    const shippingInvoice = await Invoice.create(shippingRaw);
+    createdIds.invoices.push(shippingInvoice._id);
+    const shippingLine = (amount: number, quantity: number) => ({
+      ...adjustmentLine(amount, quantity),
+      invoiceLineId: shippingInvoice.itemsSnapshot[0].invoiceLineId,
+      productId: shippingInvoice.itemsSnapshot[0].productId,
+      unitPrice: 333.33,
+      lineTotal: amount,
+      refundAmount: amount,
+    });
+    const shippingPartialOne = await createIdempotentCreditNoteFromInvoice({
+      invoice: shippingInvoice, orderId: shippingInvoice.orderId, orderNumber: shippingInvoice.orderNumber, userId: testUser._id,
+      operationId: `shipping-one-${ts}`, items: [shippingLine(333.33, 1)], subtotalRefunded: 333.33,
+      discountAdjusted: 0, totalRefundAmount: 368.33,
+    });
+    const shippingPartialTwo = await createIdempotentCreditNoteFromInvoice({
+      invoice: shippingInvoice, orderId: shippingInvoice.orderId, orderNumber: shippingInvoice.orderNumber, userId: testUser._id,
+      operationId: `shipping-two-${ts}`, items: [shippingLine(666.67, 2)], subtotalRefunded: 666.67,
+      discountAdjusted: 0, totalRefundAmount: 736.67,
+    });
+    createdIds.cns.push(shippingPartialOne._id, shippingPartialTwo._id);
+    const shippingNotes = [shippingPartialOne, shippingPartialTwo];
+    check(
+      shippingNotes.every((note) => Math.round(noteComponentTotal(note) * 100) === Math.round(note.totalRefundAmount * 100)) &&
+        Math.round(shippingNotes.reduce((sum, note) => sum + noteComponentTotal(note), 0) * 100) === 110500 &&
+        Math.round(shippingNotes.reduce((sum, note) => sum + (note.shippingRefundAmount || 0), 0) * 100) === 10500 &&
+        Math.round(shippingNotes.reduce((sum, note) => sum + (note.shippingTaxRefunded || 0), 0) * 100) === 500,
+      'Sequential partial shipping adjustments balance every note and reconcile exactly to final invoice capacity'
+    );
+
+    // A credit-note transaction error is injected after return settlement has
+    // begun. It must remain outside the settlement session, leaving the
+    // completed return and real stock restoration durable, then recover once.
+    const isolationOrderId = new mongoose.Types.ObjectId();
+    const isolationOrder = await Order.create({
+      _id: isolationOrderId,
+      orderNumber: `SF-ISO-${String(ts).slice(-6)}`,
+      userId: testUser._id,
+      items: [{ productId: prodFixed5._id, variantId: prodFixed5.variants[0]._id, productName: prodFixed5.name, productImage: 'https://example.com/test.jpg', sku: prodFixed5.variants[0].sku, selectedSize: 'L', selectedColor: 'Navy', quantity: 1, unitPrice: 1050, lineTotal: 1050 }],
+      shippingAddress: { fullName: 'Isolation Customer', phone: '9876543210', addressLine1: 'Isolation Street', city: 'Lucknow', state: 'Uttar Pradesh', postalCode: '226001', country: 'India', addressType: 'HOME' },
+      subtotal: 1050, discount: 0, shipping: 0, tax: 50, total: 1050, currency: 'INR', status: 'CONFIRMED', paymentStatus: 'PENDING', paymentMethod: 'COD',
+    });
+    createdIds.orders.push(isolationOrder._id);
+    const isolationRaw: any = codInv.toObject();
+    delete isolationRaw._id; delete isolationRaw.id; delete isolationRaw.__v;
+    isolationRaw.invoiceNumber = `SFI-ISO-${String(ts).slice(-6)}`;
+    isolationRaw.orderId = isolationOrder._id;
+    isolationRaw.orderNumber = isolationOrder.orderNumber;
+    isolationRaw.itemsSnapshot[0].invoiceLineId = new mongoose.Types.ObjectId().toString();
+    isolationRaw.creditNoteReservationVersion = 0;
+    const isolationInvoice = await Invoice.create(isolationRaw);
+    createdIds.invoices.push(isolationInvoice._id);
+    const isolationReturn = await ReturnRequest.create({
+      orderId: isolationOrder._id, userId: testUser._id, requestType: 'RETURN',
+      items: [{ productId: prodFixed5._id, variantId: prodFixed5.variants[0]._id, quantity: 1, reason: 'DEFECTIVE' }],
+      creditNoteLines: [{ invoiceLineId: isolationRaw.itemsSnapshot[0].invoiceLineId, productId: prodFixed5._id, productName: prodFixed5.name, productImage: 'https://example.com/test.jpg', sku: prodFixed5.variants[0].sku, selectedSize: 'L', selectedColor: 'Navy', quantity: 1, unitPrice: 1050, lineTotal: 1050, refundAmount: 1050 }],
+      creditNoteSubtotalRefunded: 1050, creditNoteDiscountAdjusted: 0, creditNoteTotalRefundAmount: 1050,
+      status: 'ACCEPTED', refundStatus: 'PENDING', inventoryRestored: false,
+    });
+    createdIds.returns.push(isolationReturn._id);
+    const stockBeforeCreditNoteFailure = (await Product.findById(prodFixed5._id))!.variants[0].stock;
+    const creditNoteModule: any = await import('../services/gst/creditNoteService');
+    const originalCreditNoteIssuer = creditNoteModule.createIdempotentCreditNoteFromInvoice;
+    let creditNoteReceivedSettlementSession = false;
+    creditNoteModule.createIdempotentCreditNoteFromInvoice = async (params: any) => {
+      if (params.session) {
+        creditNoteReceivedSettlementSession = true;
+        if (params.session.inTransaction()) await params.session.abortTransaction();
+      }
+      throw new Error('Injected Mongo credit-note write conflict');
+    };
+    const isolationRefundId = new mongoose.Types.ObjectId();
+    let isolationSync: any;
+    try {
+      isolationSync = await syncReturnRequestWithRefund({
+        returnId: isolationReturn._id, refundId: isolationRefundId, orderId: isolationOrder._id,
+        refundStatus: 'PROCESSED', attemptNumber: 1,
+      });
+    } finally {
+      creditNoteModule.createIdempotentCreditNoteFromInvoice = originalCreditNoteIssuer;
+    }
+    const settledReturnAfterFailure = await ReturnRequest.findById(isolationReturn._id);
+    const stockAfterCreditNoteFailure = (await Product.findById(prodFixed5._id))!.variants[0].stock;
+    const restoredInventoryTx = await InventoryTransaction.findOne({ returnId: isolationReturn._id, type: 'RETURN', status: 'COMPLETED' });
+    check(
+      isolationSync?.success === true &&
+        creditNoteReceivedSettlementSession === false &&
+        settledReturnAfterFailure?.status === 'COMPLETED' &&
+        settledReturnAfterFailure?.inventoryRestored === true &&
+        settledReturnAfterFailure?.creditNoteRecoveryStatus === 'PENDING' &&
+        stockAfterCreditNoteFailure === stockBeforeCreditNoteFailure + 1 && Boolean(restoredInventoryTx),
+      'Injected credit-note transaction failure cannot compromise refund completion or inventory restoration'
+    );
+    const recoveryResults = await Promise.all([
+      syncReturnRequestWithRefund({ returnId: isolationReturn._id, refundId: isolationRefundId, orderId: isolationOrder._id, refundStatus: 'PROCESSED', attemptNumber: 1 }),
+      syncReturnRequestWithRefund({ returnId: isolationReturn._id, refundId: isolationRefundId, orderId: isolationOrder._id, refundStatus: 'PROCESSED', attemptNumber: 1 }),
+    ]);
+    const recoveredReturnNotes = await CreditNote.find({ operationId: `RETURN-${isolationReturn._id}` });
+    createdIds.cns.push(...recoveredReturnNotes.map((note) => note._id));
+    const settledReturnAfterRecovery = await ReturnRequest.findById(isolationReturn._id);
+    check(
+      recoveryResults.every((result) => result.success) && recoveredReturnNotes.length === 1 &&
+        settledReturnAfterRecovery?.creditNoteRecoveryStatus === 'COMPLETED',
+      'Concurrent post-settlement recovery issues one idempotent credit note without reopening the return'
+    );
 
     // Simulate an initial legacy-line issuance failure, then concurrent recovery
     // after the immutable source id has been restored. The durable exception is
@@ -649,6 +793,10 @@ async function run() {
   } finally {
     // Cleanup synthetic test records
     if (createdIds.cns.length) await CreditNote.deleteMany({ _id: { $in: createdIds.cns } });
+    if (createdIds.returns.length) {
+      await InventoryTransaction.deleteMany({ returnId: { $in: createdIds.returns } });
+      await ReturnRequest.deleteMany({ _id: { $in: createdIds.returns } });
+    }
     if (createdIds.invoices.length) await Invoice.deleteMany({ _id: { $in: createdIds.invoices } });
     if (createdIds.orders.length) await Order.deleteMany({ _id: { $in: createdIds.orders } });
     if (createdIds.users.length) await User.deleteMany({ _id: { $in: createdIds.users } });
