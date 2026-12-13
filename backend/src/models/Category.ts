@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from "mongoose";
+import { gstTaxConfigSchema, IGstTaxConfig } from "./gstTaxConfigSchema";
 
 export enum CategoryStatus {
   ACTIVE = "ACTIVE",
@@ -23,6 +24,7 @@ export interface ICategory extends Document {
   googleProductCategory?: string;
   defaultGender?: "UNISEX" | "MEN" | "WOMEN";
   defaultAgeGroup?: "adult" | "kids" | "toddler" | "infant" | "newborn";
+  gstTaxConfig?: IGstTaxConfig;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +48,7 @@ const categorySchema = new Schema<ICategory>(
     googleProductCategory: { type: String, trim: true },
     defaultGender: { type: String, enum: ["UNISEX", "MEN", "WOMEN"] },
     defaultAgeGroup: { type: String, enum: ["adult", "kids", "toddler", "infant", "newborn"] },
+    gstTaxConfig: { type: gstTaxConfigSchema, default: undefined },
   },
   {
     timestamps: true,

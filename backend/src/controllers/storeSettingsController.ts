@@ -85,11 +85,23 @@ export const getPublicStoreSettings = async (
 ) => {
   try {
     const settings = await getStoreSettings();
+    const { gstConfig, ...publicRest } = settings;
     res.status(200).json({
       success: true,
       data: {
-        ...settings,
+        ...publicRest,
         currency: 'INR',
+        gstPublicSummary: {
+          registrationMode: gstConfig?.registrationMode || 'UNCONFIGURED',
+          confirmedByOwnerOrCA: Boolean(gstConfig?.confirmedByOwnerOrCA),
+          restrictInterstateOutwardSupply:
+            gstConfig?.registrationMode === 'COMPOSITION' &&
+            Boolean(gstConfig?.confirmedByOwnerOrCA) &&
+            (gstConfig?.compositionScheme?.restrictInterstateOutwardSupply ?? true),
+          supplierState: gstConfig?.registeredAddress?.state || '',
+          supplierStateCode: gstConfig?.registeredAddress?.stateCode || '',
+          brandName: gstConfig?.brandName || 'Virasat Club',
+        },
       },
     });
   } catch (error) {

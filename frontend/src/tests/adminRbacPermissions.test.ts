@@ -12,8 +12,8 @@ import {
   can,
 } from "../lib/adminPermissions.ts";
 
-test("adminRbac: ADMIN_MODULES matches exactly the 28 specified modules", () => {
-  assert.strictEqual(ADMIN_MODULES.length, 28);
+test("adminRbac: ADMIN_MODULES matches exactly the 29 specified modules", () => {
+  assert.strictEqual(ADMIN_MODULES.length, 29);
   const expectedModules = [
     // Overview
     "dashboard",
@@ -94,6 +94,7 @@ test("adminRbac: isRouteAllowed strictly forbids /admin/team for non-superadmin 
       influencers: "none",
       themes: "none",
       invoices: "none",
+      gstAccounting: "none",
       inventoryLedger: "none",
       notifications: "none",
       paymentReconciliation: "none",
@@ -148,6 +149,7 @@ test("adminRbac: getFirstAllowedRoute finds the first permitted module when dash
       influencers: "none",
       themes: "none",
       invoices: "none",
+      gstAccounting: "none",
       inventoryLedger: "none",
       notifications: "none",
       paymentReconciliation: "none",
@@ -201,6 +203,7 @@ function buildAdminPerms(
       influencers: "none",
       themes: "none",
       invoices: "none",
+      gstAccounting: "none",
       inventoryLedger: "none",
       notifications: "none",
       paymentReconciliation: "none",

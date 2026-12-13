@@ -27,6 +27,7 @@ export const ADMIN_MODULES = [
   "themes",
   // Operations & Reporting
   "invoices",
+  "gstAccounting",
   "inventoryLedger",
   "notifications",
   "paymentReconciliation",
@@ -81,6 +82,7 @@ export const MODULE_ROUTE_MAP: Record<AdminModule, string> = {
   influencers: "/admin/influencers",
   themes: "/admin/themes",
   invoices: "/admin/invoices",
+  gstAccounting: "/admin/gst-accounting",
   inventoryLedger: "/admin/inventory-ledger",
   notifications: "/admin/notifications",
   paymentReconciliation: "/admin/payment-reconciliation",
@@ -113,6 +115,7 @@ export const ORDERED_MODULE_ROUTES: { module: AdminModule; href: string }[] = [
   { module: "influencers", href: "/admin/influencers" },
   { module: "themes", href: "/admin/themes" },
   { module: "invoices", href: "/admin/invoices" },
+  { module: "gstAccounting", href: "/admin/gst-accounting" },
   { module: "inventoryLedger", href: "/admin/inventory-ledger" },
   { module: "notifications", href: "/admin/notifications" },
   { module: "paymentReconciliation", href: "/admin/payment-reconciliation" },
