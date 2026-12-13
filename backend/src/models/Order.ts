@@ -97,6 +97,7 @@ export interface IOrderItem {
     printLocations?: string[];
     customFee?: number;
   };
+  gstSnapshot?: Record<string, any>;
 }
 
 export interface ICancelledItemOperation {
@@ -157,11 +158,45 @@ export interface IStaffNote {
   createdAt: Date;
 }
 
+export interface IOrderGstSummarySnapshot {
+  registrationMode: 'UNCONFIGURED' | 'UNREGISTERED' | 'COMPOSITION' | 'REGULAR';
+  documentType: 'TAX_INVOICE' | 'BILL_OF_SUPPLY' | 'COMMERCIAL_BILL';
+  financialYear: string;
+  isB2B: boolean;
+  customerGstin?: string;
+  supplierState?: string;
+  supplierStateCode?: string;
+  placeOfSupply?: string;
+  placeOfSupplyStateCode?: string;
+  isInterState: boolean;
+  isUtgst: boolean;
+  mandatoryDeclaration?: string;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  utgst: number;
+  igst: number;
+  cess: number;
+  totalGst: number;
+  shippingTaxable: number;
+  shippingGst: number;
+  compositionLiabilityWorking: number;
+  configVersion: number;
+  /** Immutable supplier identity used for a later statutory document. */
+  supplierSnapshot?: Record<string, any>;
+  /** Timestamp at which rates/configuration were resolved for this order. */
+  taxDeterminationAt?: Date;
+  exceptions?: string[];
+}
+
 export interface IOrder extends Document {
   orderNumber: string;
   userId: mongoose.Types.ObjectId;
   items: IOrderItem[];
   shippingAddress: IOrderAddress;
+  billingAddress?: IOrderAddress;
+  customerGstin?: string;
+  gstSummarySnapshot?: IOrderGstSummarySnapshot;
   subtotal: number;
   discount: number;
   shipping: number;
@@ -271,6 +306,27 @@ const OrderItemSchema = new Schema<IOrderItem>({
     currency: { type: String, default: "INR" },
     calculatedAt: { type: Date },
   },
+  gstSnapshot: {
+    hsnCode: { type: String, trim: true },
+    uqc: { type: String, trim: true },
+    productDiscount: { type: Number, default: 0 },
+    allocatedOrderDiscount: { type: Number, default: 0 },
+    supplyValue: { type: Number },
+    taxableValue: { type: Number },
+    gstRate: { type: Number, default: 0 },
+    cgstRate: { type: Number, default: 0 },
+    cgstAmount: { type: Number, default: 0 },
+    sgstRate: { type: Number, default: 0 },
+    sgstAmount: { type: Number, default: 0 },
+    utgstRate: { type: Number, default: 0 },
+    utgstAmount: { type: Number, default: 0 },
+    igstRate: { type: Number, default: 0 },
+    igstAmount: { type: Number, default: 0 },
+    cessAmount: { type: Number, default: 0 },
+    totalGst: { type: Number, default: 0 },
+    taxConfigSource: { type: String },
+    taxConfigVersion: { type: Number },
+  },
   // Manual Mockup-Approval fields
   designFiles: [{
     url: { type: String, required: true },
@@ -349,6 +405,9 @@ const OrderSchema = new Schema<IOrder>(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     items: { type: [OrderItemSchema], required: true },
     shippingAddress: { type: OrderAddressSchema, required: true },
+    billingAddress: { type: OrderAddressSchema, default: undefined },
+    customerGstin: { type: String, trim: true, uppercase: true },
+    gstSummarySnapshot: { type: Schema.Types.Mixed, default: undefined },
     subtotal: { type: Number, required: true, min: 0 },
     discount: { type: Number, required: true, min: 0, default: 0 },
     shipping: { type: Number, required: true, min: 0, default: 0 },

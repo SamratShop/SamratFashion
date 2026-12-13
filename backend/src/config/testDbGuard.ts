@@ -139,6 +139,40 @@ export function validateTestDatabaseUri(
   return { uri: trimmedUri, databaseName };
 }
 
+/**
+ * The full local regression suite is deliberately restricted to loopback.
+ * This is a second, independent control in addition to the isolated database
+ * name check: an Atlas URI can never be made safe merely by naming its
+ * database "*_test".
+ */
+export function validateLocalTestDatabaseUri(uri?: string): { uri: string; databaseName: string } {
+  const validated = validateTestDatabaseUri(uri);
+  if (validated.uri.toLowerCase().startsWith("mongodb+srv://")) {
+    throw new Error(
+      "CRITICAL SAFETY ERROR: Local regression tests only permit mongodb:// loopback replica-set URIs; mongodb+srv:// is prohibited."
+    );
+  }
+
+  const authority = validated.uri
+    .replace(/^mongodb:\/\//i, "")
+    .split(/[/?#]/, 1)[0]
+    .replace(/^.*@/, "");
+  const hosts = authority.split(",").map((host) => host.trim()).filter(Boolean);
+  const isLoopbackHost = (host: string): boolean => {
+    const withoutPort = host.startsWith("[")
+      ? host.slice(1, host.indexOf("]"))
+      : host.replace(/:\d+$/, "");
+    return ["localhost", "127.0.0.1", "::1"].includes(withoutPort.toLowerCase());
+  };
+
+  if (hosts.length === 0 || !hosts.every(isLoopbackHost)) {
+    throw new Error(
+      "CRITICAL SAFETY ERROR: Local regression tests may connect only to loopback MongoDB hosts."
+    );
+  }
+  return validated;
+}
+
 let envLoaded = false;
 
 /**
@@ -170,7 +204,9 @@ export function getVerifiedTestMongoUri(): string {
     );
   }
 
-  const { uri } = validateTestDatabaseUri(testUri);
+  const { uri } = process.env.REQUIRE_LOCAL_TEST_MONGO === "true"
+    ? validateLocalTestDatabaseUri(testUri)
+    : validateTestDatabaseUri(testUri);
   return uri;
 }
 

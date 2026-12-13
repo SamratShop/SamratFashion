@@ -5,17 +5,30 @@ import { Refund } from "../models/Refund";
 import { isStrictProductionOrStaging } from "./env";
 import { isWhatsAppOtpEnabled } from "./features";
 import { verifyOtpRequiredIndexes } from "./otpIndexes";
+import { assertSafeTestDatabase, getVerifiedTestMongoUri } from "./testDbGuard";
 
 export const connectDB = async () => {
-  const uri = process.env.MONGODB_URI || process.env.Mongodb_URI;
+  const isTest = process.env.NODE_ENV === "test";
+  // Test execution is never permitted to inherit the application URI. The
+  // test guard validates the destination before mongoose receives it.
+  const uri = isTest
+    ? getVerifiedTestMongoUri()
+    : (process.env.MONGODB_URI || process.env.Mongodb_URI);
 
   if (!uri) {
-    console.error("CRITICAL ERROR: MONGODB_URI is not defined in environment variables.");
+    const message = "CRITICAL ERROR: MONGODB_URI is not defined in environment variables.";
+    if (isTest) throw new Error(message);
+    console.error(message);
     process.exit(1);
   }
 
   try {
     const conn = await mongoose.connect(uri);
+    if (isTest) {
+      // Validate the active destination as well as the requested URI before
+      // any index initialization or test data writes can occur.
+      assertSafeTestDatabase(conn.connection);
+    }
     console.log(`MongoDB Connected: ${conn.connection.host}`);
 
     mongoose.connection.on("error", (err) => {
@@ -71,6 +84,7 @@ export const connectDB = async () => {
     }
 
   } catch (error) {
+    if (isTest) throw error;
     console.error(`Error connecting to MongoDB: ${(error as Error).message}`);
     process.exit(1);
   }

@@ -28,6 +28,7 @@ import {
   restoreLoyaltyPointsForOrder,
 } from '../services/loyalty/loyaltyService';
 import { serializeCustomerReturn } from '../utils/returnSerializer';
+import { calculateOrderGst, GstLineInput } from '../services/gst/gstCalculationEngine';
 
 function generateOrderNumber(): string {
   const date = new Date();
@@ -133,6 +134,7 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
   let allItemsFreeDelivery = true;
   const orderItems = [];
   const couponEligibleItems = [];
+  const gstLineInputs: GstLineInput[] = [];
   for (const item of cart.items) {
     const product = await Product.findById(item.productId);
     if (!product || product.status !== 'ACTIVE') {
@@ -213,6 +215,23 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
       customizationSnapshot: item.customizationSnapshot,
     });
 
+    const rawUnitPrice = (snapshot.basePrice || 0) + (snapshot.variantPrice || 0);
+    const effectiveUnitPrice = snapshot.subtotal / (parsedQty || 1);
+    const productDiscountAmount = Math.max(0, (rawUnitPrice - effectiveUnitPrice) * parsedQty);
+
+    gstLineInputs.push({
+      product,
+      variantIdOrSku: variant._id,
+      productId: product._id.toString(),
+      productName: snapshotName,
+      sku: variant.sku,
+      selectedSize: variant.size,
+      selectedColor: variant.color,
+      quantity: parsedQty,
+      effectiveUnitPrice,
+      productDiscountAmount,
+    });
+
     // Enriched copy used ONLY for coupon eligibility: the order-item productId stays
     // a plain ObjectId for persistence, but the engine needs categoryId/themeIds.
     couponEligibleItems.push({
@@ -265,7 +284,71 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
   const shipping = calculateShipping(calculatedSubtotal, discount, storeSettings, {
     allItemsFreeDelivery,
   });
-  const tax = 0; // Base prices inclusive
+
+  // Authoritative GST-inclusive reverse calculation & Composition interstate check
+  const billingAddressInput = req.body?.billingAddress && typeof req.body.billingAddress === 'object'
+    ? req.body.billingAddress
+    : undefined;
+  const customerGstinInput = typeof req.body?.customerGstin === 'string' ? req.body.customerGstin.trim() : undefined;
+
+  const gstResult = await calculateOrderGst(
+    {
+      items: gstLineInputs,
+      orderDiscount: discount,
+      shipping,
+      shippingAddress: {
+        fullName: address.fullName,
+        addressLine1: address.addressLine1,
+        addressLine2: address.addressLine2,
+        city: address.city,
+        state: address.state,
+        postalCode: address.postalCode,
+        country: address.country,
+      },
+      billingAddress: billingAddressInput || {
+        fullName: address.fullName,
+        addressLine1: address.addressLine1,
+        addressLine2: address.addressLine2,
+        city: address.city,
+        state: address.state,
+        postalCode: address.postalCode,
+        country: address.country,
+      },
+      customerGstin: customerGstinInput,
+    },
+    storeSettings.gstConfig
+  );
+
+  // Attach per-item GST snapshots without altering GST-inclusive lineTotal or order total
+  for (let i = 0; i < orderItems.length; i++) {
+    const gstLine = gstResult.items[i];
+    if (gstLine) {
+      (orderItems[i] as any).gstSnapshot = {
+        hsnCode: gstLine.hsnCode,
+        uqc: gstLine.uqc,
+        productDiscount: gstLine.productDiscount,
+        allocatedOrderDiscount: gstLine.allocatedOrderDiscount,
+        supplyValue: gstLine.supplyValue,
+        taxableValue: gstLine.taxableValue,
+        gstRate: gstLine.gstRate,
+        cgstRate: gstLine.cgstRate,
+        cgstAmount: gstLine.cgstAmount,
+        sgstRate: gstLine.sgstRate,
+        sgstAmount: gstLine.sgstAmount,
+        utgstRate: gstLine.utgstRate,
+        utgstAmount: gstLine.utgstAmount,
+        igstRate: gstLine.igstRate,
+        igstAmount: gstLine.igstAmount,
+        cessAmount: gstLine.cessAmount,
+        totalGst: gstLine.totalGst,
+        taxConfigSource: gstLine.taxConfigSource,
+        taxConfigVersion: gstLine.taxConfigVersion,
+      };
+    }
+  }
+
+  // Customer payable total NEVER increases; tax is reverse-calculated from GST-inclusive prices
+  const tax = gstResult.totals.customerTaxShown;
   const payableBeforePoints = Math.max(0, calculatedSubtotal - discount + shipping);
 
   // Guard against zero-cost / negative invoicing: every checkout must have a payable amount.
@@ -355,6 +438,48 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
       country: address.country,
       landmark: address.landmark,
       addressType: address.addressType,
+    },
+    billingAddress: billingAddressInput
+      ? {
+          fullName: billingAddressInput.fullName || address.fullName,
+          phone: billingAddressInput.phone || address.phone,
+          addressLine1: billingAddressInput.addressLine1 || address.addressLine1,
+          addressLine2: billingAddressInput.addressLine2,
+          city: billingAddressInput.city || address.city,
+          state: billingAddressInput.state || address.state,
+          postalCode: billingAddressInput.postalCode || address.postalCode,
+          country: billingAddressInput.country || address.country,
+          addressType: billingAddressInput.addressType || address.addressType,
+        }
+      : undefined,
+    customerGstin: gstResult.customerGstin,
+    gstSummarySnapshot: {
+      registrationMode: gstResult.registrationMode,
+      documentType: gstResult.documentType,
+      financialYear: gstResult.financialYear,
+      isB2B: gstResult.isB2B,
+      customerGstin: gstResult.customerGstin,
+      supplierState: gstResult.supplierState,
+      supplierStateCode: gstResult.supplierStateCode,
+      placeOfSupply: gstResult.placeOfSupply,
+      placeOfSupplyStateCode: gstResult.placeOfSupplyStateCode,
+      isInterState: gstResult.isInterState,
+      isUtgst: gstResult.isUtgst,
+        mandatoryDeclaration: gstResult.mandatoryDeclaration,
+      taxableValue: gstResult.totals.taxableValue,
+      cgst: gstResult.totals.cgst,
+      sgst: gstResult.totals.sgst,
+      utgst: gstResult.totals.utgst,
+      igst: gstResult.totals.igst,
+      cess: gstResult.totals.cess,
+      totalGst: gstResult.totals.totalGst,
+      shippingTaxable: gstResult.totals.shippingTaxable,
+      shippingGst: gstResult.totals.shippingGst,
+      compositionLiabilityWorking: gstResult.totals.compositionLiabilityWorking,
+      configVersion: gstResult.supplierSnapshot.configVersion,
+        supplierSnapshot: gstResult.supplierSnapshot,
+        taxDeterminationAt: new Date(),
+      exceptions: gstResult.exceptions,
     },
     subtotal: calculatedSubtotal,
     discount,

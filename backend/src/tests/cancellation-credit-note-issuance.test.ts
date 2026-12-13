@@ -104,6 +104,7 @@ async function createPaidOrderWithInvoice(suffix: string) {
     billingAddressSnapshot: { fullName: 'CN Customer', phone: '9876543210', addressLine1: 'Road 1', city: 'Delhi', state: 'Delhi', postalCode: '110001', country: 'India' },
     shippingAddressSnapshot: { fullName: 'CN Customer', phone: '9876543210', addressLine1: 'Road 1', city: 'Delhi', state: 'Delhi', postalCode: '110001', country: 'India' },
     itemsSnapshot: [{
+      invoiceLineId: order.items[0]._id?.toString(),
       productId,
       productName: 'Classic Nehru Jacket',
       variantId,
@@ -216,6 +217,50 @@ async function run() {
 
     const cnPartFail = await CreditNote.findOne({ orderId: fixture3.order._id, status: 'ISSUED' });
     check(!cnPartFail, 'T6.7: Partial cancel does not issue credit note when refund fails');
+
+    // 5. A missing legacy line id fails only the accounting issuance. Once the
+    // immutable id is repaired, concurrent replay of the same cancellation
+    // operation recovers exactly one GST-aware credit note.
+    const suffix4 = `recovery_${Date.now()}`;
+    const fixture4 = await createPaidOrderWithInvoice(suffix4);
+    const recoveryItemId = fixture4.order.items[0]._id as mongoose.Types.ObjectId;
+    const recoveryOperationId = `replay-recovery-${suffix4}`;
+    razorpayProvider.createRefund = async (_payId, amt) => ({ id: `rfnd_recovery_${Date.now()}`, entity: 'refund', amount: amt, status: 'processed' });
+    await Invoice.updateOne({ _id: fixture4.invoice._id }, { $unset: { 'itemsSnapshot.0.invoiceLineId': 1 } });
+    await cancelOrderItemsWithRefund({
+      orderId: fixture4.order._id.toString(), actorId: fixture4.userId.toString(), actorRole: 'CUSTOMER', source: 'CUSTOMER',
+      reason: 'Initial issuance failure for replay recovery', operationId: recoveryOperationId,
+      items: [{ itemId: recoveryItemId.toString(), quantity: 1 }]
+    });
+    check(!(await CreditNote.exists({ operationId: recoveryOperationId })), 'T6.8: Initial legacy-line issuance failure does not create a partial credit note');
+    await Invoice.updateOne({ _id: fixture4.invoice._id }, { $set: { 'itemsSnapshot.0.invoiceLineId': recoveryItemId.toString() } });
+    await Promise.all([
+      cancelOrderItemsWithRefund({ orderId: fixture4.order._id.toString(), actorId: fixture4.userId.toString(), actorRole: 'CUSTOMER', source: 'CUSTOMER', reason: 'Concurrent recovery A', operationId: recoveryOperationId, items: [{ itemId: recoveryItemId.toString(), quantity: 1 }] }),
+      cancelOrderItemsWithRefund({ orderId: fixture4.order._id.toString(), actorId: fixture4.userId.toString(), actorRole: 'CUSTOMER', source: 'CUSTOMER', reason: 'Concurrent recovery B', operationId: recoveryOperationId, items: [{ itemId: recoveryItemId.toString(), quantity: 1 }] }),
+    ]);
+    check(await CreditNote.countDocuments({ operationId: recoveryOperationId }) === 1, 'T6.9: Concurrent cancellation recovery and duplicate replay issue exactly one credit note');
+
+    // 6. A full cancellation after an earlier partial cancellation may consume
+    // only the remaining original line capacity.
+    const suffix5 = `partialfull_${Date.now()}`;
+    const fixture5 = await createPaidOrderWithInvoice(suffix5);
+    const partialItemId = fixture5.order.items[0]._id as mongoose.Types.ObjectId;
+    await cancelOrderItemsWithRefund({
+      orderId: fixture5.order._id.toString(), actorId: fixture5.userId.toString(), actorRole: 'CUSTOMER', source: 'CUSTOMER',
+      reason: 'Partial before full cancellation', operationId: `partial-${suffix5}`,
+      items: [{ itemId: partialItemId.toString(), quantity: 1 }]
+    });
+    await cancelOrderWithRefund({
+      orderId: fixture5.order._id.toString(), actorId: fixture5.userId.toString(), actorRole: 'CUSTOMER', source: 'CUSTOMER',
+      reason: 'Full cancellation after partial cancellation'
+    });
+    const partialThenFullNotes = await CreditNote.find({ orderId: fixture5.order._id, status: 'ISSUED' });
+    check(
+      partialThenFullNotes.length === 2 &&
+        partialThenFullNotes.reduce((sum, note) => sum + note.items.reduce((qty, item) => qty + item.quantity, 0), 0) === 2 &&
+        partialThenFullNotes.reduce((sum, note) => sum + note.totalRefundAmount, 0) === 4000,
+      'T6.10: Full cancellation after partial uses only remaining eligible invoice quantity and amount'
+    );
 
   } finally {
     razorpayProvider.createRefund = origCreateRefund;

@@ -27,6 +27,7 @@ export const ADMIN_MODULES = [
   "themes",
   // Operations & Reporting
   "invoices",
+  "gstAccounting",
   "inventoryLedger",
   "notifications",
   "paymentReconciliation",
