@@ -1,4 +1,5 @@
 import { isStrictProductionOrStaging } from "../config/env";
+import { AppError } from "../utils/AppError";
 
 export interface OtpSendResult {
   sent: boolean;
@@ -88,6 +89,28 @@ export class WhatsAppCloudApiProvider implements OtpProvider {
         console.error(
           `[OTP_PROVIDER] WhatsApp Cloud API error (${response.status}): ${errorText.slice(0, 300)}`
         );
+        let parsedErr: { error?: { code?: number; message?: string } } | null = null;
+        try {
+          parsedErr = JSON.parse(errorText);
+        } catch {
+          parsedErr = null;
+        }
+        const metaCode = parsedErr?.error?.code;
+        const metaMsg = (parsedErr?.error?.message || "").toLowerCase();
+        if (metaCode === 131026 || metaMsg.includes("undeliverable") || metaMsg.includes("not a whatsapp")) {
+          throw new AppError(
+            "This mobile number is not registered on WhatsApp. Please use a WhatsApp-active number or continue with Email / Google.",
+            400,
+            "NOT_ON_WHATSAPP"
+          );
+        }
+        if (metaCode === 131030) {
+          throw new AppError(
+            "WhatsApp OTP is temporarily restricted for this number while WhatsApp is in test mode.",
+            400,
+            "WHATSAPP_RECIPIENT_NOT_ALLOWED"
+          );
+        }
         throw new Error("Failed to deliver OTP via WhatsApp.");
       }
 

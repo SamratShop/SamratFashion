@@ -105,7 +105,11 @@ function RegisterForm() {
   const redirectTarget = sanitizeLoginRedirect(rawRedirect);
   const { setUser, isAuthenticated, isLoading: authLoading } = useAuthStore();
   const { whatsappOtpEnabled } = useAuthFeatures();
-  const [signupChannel, setSignupChannel] = useState<"email" | "phone">("email");
+  const [signupChannel, setSignupChannel] = useState<"email" | "phone">(() =>
+    whatsappOtpEnabled ? "phone" : "email"
+  );
+  const [userPickedChannel, setUserPickedChannel] = useState(false);
+  const [showOptionalPassword, setShowOptionalPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [apiError, setApiError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -132,6 +136,12 @@ function RegisterForm() {
       setSignupChannel("email");
     }
   }, [whatsappOtpEnabled, signupChannel]);
+
+  useEffect(() => {
+    if (whatsappOtpEnabled && !userPickedChannel) {
+      setSignupChannel("phone");
+    }
+  }, [whatsappOtpEnabled, userPickedChannel]);
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -335,10 +345,11 @@ function RegisterForm() {
 
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
-      <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
+      <div className="w-full max-w-md bg-surface-container-lowest border border-primary/15 rounded-2xl shadow-md overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#004AC6] via-emerald-500 to-amber-500" />
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">VIRASAT CLUB</p>
+            <p className="font-sans text-xs uppercase tracking-[0.12em] text-[#004AC6] font-bold">VIRASAT CLUB</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               CREATE ACCOUNT
             </h1>
@@ -456,36 +467,38 @@ function RegisterForm() {
           ) : (
             <>
               {whatsappOtpEnabled && (
-                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-surface-container-low p-1 border border-outline-variant/30">
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1 border border-slate-200/80">
                   <button
                     type="button"
                     onClick={() => {
-                      setSignupChannel("email");
-                      setApiError("");
-                    }}
-                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                      signupChannel === "email"
-                        ? "bg-surface-container-lowest text-on-surface shadow-xs"
-                        : "text-on-surface-variant hover:text-on-surface"
-                    }`}
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    Email
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
+                      setUserPickedChannel(true);
                       setSignupChannel("phone");
                       setApiError("");
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       signupChannel === "phone"
-                        ? "bg-surface-container-lowest text-on-surface shadow-xs"
-                        : "text-on-surface-variant hover:text-on-surface"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
                     WhatsApp Mobile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserPickedChannel(true);
+                      setSignupChannel("email");
+                      setApiError("");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      signupChannel === "email"
+                        ? "bg-[#004AC6] text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    Email
                   </button>
                 </div>
               )}
@@ -541,46 +554,78 @@ function RegisterForm() {
                   {errors.phone && <p className="text-xs text-red-500">{errors.phone.message}</p>}
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium" htmlFor="password">
-                    Password {signupChannel === "phone" ? <span className="text-on-surface-variant font-normal">(Optional — can use OTP)</span> : null}
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      placeholder="••••••••"
-                      className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
-                      {...register("password")}
-                    />
+                {signupChannel === "phone" && !showOptionalPassword ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center justify-between gap-2">
+                    <span>
+                      <strong>No password needed!</strong> Sign in anytime with WhatsApp OTP.
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-foreground"
+                      onClick={() => setShowOptionalPassword(true)}
+                      className="text-primary font-semibold hover:underline shrink-0 cursor-pointer"
                     >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      + Set Password (Optional)
                     </button>
                   </div>
-                  <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                    Must be at least 8 characters with 1 lowercase letter and 1 number.
-                  </p>
-                  {errors.password && <p className="text-xs text-red-500">{errors.password.message}</p>}
-                </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-sm font-medium" htmlFor="password">
+                          Password {signupChannel === "phone" ? <span className="text-on-surface-variant font-normal">(Optional)</span> : null}
+                        </label>
+                        {signupChannel === "phone" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowOptionalPassword(false);
+                              setValue("password", "");
+                              setValue("confirmPassword", "");
+                            }}
+                            className="text-xs text-on-surface-variant hover:text-on-surface underline cursor-pointer"
+                          >
+                            Skip password
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          id="password"
+                          type={showPassword ? "text" : "password"}
+                          placeholder="••••••••"
+                          className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
+                          {...register("password")}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-foreground"
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                        Must be at least 8 characters with 1 lowercase letter and 1 number.
+                      </p>
+                      {errors.password && <p className="text-xs text-red-500">{errors.password.message}</p>}
+                    </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium" htmlFor="confirmPassword">
-                    Confirm Password {signupChannel === "phone" ? <span className="text-on-surface-variant font-normal">(If setting password)</span> : null}
-                  </label>
-                  <input
-                    id="confirmPassword"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
-                    className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
-                    {...register("confirmPassword")}
-                  />
-                  {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword.message}</p>}
-                </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium" htmlFor="confirmPassword">
+                        Confirm Password {signupChannel === "phone" ? <span className="text-on-surface-variant font-normal">(Optional)</span> : null}
+                      </label>
+                      <input
+                        id="confirmPassword"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="••••••••"
+                        className="flex h-11 w-full rounded-md border border-input bg-background px-3.5 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pr-10"
+                        {...register("confirmPassword")}
+                      />
+                      {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword.message}</p>}
+                    </div>
+                  </>
+                )}
 
                 <div className="space-y-1.5 pt-1">
                   <label className="flex items-start gap-2.5 text-xs text-on-surface-variant cursor-pointer">
