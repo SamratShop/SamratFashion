@@ -61,7 +61,10 @@ function LoginForm() {
   const redirectTarget = sanitizeLoginRedirect(rawRedirect);
   const { setUser, user, isAuthenticated, isLoading: authLoading } = useAuthStore();
   const { whatsappOtpEnabled } = useAuthFeatures();
-  const [authMode, setAuthMode] = useState<"password" | "otp">("password");
+  const [authMode, setAuthMode] = useState<"password" | "otp">(() =>
+    whatsappOtpEnabled ? "otp" : "password"
+  );
+  const [userPickedMode, setUserPickedMode] = useState(false);
   const [otpPhone, setOtpPhone] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
@@ -83,10 +86,12 @@ function LoginForm() {
   }, [resendCooldown]);
 
   useEffect(() => {
-    if (!whatsappOtpEnabled && authMode === "otp") {
+    if (whatsappOtpEnabled && !userPickedMode) {
+      setAuthMode("otp");
+    } else if (!whatsappOtpEnabled && authMode === "otp") {
       setAuthMode("password");
     }
-  }, [whatsappOtpEnabled, authMode]);
+  }, [whatsappOtpEnabled, authMode, userPickedMode]);
 
   useEffect(() => {
     if (isRedirecting) return;
@@ -296,10 +301,11 @@ function LoginForm() {
 
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
-      <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
+      <div className="w-full max-w-md bg-surface-container-lowest border border-primary/15 rounded-2xl shadow-md overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#004AC6] via-emerald-500 to-amber-500" />
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">
+            <p className="font-sans text-xs uppercase tracking-[0.12em] text-[#004AC6] font-bold">
               VIRASAT CLUB
             </p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
@@ -329,36 +335,38 @@ function LoginForm() {
           </div>
 
           {whatsappOtpEnabled && (
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-surface-container-low p-1 border border-outline-variant/30">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1 border border-slate-200/80">
               <button
                 type="button"
                 onClick={() => {
-                  setAuthMode("password");
-                  setApiError("");
-                }}
-                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                  authMode === "password"
-                    ? "bg-surface-container-lowest text-on-surface shadow-xs"
-                    : "text-on-surface-variant hover:text-on-surface"
-                }`}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Password
-              </button>
-              <button
-                type="button"
-                onClick={() => {
+                  setUserPickedMode(true);
                   setAuthMode("otp");
                   setApiError("");
                 }}
-                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   authMode === "otp"
-                    ? "bg-surface-container-lowest text-on-surface shadow-xs"
-                    : "text-on-surface-variant hover:text-on-surface"
+                    ? "bg-emerald-600 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <MessageCircle className="h-3.5 w-3.5" />
                 WhatsApp OTP
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserPickedMode(true);
+                  setAuthMode("password");
+                  setApiError("");
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  authMode === "password"
+                    ? "bg-[#004AC6] text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Password
               </button>
             </div>
           )}

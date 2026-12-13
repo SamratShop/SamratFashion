@@ -345,10 +345,11 @@ function RegisterForm() {
 
   return (
     <AuthPageShell backHref="/" backLabel="Back to store">
-      <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-sm overflow-hidden">
+      <div className="w-full max-w-md bg-surface-container-lowest border border-primary/15 rounded-2xl shadow-md overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#004AC6] via-emerald-500 to-amber-500" />
         <div className="p-5 sm:p-6 space-y-4 sm:space-y-5">
           <div className="text-center space-y-2">
-            <p className="font-sans text-xs uppercase tracking-[0.08em] text-primary font-bold">VIRASAT CLUB</p>
+            <p className="font-sans text-xs uppercase tracking-[0.12em] text-[#004AC6] font-bold">VIRASAT CLUB</p>
             <h1 className="text-2xl sm:text-3xl font-bold font-headline-lg uppercase tracking-tight text-on-surface">
               CREATE ACCOUNT
             </h1>
@@ -466,7 +467,7 @@ function RegisterForm() {
           ) : (
             <>
               {whatsappOtpEnabled && (
-                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-surface-container-low p-1 border border-outline-variant/30">
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1 border border-slate-200/80">
                   <button
                     type="button"
                     onClick={() => {
@@ -474,10 +475,10 @@ function RegisterForm() {
                       setSignupChannel("phone");
                       setApiError("");
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       signupChannel === "phone"
-                        ? "bg-surface-container-lowest text-on-surface shadow-xs"
-                        : "text-on-surface-variant hover:text-on-surface"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
@@ -490,10 +491,10 @@ function RegisterForm() {
                       setSignupChannel("email");
                       setApiError("");
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       signupChannel === "email"
-                        ? "bg-surface-container-lowest text-on-surface shadow-xs"
-                        : "text-on-surface-variant hover:text-on-surface"
+                        ? "bg-[#004AC6] text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
                     <Mail className="h-3.5 w-3.5" />
