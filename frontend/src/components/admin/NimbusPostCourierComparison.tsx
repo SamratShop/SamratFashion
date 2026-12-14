@@ -259,6 +259,7 @@ export function NimbusPostCourierComparison({
       await api.post(`/admin/orders/${orderId}/shipment`, {
         mode: "PROVIDER",
         provider: "nimbuspost",
+        quoteId: quote?.quoteId,
         courierId: selectedCourierId,
         weightGrams: Number(fulfillment?.packageDetails?.weightGrams) || 500,
         lengthCm: Number(fulfillment?.packageDetails?.lengthCm) || 30,

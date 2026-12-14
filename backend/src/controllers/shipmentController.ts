@@ -238,27 +238,48 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
   } else {
     // Provider-driven shipment creation: claim-before-book using Shipment.orderId unique index
     const { courierId, provider: requestedProvider, quoteId } = req.body;
-    if (quoteId) {
-      if (!mongoose.Types.ObjectId.isValid(String(quoteId))) {
-        throw new AppError('Invalid quoteId', 400);
+    const provider = logisticsService.getProvider(requestedProvider || process.env.LOGISTICS_PROVIDER);
+    if (provider.name === 'nimbuspost') {
+      if (!quoteId || !mongoose.Types.ObjectId.isValid(String(quoteId))) {
+        throw new AppError(
+          'A valid courier quoteId is required to book via NimbusPost. Please fetch courier quotes first.',
+          400,
+          'COURIER_QUOTE_REQUIRED'
+        );
       }
       const quote = await CourierQuote.findById(quoteId).lean();
       if (!quote || quote.orderId.toString() !== order._id.toString()) {
-        throw new AppError('Courier quote not found for this order', 404);
+        throw new AppError('Courier quote not found for this order. Please fetch fresh quotes.', 404, 'COURIER_QUOTE_NOT_FOUND');
       }
       if (quote.expiresAt && new Date(quote.expiresAt) <= now) {
-        throw new AppError('Courier quote has expired. Please fetch fresh quotes.', 400, 'COURIER_QUOTE_EXPIRED');
+        throw new AppError('Courier quote has expired. Please fetch fresh quotes before booking.', 400, 'COURIER_QUOTE_EXPIRED');
       }
-      if (courierId && Array.isArray((quote as any).quotes)) {
-        const matchedQuote = (quote as any).quotes.find(
-          (q: any) => String(q.courierId) === String(courierId)
+      if (
+        quote.packageDetails &&
+        (quote.packageDetails.weightGrams !== pkgDetails.weightGrams ||
+          quote.packageDetails.lengthCm !== pkgDetails.lengthCm ||
+          quote.packageDetails.widthCm !== pkgDetails.widthCm ||
+          quote.packageDetails.heightCm !== pkgDetails.heightCm)
+      ) {
+        throw new AppError(
+          'Package dimensions/weight do not match the selected courier quote. Please re-quote.',
+          400,
+          'COURIER_QUOTE_MISMATCH'
         );
-        if (!matchedQuote) {
-          throw new AppError('Selected courierId is not part of the referenced quote.', 400, 'COURIER_NOT_IN_QUOTE');
+      }
+      if (courierId) {
+        const matchedCourier = (quote.availableCouriers || []).find(
+          (c) => String(c.courierId) === String(courierId)
+        );
+        if (!matchedCourier) {
+          throw new AppError(
+            'Selected courier is not in the referenced quote. Please re-quote.',
+            400,
+            'COURIER_NOT_IN_QUOTE'
+          );
         }
       }
     }
-    const provider = logisticsService.getProvider(requestedProvider || process.env.LOGISTICS_PROVIDER);
 
     let claimedShipment;
     try {
@@ -795,10 +816,14 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
     shipment.updatedBy = req.user!.id as any;
     await shipment.save();
 
-    // Revert SHIPPED order back to PROCESSING so a fresh shipment can be created
+    // Revert SHIPPED order back to PROCESSING and fulfillment back to READY_TO_SHIP so a fresh shipment can be created
     await Order.updateOne(
       { _id: shipment.orderId, status: 'SHIPPED' },
       { $set: { status: 'PROCESSING' } }
+    );
+    await Fulfillment.updateOne(
+      { orderId: shipment.orderId, status: FulfillmentStatus.HANDED_OVER },
+      { $set: { status: FulfillmentStatus.READY_TO_SHIP }, $unset: { handedOverAt: '' } }
     );
   } catch (err) {
     await Shipment.updateOne({ _id: shipment._id }, { $set: { cancelInFlight: false } }).catch(() => {});
@@ -878,13 +903,13 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
     if (shipment.provider === 'manual' && hasStatusMutation) {
       const MANUAL_NEXT_STATUS: Record<string, string[]> = {
         PENDING: ['LABEL_CREATED'],
-        LABEL_CREATED: ['PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED'],
-        PICKUP_REQUESTED: ['PICKED_UP', 'SHIPPED'],
-        PICKED_UP: ['SHIPPED', 'IN_TRANSIT'],
-        SHIPPED: ['IN_TRANSIT', 'OUT_FOR_DELIVERY'],
+        LABEL_CREATED: ['PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'DELIVERED'],
+        PICKUP_REQUESTED: ['PICKED_UP', 'SHIPPED', 'DELIVERED'],
+        PICKED_UP: ['SHIPPED', 'IN_TRANSIT', 'DELIVERED'],
+        SHIPPED: ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED'],
         IN_TRANSIT: ['OUT_FOR_DELIVERY', 'NDR', 'DELIVERED'],
         OUT_FOR_DELIVERY: ['DELIVERED', 'NDR'],
-        NDR: ['OUT_FOR_DELIVERY'],
+        NDR: ['OUT_FOR_DELIVERY', 'DELIVERED'],
       };
       const allowedNext = MANUAL_NEXT_STATUS[shipment.status] || [];
       if (!allowedNext.includes(status)) {
@@ -945,6 +970,17 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
 
           const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
           await creditLoyaltyForOrder(order._id).catch(() => {});
+
+          if (shipment.provider === 'manual') {
+            await AuditLog.create({
+              actorId: req.user!.id,
+              actorRole: req.user!.role,
+              action: 'ADMIN_MANUAL_SHIPMENT_DELIVERED',
+              entityType: 'ORDER',
+              entityId: order._id,
+              metadata: { shipmentId: shipment._id, awbNumber: shipment.awbNumber },
+            }).catch(() => {});
+          }
 
           try {
             const customer = await User.findById(order.userId).select('name email');

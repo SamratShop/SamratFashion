@@ -140,17 +140,28 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
   // State machine transition evaluation: Prevent regression, terminal-state resurrection, and unpaid/cancelled DELIVERED transitions
   const order = await Order.findById(shipment.orderId);
   const transition = evaluateShipmentTransition(shipment.status, mappedStatus, order);
+  const isCatchupDelivered =
+    mappedStatus === 'DELIVERED' &&
+    order?.status === 'DELIVERED' &&
+    order.paymentStatus === 'PAID' &&
+    shipment.status !== 'DELIVERED';
 
-  if (!transition.shouldUpdate) {
+  if (!transition.shouldUpdate && !isCatchupDelivered) {
     if (mappedStatus && mappedStatus !== shipment.status) {
       console.warn(`[LOGISTICS WEBHOOK] Ignoring transition for AWB ${awb}: ${transition.reason}`);
     }
   } else if (mappedStatus) {
     shipment.status = mappedStatus as any;
+    if (mappedStatus === 'DELIVERED') {
+      shipment.deliveredAt = shipment.deliveredAt || eventTime;
+    } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(mappedStatus)) {
+      shipment.shippedAt = shipment.shippedAt || eventTime;
+    }
+    // Save shipment BEFORE order so a failure in shipment.save() never leaves order DELIVERED with pre-DELIVERED shipment
+    await shipment.save();
 
     // 7. Synchronize Order Status State Machine
     if (mappedStatus === 'DELIVERED') {
-      shipment.deliveredAt = shipment.deliveredAt || eventTime;
       if (order && order.paymentStatus === 'PAID' && DELIVERABLE_ORDER_STATUSES.has(order.status)) {
         order.status = 'DELIVERED';
         if (!order.deliveredAt) {
