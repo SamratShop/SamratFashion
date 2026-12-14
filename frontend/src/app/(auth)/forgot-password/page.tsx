@@ -100,13 +100,15 @@ export default function ForgotPasswordPage() {
       if (response.data.success) {
         clearFormDraft("auth_forgot_password");
         setSuccessMessage(response.data.message);
-        const resetToken = response.data.data?.resetToken;
-        if (typeof resetToken === "string" && resetToken) {
-          const localResetUrl = new URL("/reset-password", window.location.origin);
-          localResetUrl.searchParams.set("token", resetToken);
-          setDevResetUrl(localResetUrl.toString());
-        } else if (typeof response.data.data?.resetUrl === "string") {
-          setDevResetUrl(response.data.data.resetUrl);
+        if (process.env.NODE_ENV !== "production") {
+          const resetToken = response.data.data?.resetToken;
+          if (typeof resetToken === "string" && resetToken) {
+            const localResetUrl = new URL("/reset-password", window.location.origin);
+            localResetUrl.searchParams.set("token", resetToken);
+            setDevResetUrl(localResetUrl.toString());
+          } else if (typeof response.data.data?.resetUrl === "string") {
+            setDevResetUrl(response.data.data.resetUrl);
+          }
         }
       }
     } catch (error: unknown) {
@@ -272,7 +274,7 @@ export default function ForgotPasswordPage() {
               <div className="p-4 bg-green-50 text-green-700 border border-green-200 rounded-md text-sm">
                 {successMessage}
               </div>
-              {devResetUrl && (
+              {devResetUrl && process.env.NODE_ENV !== "production" && (
                 <div className="p-4 bg-primary/10 border border-primary/20 rounded-lg text-left space-y-2">
                   <div className="text-xs font-sans font-bold text-primary uppercase flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />

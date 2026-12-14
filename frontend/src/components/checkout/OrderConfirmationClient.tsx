@@ -360,7 +360,7 @@ export function OrderConfirmationClient({ orderId }: { orderId: string }) {
               {order.items.map((item, idx) => (
                 <div key={idx} className="flex gap-6 items-start">
                   <div className="w-24 h-32 bg-surface-container shrink-0 rounded-lg overflow-hidden border border-outline-variant/10 relative">
-                    <Image src={item.productImage || '/placeholder.png'} alt={item.productName} fill className="object-cover" />
+                    <Image src={item.productImage || '/logo.png'} alt={item.productName} fill className="object-cover" />
                   </div>
                   <div className="flex-grow flex flex-col justify-between min-h-32 py-1">
                     <div>

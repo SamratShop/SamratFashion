@@ -202,12 +202,25 @@ export function PDPClient({
     async function fetchRecs() {
       try {
         const res = await api.get(`/catalog/products/${product.slug}/recommendations`);
-        if (res.data?.success && res.data?.data) {
-          setRecommendations(res.data.data.recommendations || []);
+        const recs = res.data?.success && res.data?.data ? (res.data.data.recommendations || []) : [];
+        if (recs.length > 0) {
+          setRecommendations(recs);
           if (res.data.data.pairingTitle) setRecommendationTitle(res.data.data.pairingTitle);
+          return;
         }
       } catch (err) {
         console.error("Failed to load recommendations", err);
+      }
+      // Fallback to active catalog products if recommendations are empty or failed
+      try {
+        const fallbackRes = await api.get(`/catalog/products?limit=4`);
+        const fallbackItems = (fallbackRes.data?.data || []).filter((p: any) => p.slug !== product.slug).slice(0, 4);
+        if (fallbackItems.length > 0) {
+          setRecommendations(fallbackItems);
+          setRecommendationTitle("You Might Also Like");
+        }
+      } catch {
+        // Keep silent if catalog fallback also fails
       }
     }
     fetchRecs();
@@ -1251,7 +1264,7 @@ export function PDPClient({
                   <ShoppingBag className="w-4 h-4" />
                 )}
                 <span>
-                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}
+                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : !isAuthenticated ? "SIGN IN TO ADD TO CART" : "ADD TO CART"}
                 </span>
               </button>
             )}
@@ -1274,7 +1287,7 @@ export function PDPClient({
             </span>
           </button>
           <p className="text-center font-sans text-xs text-on-surface-variant pt-2 leading-relaxed">
-            No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
+            {!isAuthenticated ? "Sign in required to order · " : ""}No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
           </p>
         </div>
 
