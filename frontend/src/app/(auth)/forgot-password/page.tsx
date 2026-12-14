@@ -177,12 +177,11 @@ export default function ForgotPasswordPage() {
     }
     if (
       newPassword.length < 8 ||
-      !/[A-Z]/.test(newPassword) ||
       !/[a-z]/.test(newPassword) ||
       !/[0-9]/.test(newPassword)
     ) {
       setApiError(
-        "Password must be at least 8 characters with 1 uppercase letter, 1 lowercase letter, and 1 number."
+        "Password must be at least 8 characters with 1 lowercase letter and 1 number."
       );
       return;
     }
@@ -382,7 +381,7 @@ export default function ForgotPasswordPage() {
                       </button>
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      Must include 1 uppercase letter, 1 lowercase letter, and 1 number.
+                      Must include 1 lowercase letter and 1 number.
                     </p>
                   </div>
 
