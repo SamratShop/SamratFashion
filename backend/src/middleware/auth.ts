@@ -78,7 +78,8 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       normalizedPath.endsWith("/resend") ||
       normalizedPath === "/logout";
 
-    if (isWrite && !isExempt && !isVerified(user)) {
+    const isPrivilegedUnverified = user.role !== UserRole.CUSTOMER && !isVerified(user);
+    if (!isExempt && (isPrivilegedUnverified || (isWrite && !isVerified(user)))) {
       return next(
         new AppError(
           "Please verify your email address before performing this action.",

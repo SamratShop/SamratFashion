@@ -99,6 +99,13 @@ export const assignStaffRole = async (req: AuthRequest, res: Response, next: Nex
     if (!targetUser) {
       throw new AppError("User not found", 404, "NOT_FOUND");
     }
+    if (!targetUser.emailVerified) {
+      throw new AppError(
+        "Target user must have a verified email address before being assigned a staff role.",
+        400,
+        "TARGET_EMAIL_NOT_VERIFIED"
+      );
+    }
 
     // Safety: if target is SUPER_ADMIN and someone tries to change their role
     if (targetUser.role === UserRole.SUPER_ADMIN) {
@@ -165,6 +172,13 @@ export const removeStaffRole = async (req: AuthRequest, res: Response, next: Nex
     if (!targetUser) {
       throw new AppError("User not found", 404, "NOT_FOUND");
     }
+    if (!targetUser.emailVerified) {
+      throw new AppError(
+        "Target user must have a verified email address before being assigned a staff role.",
+        400,
+        "TARGET_EMAIL_NOT_VERIFIED"
+      );
+    }
 
     // Safety checks
     if (req.user?.id === targetUser._id.toString()) {
@@ -228,6 +242,13 @@ export const updateStaffStatus = async (req: AuthRequest, res: Response, next: N
     const targetUser = await User.findById(userId);
     if (!targetUser) {
       throw new AppError("User not found", 404, "NOT_FOUND");
+    }
+    if (!targetUser.emailVerified) {
+      throw new AppError(
+        "Target user must have a verified email address before being assigned a staff role.",
+        400,
+        "TARGET_EMAIL_NOT_VERIFIED"
+      );
     }
 
     // Safety: Cannot suspend self or last SUPER_ADMIN

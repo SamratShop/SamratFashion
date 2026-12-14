@@ -1005,13 +1005,11 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
       const rawPhone = String(phone).trim();
       if (rawPhone.length > 0) {
         const canonical = normalizeIndianPhone(rawPhone);
-        const sanitized = rawPhone.replace(/[^\d+]/g, "");
-        const digitsOnly = sanitized.replace(/\D/g, "");
-        if (digitsOnly.length < 10 || digitsOnly.length > 13) {
-          return next(new AppError("Please provide a valid 10-digit mobile number", 400, "INVALID_PHONE"));
+        if (!canonical) {
+          return next(new AppError("Please provide a valid 10-digit Indian mobile number", 400, "INVALID_PHONE"));
         }
 
-        const lookupList = canonical ? phoneLookupCandidates(canonical) : [sanitized];
+        const lookupList = phoneLookupCandidates(canonical);
         const existing = await User.findOne({
           phone: { $in: lookupList },
           _id: { $ne: userId },
@@ -1019,7 +1017,7 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
         if (existing) {
           return next(new AppError("This mobile number is already linked to another account", 409, "PHONE_ALREADY_EXISTS"));
         }
-        cleanPhone = canonical || sanitized;
+        cleanPhone = canonical;
       } else {
         cleanPhone = undefined;
       }
@@ -1223,8 +1221,14 @@ export const resetPassword = async (req: Request, res: Response, next: NextFunct
       return next(new AppError("Reset token has already been used", 400, "TOKEN_ALREADY_USED"));
     }
 
+    const wasEmailVerified = Boolean(user.emailVerified);
     const salt = await bcrypt.genSalt(12);
     user.passwordHash = await bcrypt.hash(validatedData.newPassword, salt);
+    user.emailVerified = true;
+    // H-02: If a phone was verified while email was still unverified, revoke phoneVerified on email recovery
+    if (!wasEmailVerified && user.phoneVerified) {
+      user.phoneVerified = false;
+    }
     // N-M10: Increment tokenVersion to immediately revoke all existing access tokens
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     // A-M5: Clear lockout counters on password reset
@@ -1961,14 +1965,23 @@ export const sendEnrollPhoneOtp = async (req: Request, res: Response, next: Next
         new AppError("Customer phone enrollment is not available for privileged accounts.", 403, "FORBIDDEN")
       );
     }
-
-    const currentCanonical = user.phone ? normalizeIndianPhone(user.phone) : null;
-    if (user.phoneVerified && currentCanonical && currentCanonical !== canonicalPhone) {
-      assertRecentAuth(
-        req,
-        "For your security, please sign in again before changing your verified mobile number."
+    const hasUnverifiedRealEmail = Boolean(
+      user.email && !user.email.toLowerCase().endsWith(".local") && !user.emailVerified
+    );
+    if (hasUnverifiedRealEmail) {
+      return next(
+        new AppError(
+          "Please verify your email address before linking a mobile number.",
+          403,
+          "EMAIL_VERIFICATION_REQUIRED"
+        )
       );
     }
+
+    assertRecentAuth(
+      req,
+      "For your security, please sign in again before linking or changing your mobile number."
+    );
 
     const conflict = await User.findOne({
       phone: { $in: phoneLookupCandidates(canonicalPhone) },
@@ -2018,14 +2031,23 @@ export const verifyEnrollPhoneOtp = async (req: Request, res: Response, next: Ne
         new AppError("Customer phone enrollment is not available for privileged accounts.", 403, "FORBIDDEN")
       );
     }
-
-    const currentCanonical = user.phone ? normalizeIndianPhone(user.phone) : null;
-    if (user.phoneVerified && currentCanonical && currentCanonical !== canonicalPhone) {
-      assertRecentAuth(
-        req,
-        "For your security, please sign in again before changing your verified mobile number."
+    const hasUnverifiedRealEmail = Boolean(
+      user.email && !user.email.toLowerCase().endsWith(".local") && !user.emailVerified
+    );
+    if (hasUnverifiedRealEmail) {
+      return next(
+        new AppError(
+          "Please verify your email address before linking a mobile number.",
+          403,
+          "EMAIL_VERIFICATION_REQUIRED"
+        )
       );
     }
+
+    assertRecentAuth(
+      req,
+      "For your security, please sign in again before linking or changing your mobile number."
+    );
 
     await verifyAndConsumePhoneOtp({
       canonicalPhone,
@@ -2056,7 +2078,10 @@ export const verifyEnrollPhoneOtp = async (req: Request, res: Response, next: Ne
           ? { phone: user.phone }
           : { $or: [{ phone: { $exists: false } }, { phone: null }, { phone: "" }] }),
       },
-      { $set: { phone: canonicalPhone, phoneVerified: true } },
+      {
+        $set: { phone: canonicalPhone, phoneVerified: true },
+        $inc: { tokenVersion: 1 },
+      },
       { returnDocument: "after" }
     );
 
@@ -2065,6 +2090,32 @@ export const verifyEnrollPhoneOtp = async (req: Request, res: Response, next: Ne
         new AppError("Account state changed during verification. Please try again.", 409, "CONCURRENT_STATE_CHANGE")
       );
     }
+
+    // H-03: Revoke other sessions and re-issue only the current session
+    await Session.updateMany(
+      { userId: updatedUser._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } }
+    );
+    const authTime =
+      typeof (req as any).user?.authTime === "number"
+        ? (req as any).user.authTime
+        : Math.floor(Date.now() / 1000);
+    const { accessToken, refreshToken } = generateTokens(
+      updatedUser._id.toString(),
+      updatedUser.role,
+      updatedUser.tokenVersion ?? 0,
+      authTime
+    );
+    await createRefreshSession(
+      updatedUser._id,
+      refreshToken,
+      undefined,
+      req,
+      updatedUser.tokenVersion ?? 0,
+      authTime
+    );
+    res.cookie("accessToken", accessToken, accessTokenCookieOptions);
+    res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);
 
     res.status(200).json({
       success: true,
@@ -2258,6 +2309,11 @@ export const sendSetPasswordOtp = async (req: Request, res: Response, next: Next
       );
     }
 
+    assertRecentAuth(
+      req,
+      "For your security, please sign in again before setting a password."
+    );
+
     if (user.passwordHash) {
       return next(
         new AppError(
@@ -2268,9 +2324,9 @@ export const sendSetPasswordOtp = async (req: Request, res: Response, next: Next
       );
     }
 
-    if (user.phone) {
-      const existingNormalized = normalizeIndianPhone(user.phone);
-      if (existingNormalized && existingNormalized !== canonicalPhone) {
+    const existingNormalized = user.phone ? normalizeIndianPhone(user.phone) : null;
+    if (existingNormalized) {
+      if (existingNormalized !== canonicalPhone) {
         return next(
           new AppError("Phone number does not match your account.", 400, "PHONE_MISMATCH")
         );
@@ -2330,6 +2386,11 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
       );
     }
 
+    assertRecentAuth(
+      req,
+      "For your security, please sign in again before setting a password."
+    );
+
     if (user.passwordHash) {
       return next(
         new AppError(
@@ -2340,9 +2401,9 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
       );
     }
 
-    if (user.phone) {
-      const existingNormalized = normalizeIndianPhone(user.phone);
-      if (existingNormalized && existingNormalized !== canonicalPhone) {
+    const existingNormalized = user.phone ? normalizeIndianPhone(user.phone) : null;
+    if (existingNormalized) {
+      if (existingNormalized !== canonicalPhone) {
         return next(
           new AppError("Phone number does not match your account.", 400, "PHONE_MISMATCH")
         );
@@ -2398,9 +2459,10 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
       {
         $set: {
           passwordHash: newPasswordHash,
-          phone: user.phone || canonicalPhone,
+          phone: canonicalPhone,
           phoneVerified: true,
         },
+        $inc: { tokenVersion: 1 },
       },
       { returnDocument: "after" }
     );
@@ -2410,6 +2472,32 @@ export const setPassword = async (req: Request, res: Response, next: NextFunctio
         new AppError("Account state changed during verification. Please try again.", 409, "CONCURRENT_STATE_CHANGE")
       );
     }
+
+    // H-03: Revoke other sessions and re-issue only the current session
+    await Session.updateMany(
+      { userId: updatedUser._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } }
+    );
+    const authTime =
+      typeof (req as any).user?.authTime === "number"
+        ? (req as any).user.authTime
+        : Math.floor(Date.now() / 1000);
+    const { accessToken, refreshToken } = generateTokens(
+      updatedUser._id.toString(),
+      updatedUser.role,
+      updatedUser.tokenVersion ?? 0,
+      authTime
+    );
+    await createRefreshSession(
+      updatedUser._id,
+      refreshToken,
+      undefined,
+      req,
+      updatedUser.tokenVersion ?? 0,
+      authTime
+    );
+    res.cookie("accessToken", accessToken, accessTokenCookieOptions);
+    res.cookie("refreshToken", refreshToken, refreshTokenCookieOptions);
 
     res.status(200).json({
       success: true,
