@@ -177,7 +177,7 @@ export const verifyPhoneAccountLimiter = rateLimit({
   keyGenerator: (req) => {
     const phone = normalizePhoneKey(req.body as Record<string, unknown> | undefined);
     if (phone) {
-      return `verify_phone:${phone}`;
+      return `verify_phone:${hashAccountKey(phone)}`;
     }
     return `verify_phone:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },
