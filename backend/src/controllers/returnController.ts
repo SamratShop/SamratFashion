@@ -310,8 +310,13 @@ export const cancelReturn = catchAsync(async (req: AuthRequest, res: Response) =
 // ADMIN APIs
 
 export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 100));
+  const skip = (page - 1) * limit;
   const returns = await ReturnRequest.find()
     .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
     .populate('userId', 'name email');
   res.status(200).json({ success: true, data: returns });
 });

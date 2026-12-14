@@ -59,9 +59,13 @@ export async function getLedgerBalance(
 
   const total = agg[0]?.total ?? 0;
   if (total < 0) {
-    console.error(`[LOYALTY CRITICAL] Negative ledger balance (${total}) detected for user ${userObjId}`);
+    console.warn(`[LOYALTY] Negative ledger balance (${total}) detected for user ${userObjId}`);
   }
-  return Math.max(0, Math.floor(total));
+  return Math.floor(total);
+}
+
+function clampDisplayBalance(balance: number): number {
+  return Math.max(0, Math.floor(balance));
 }
 
 async function runWithOptionalTransaction<T>(
@@ -516,7 +520,7 @@ export async function clawbackEarnedLoyaltyForOrder(
       if (delta <= 0) continue;
 
       const currentLedger = await getLedgerBalance(earnRow.userId, session);
-      const balanceAfter = Math.max(0, currentLedger - delta);
+      const balanceAfter = currentLedger - delta;
 
       if (existingClawback) {
         const updatedClaw = await LoyaltyTransaction.findOneAndUpdate(
@@ -576,13 +580,23 @@ export async function clawbackEarnedLoyaltyForOrder(
  */
 export async function reconcilePendingLoyaltyBatch(limit = 25): Promise<number> {
   const cutoff = new Date(Date.now() - getReturnWindowDays() * DAY_MS);
+  const creditedRows = await LoyaltyTransaction.find({
+    type: LoyaltyTransactionType.EARN,
+    source: LoyaltyTransactionSource.ORDER_PURCHASE,
+    orderId: { $exists: true },
+  })
+    .select("orderId")
+    .lean();
+  const creditedOrderIds = creditedRows.map((r) => r.orderId).filter(Boolean);
+
   const candidateOrders = await Order.find({
     status: "DELIVERED",
     paymentStatus: "PAID",
     deliveredAt: { $lte: cutoff },
-  })
+    ...(creditedOrderIds.length > 0 ? { _id: { $nin: creditedOrderIds } } : {}),
+  } as any)
     .select("_id")
-    .sort({ deliveredAt: -1 })
+    .sort({ deliveredAt: 1 })
     .limit(limit)
     .lean();
 
@@ -651,7 +665,7 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
       paymentStatus: "PAID",
       deliveredAt: { $gt: new Date(Date.now() - getReturnWindowDays() * DAY_MS) },
     })
-      .select("_id orderNumber total deliveredAt")
+      .select("_id orderNumber total subtotal discount loyaltyPointsUsed initialSubtotal initialDiscount initialLoyaltyPointsUsed items deliveredAt")
       .sort({ deliveredAt: -1 })
       .lean(),
     getStoreSettings(),
@@ -687,7 +701,12 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
   for (const ord of inWindowOrders) {
     if (creditedOrderIds.has(ord._id.toString())) continue;
     if (await hasBlockingReturnRequest(ord._id as mongoose.Types.ObjectId)) continue;
-    const pts = Math.floor(Math.max(0, ord.total) * earnRate);
+    const effSub = ord.initialSubtotal !== undefined && ord.initialSubtotal > 0 ? ord.initialSubtotal : (ord.subtotal || 0);
+    const effDisc = ord.initialDiscount !== undefined ? ord.initialDiscount : (ord.discount || 0);
+    const effPts = ord.initialLoyaltyPointsUsed !== undefined ? ord.initialLoyaltyPointsUsed : (ord.loyaltyPointsUsed || 0);
+    const cancelledVal = (ord.items || []).reduce((s: number, it: any) => s + (it.cancelledValue || 0), 0);
+    const earnBase = Math.max(0, effSub - effDisc - effPts - cancelledVal);
+    const pts = Math.floor(earnBase * earnRate);
     if (pts <= 0) continue;
 
     pendingPoints += pts;
@@ -724,7 +743,7 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
   );
 
   return {
-    balance,
+    balance: clampDisplayBalance(balance),
     pendingPoints,
     earnRatePercent,
     returnWindowDays: getReturnWindowDays(),
@@ -743,7 +762,7 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
   if (coupons.length === 0) {
     return {
       hasLinkedCoupons: false,
-      balance: await getLedgerBalance(userObjId),
+      balance: clampDisplayBalance(await getLedgerBalance(userObjId)),
       totals: {
         totalRedemptions: 0,
         totalSalesValue: 0,
@@ -785,15 +804,17 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
       ? LoyaltyTransaction.find({
           userId: userObjId,
           orderId: { $in: orderIds },
-          type: LoyaltyTransactionType.EARN,
-          source: LoyaltyTransactionSource.INFLUENCER_COMMISSION,
+          $or: [
+            { type: LoyaltyTransactionType.EARN, source: LoyaltyTransactionSource.INFLUENCER_COMMISSION },
+            { type: LoyaltyTransactionType.REVERSAL, source: LoyaltyTransactionSource.RETURN_CLAWBACK },
+          ],
         }).lean()
       : Promise.resolve([]),
     orderIds.length > 0
       ? ReturnRequest.find({
           orderId: { $in: orderIds },
-          status: { $nin: ["REJECTED", "REJECTED_AFTER_INSPECTION", "CANCELLED"] },
-          $nor: [{ type: "EXCHANGE", status: "COMPLETED" }],
+          status: { $in: ["REQUESTED", "APPROVED", "RECEIVED", "INSPECTING", "ACCEPTED"] },
+          $nor: [{ requestType: "EXCHANGE", status: "COMPLETED" }],
         })
           .select("orderId")
           .lean()
@@ -802,11 +823,13 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
 
   const blockingReturnOrderIds = new Set(blockingReturns.map((r) => r.orderId.toString()));
 
-  const commissionByOrderId = new Map(
-    commissionRows
-      .filter((r) => r.orderId)
-      .map((r) => [r.orderId!.toString(), r.points])
-  );
+  const commissionByOrderId = new Map<string, number>();
+  for (const r of commissionRows) {
+    if (!r.orderId) continue;
+    const oid = r.orderId.toString();
+    const prev = commissionByOrderId.get(oid) ?? 0;
+    commissionByOrderId.set(oid, prev + r.points);
+  }
 
   const customerIds = Array.from(new Set(orders.map((o) => o.userId.toString())));
   const customers = await User.find({ _id: { $in: customerIds } })
@@ -828,6 +851,7 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
   }> = [];
 
   for (const ord of orders) {
+    if (ord.userId.toString() === userObjId.toString()) continue;
     const coupon = ord.couponId ? couponMap.get(ord.couponId.toString()) : undefined;
     if (!coupon) continue;
 
@@ -866,7 +890,7 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
 
   return {
     hasLinkedCoupons: true,
-    balance,
+    balance: clampDisplayBalance(balance),
     totals: {
       totalRedemptions: Math.max(usages.length, orders.length),
       totalSalesValue,
