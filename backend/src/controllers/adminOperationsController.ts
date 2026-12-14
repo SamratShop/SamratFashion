@@ -1474,18 +1474,30 @@ export const retryAdminWebhook = async (req: Request, res: Response, next: NextF
         });
       }
 
-      // Only captured INR payments may be reconciled as paid
+      // Only captured INR payments with exact expected amount may be reconciled as paid
       const targetOrderId = razorpayOrderId || (typeof livePayment?.order_id === 'string' ? livePayment.order_id : '');
       const isCapturedInr =
         livePayment?.status === 'captured' &&
         (!livePayment?.currency || String(livePayment.currency).toUpperCase() === 'INR');
-      let reconcileResult: ProcessPaymentSuccessResult | null = null;
+      let amountMatches = false;
       if (targetOrderId && isCapturedInr) {
+        const attemptDoc = await PaymentAttempt.findOne({ razorpayOrderId: targetOrderId }).lean();
+        const orderDoc = attemptDoc?.orderId ? await Order.findById(attemptDoc.orderId).select('total').lean() : null;
+        const expectedPaise = Math.round(((attemptDoc?.amount || orderDoc?.total || 0)) * 100);
+        amountMatches = expectedPaise > 0 && Number(livePayment?.amount) === expectedPaise;
+      }
+      let reconcileResult: ProcessPaymentSuccessResult | null = null;
+      if (targetOrderId && isCapturedInr && amountMatches) {
         try {
           reconcileResult = await processPaymentSuccess(targetOrderId, razorpayPaymentId);
         } catch {
           // Reconcile failed
         }
+      } else if (targetOrderId && isCapturedInr && !amountMatches) {
+        reconcileResult = {
+          success: false,
+          reason: `AMOUNT_MISMATCH: gateway=${livePayment?.amount}`,
+        } as ProcessPaymentSuccessResult;
       }
 
       if (reconcileResult?.success === true) {

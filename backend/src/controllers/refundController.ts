@@ -62,48 +62,34 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
     });
 
     // M-09: Issue idempotent credit note when manual admin refund settles immediately
+    let creditNoteError: string | undefined;
     if (refund.status === 'PROCESSED') {
       try {
-        const { Invoice } = await import('../models/Invoice');
-        const { CreditNote } = await import('../models/CreditNote');
-        const { Order } = await import('../models/Order');
-        const invoice = await Invoice.findOne({ orderId: refund.orderId });
-        if (invoice) {
-          const existingCn = await CreditNote.findOne({ refundId: refund._id });
-          if (!existingCn) {
-            const orderDoc = await Order.findById(refund.orderId).lean();
-            const { createIdempotentCreditNoteFromInvoice } = await import('../services/gst/creditNoteService');
-            await createIdempotentCreditNoteFromInvoice({
-              invoice,
-              orderId: refund.orderId,
-              orderNumber: orderDoc?.orderNumber || invoice.orderNumber,
-              userId: refund.userId,
-              operationId: `ADMIN-REFUND-${refund._id}`,
-              refundId: refund._id,
-              items: [],
-              subtotalRefunded: 0,
-              discountAdjusted: 0,
-              totalRefundAmount: refund.amount,
-              reason: reason || `Admin refund #${refund._id}`,
-            });
-          }
-        }
-      } catch (cnErr) {
-        console.error('[ADMIN-REFUND] Failed to issue credit note for manual refund:', cnErr);
+        const { issueCreditNoteForProcessedRefund } = await import('../services/gst/creditNoteService');
+        await issueCreditNoteForProcessedRefund(refund, reason || `Admin refund #${refund._id}`);
+      } catch (cnErr: unknown) {
+        creditNoteError = cnErr instanceof Error ? cnErr.message : String(cnErr);
+        await Refund.updateOne(
+          { _id: refund._id },
+          { $set: { accountingSettlementStatus: 'FAILED', accountingSettlementError: creditNoteError } }
+        ).catch(() => {});
       }
     }
 
     const msg =
       refund.refundMode === 'OFFLINE_MANUAL'
         ? refund.status === 'PROCESSED'
-          ? 'Offline refund recorded as paid.'
+          ? creditNoteError
+            ? `Offline refund recorded as paid, but credit note issuance failed: ${creditNoteError}`
+            : 'Offline refund recorded as paid.'
           : 'Offline refund marked as pending manual payout.'
         : 'Refund initiated successfully. Awaiting webhook confirmation.';
 
     res.status(200).json({
       success: true,
       message: msg,
-      data: refund
+      data: refund,
+      ...(creditNoteError ? { creditNoteError } : {}),
     });
 
   } catch (error: any) {

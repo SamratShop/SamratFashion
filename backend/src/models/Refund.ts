@@ -126,5 +126,17 @@ refundSchema.index(
   }
 );
 
+// Atomic uniqueness for per-order refund idempotency keys
+refundSchema.index(
+  { orderId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    name: 'uniq_refund_order_idempotency_key',
+    partialFilterExpression: {
+      idempotencyKey: { $exists: true, $type: 'string' }
+    }
+  }
+);
+
 
 export const Refund = mongoose.model<IRefund>('Refund', refundSchema);

@@ -2379,6 +2379,12 @@ export async function applyProviderRefundSettlement({
       refund.reason || `Refund ${rId}`,
       session
     );
+    if (!refund.returnId) {
+      const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
+      await issueCreditNoteForProcessedRefund(refund, refund.reason || `Refund ${rId}`).catch((cnErr: unknown) => {
+        console.error(`[REFUND-SETTLEMENT] Credit note failed for refund ${rId}:`, cnErr);
+      });
+    }
     return {
       success: true,
       outcome: 'SETTLED',
@@ -2847,6 +2853,42 @@ export const createInternalRefund = async ({
           ? ` (${offlineRefundDetails.notes.trim().slice(0, 200)})`
           : '';
 
+        // M-05: Reserve payment balance atomically BEFORE creating the Refund document so a crash
+        // cannot leave an orphan PROCESSED refund, and concurrent same-key requests resolve to one refund.
+        const atomicPaymentUpdate = await Payment.findOneAndUpdate(
+          {
+            _id: payment._id,
+            $expr: {
+              $lte: [
+                {
+                  $add: [
+                    { $ifNull: ['$refundedAmount', 0] },
+                    { $ifNull: ['$pendingRefundAmount', 0] },
+                    offlineRefundAmount,
+                  ],
+                },
+                '$amount',
+              ],
+            },
+          } as any,
+          alreadyPaid
+            ? { $inc: { refundedAmount: offlineRefundAmount } }
+            : { $inc: { pendingRefundAmount: offlineRefundAmount } },
+          { returnDocument: 'after' }
+        );
+        if (!atomicPaymentUpdate) {
+          throw new AppError('Concurrent offline refund exceeded remaining refundable balance.', 409, 'REFUND_EXCEEDS_REMAINING');
+        }
+
+        const rollbackOfflineReservation = async () => {
+          await Payment.updateOne(
+            { _id: payment._id },
+            alreadyPaid
+              ? { $inc: { refundedAmount: -offlineRefundAmount } }
+              : { $inc: { pendingRefundAmount: -offlineRefundAmount } }
+          ).catch(() => {});
+        };
+
         let offlineRefund: IRefund;
         try {
           offlineRefund = await new Refund({
@@ -2873,6 +2915,16 @@ export const createInternalRefund = async ({
             ...(alreadyPaid ? { processedAt: new Date() } : {}),
           }).save();
         } catch (saveErr: any) {
+          await rollbackOfflineReservation();
+          if (saveErr?.code === 11000 && operationId) {
+            const concurrentByOp = await Refund.findOne({
+              orderId: order._id,
+              idempotencyKey: operationId,
+            });
+            if (concurrentByOp) {
+              return { offlineRefund: concurrentByOp };
+            }
+          }
           if (saveErr?.code === 11000 && refundReferenceId) {
             throw new AppError(
               `Refund reference "${refundReferenceId}" has already been recorded on another refund.`,
@@ -2882,32 +2934,6 @@ export const createInternalRefund = async ({
           throw saveErr;
         }
 
-        // Atomic $expr reservation/deduction guard so concurrent offline refunds cannot exceed payment.amount
-        const atomicPaymentUpdate = await Payment.findOneAndUpdate(
-          {
-            _id: payment._id,
-            $expr: {
-              $lte: [
-                {
-                  $add: [
-                    { $ifNull: ['$refundedAmount', 0] },
-                    { $ifNull: ['$pendingRefundAmount', 0] },
-                    offlineRefundAmount,
-                  ],
-                },
-                '$amount',
-              ],
-            },
-          } as any,
-          alreadyPaid
-            ? { $inc: { refundedAmount: offlineRefundAmount } }
-            : { $inc: { pendingRefundAmount: offlineRefundAmount } },
-          { returnDocument: 'after' }
-        );
-        if (!atomicPaymentUpdate) {
-          await Refund.deleteOne({ _id: offlineRefund._id }).catch(() => {});
-          throw new AppError('Concurrent offline refund exceeded remaining refundable balance.', 409, 'REFUND_EXCEEDS_REMAINING');
-        }
         if (alreadyPaid && (atomicPaymentUpdate.refundedAmount || 0) >= atomicPaymentUpdate.amount) {
           await Payment.updateOne({ _id: payment._id }, { $set: { status: 'REFUNDED' } });
           if (order.paymentStatus === 'PAID') {
@@ -5586,6 +5612,13 @@ export async function settleOfflineRefund(params: {
       ],
       { session: txSession || undefined }
     );
+
+    if (!refund.returnId) {
+      const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
+      await issueCreditNoteForProcessedRefund(refund, refund.reason || `Offline refund ${refund._id}`).catch((cnErr: unknown) => {
+        console.error(`[OFFLINE-REFUND-SETTLED] Credit note failed for refund ${refund!._id}:`, cnErr);
+      });
+    }
 
     return refund;
   };
