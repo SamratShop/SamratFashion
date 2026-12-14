@@ -256,10 +256,10 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
       }
       if (
         quote.packageDetails &&
-        (quote.packageDetails.weightGrams !== pkgDetails.weightGrams ||
-          quote.packageDetails.lengthCm !== pkgDetails.lengthCm ||
-          quote.packageDetails.widthCm !== pkgDetails.widthCm ||
-          quote.packageDetails.heightCm !== pkgDetails.heightCm)
+        (Math.round(quote.packageDetails.weightGrams) !== Math.round(pkgDetails.weightGrams) ||
+          Math.round(quote.packageDetails.lengthCm * 10) !== Math.round(pkgDetails.lengthCm * 10) ||
+          Math.round(quote.packageDetails.widthCm * 10) !== Math.round(pkgDetails.widthCm * 10) ||
+          Math.round(quote.packageDetails.heightCm * 10) !== Math.round(pkgDetails.heightCm * 10))
       ) {
         throw new AppError(
           'Package dimensions/weight do not match the selected courier quote. Please re-quote.',
@@ -267,17 +267,35 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
           'COURIER_QUOTE_MISMATCH'
         );
       }
-      if (courierId) {
-        const matchedCourier = (quote.availableCouriers || []).find(
-          (c) => String(c.courierId) === String(courierId)
+      if (!courierId) {
+        throw new AppError('courierId is required when booking a quoted NimbusPost shipment.', 400, 'COURIER_REQUIRED');
+      }
+      const matchedCourier = (quote.availableCouriers || []).find(
+        (c) => String(c.courierId) === String(courierId)
+      );
+      if (!matchedCourier) {
+        throw new AppError(
+          'Selected courier is not in the referenced quote. Please re-quote.',
+          400,
+          'COURIER_NOT_IN_QUOTE'
         );
-        if (!matchedCourier) {
-          throw new AppError(
-            'Selected courier is not in the referenced quote. Please re-quote.',
-            400,
-            'COURIER_NOT_IN_QUOTE'
-          );
-        }
+      }
+      if (
+        req.body.quotedRatePaise !== undefined &&
+        Number(req.body.quotedRatePaise) !== matchedCourier.totalRatePaise
+      ) {
+        throw new AppError(
+          'Quoted courier rate has changed or does not match the selected quote. Please re-quote.',
+          400,
+          'COURIER_RATE_MISMATCH'
+        );
+      }
+      // Use exact server-side quote packageDetails for booking
+      if (quote.packageDetails) {
+        pkgDetails.weightGrams = quote.packageDetails.weightGrams;
+        pkgDetails.lengthCm = quote.packageDetails.lengthCm;
+        pkgDetails.widthCm = quote.packageDetails.widthCm;
+        pkgDetails.heightCm = quote.packageDetails.heightCm;
       }
     }
 
@@ -764,7 +782,19 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
     throw new AppError('Shipment not found for this order', 404);
   }
 
+  const revertOrderAndFulfillment = async (targetOrderId: mongoose.Types.ObjectId) => {
+    await Order.updateOne(
+      { _id: targetOrderId, status: 'SHIPPED' },
+      { $set: { status: 'PROCESSING' } }
+    );
+    await Fulfillment.updateOne(
+      { orderId: targetOrderId, status: FulfillmentStatus.HANDED_OVER },
+      { $set: { status: FulfillmentStatus.READY_TO_SHIP }, $unset: { handedOverAt: '' } }
+    );
+  };
+
   if (existing.status === 'CANCELLED' && rawIdempotencyKey && existing.cancelIdempotencyKey === rawIdempotencyKey) {
+    await revertOrderAndFulfillment(existing.orderId);
     return res.status(200).json({ success: true, data: existing });
   }
 
@@ -792,6 +822,7 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
   if (!shipment) {
     const latest = await Shipment.findById(existing._id);
     if (latest?.status === 'CANCELLED' && rawIdempotencyKey && latest.cancelIdempotencyKey === rawIdempotencyKey) {
+      await revertOrderAndFulfillment(latest.orderId);
       return res.status(200).json({ success: true, data: latest });
     }
     throw new AppError('Shipment cancellation is already in progress or completed', 409);
@@ -817,14 +848,7 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
     await shipment.save();
 
     // Revert SHIPPED order back to PROCESSING and fulfillment back to READY_TO_SHIP so a fresh shipment can be created
-    await Order.updateOne(
-      { _id: shipment.orderId, status: 'SHIPPED' },
-      { $set: { status: 'PROCESSING' } }
-    );
-    await Fulfillment.updateOne(
-      { orderId: shipment.orderId, status: FulfillmentStatus.HANDED_OVER },
-      { $set: { status: FulfillmentStatus.READY_TO_SHIP }, $unset: { handedOverAt: '' } }
-    );
+    await revertOrderAndFulfillment(shipment.orderId);
   } catch (err) {
     await Shipment.updateOne({ _id: shipment._id }, { $set: { cancelInFlight: false } }).catch(() => {});
     throw err;

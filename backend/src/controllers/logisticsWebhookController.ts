@@ -145,20 +145,29 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
     order?.status === 'DELIVERED' &&
     order.paymentStatus === 'PAID' &&
     shipment.status !== 'DELIVERED';
+  const isOrderCatchup =
+    (mappedStatus === 'DELIVERED' &&
+      shipment.status === 'DELIVERED' &&
+      Boolean(order && order.paymentStatus === 'PAID' && DELIVERABLE_ORDER_STATUSES.has(order.status))) ||
+    ((mappedStatus === 'RTO' || mappedStatus === 'CANCELLED') &&
+      shipment.status === mappedStatus &&
+      Boolean(order && !TERMINAL_ORDER_STATUSES.has(order.status)));
 
-  if (!transition.shouldUpdate && !isCatchupDelivered) {
+  if (!transition.shouldUpdate && !isCatchupDelivered && !isOrderCatchup) {
     if (mappedStatus && mappedStatus !== shipment.status) {
       console.warn(`[LOGISTICS WEBHOOK] Ignoring transition for AWB ${awb}: ${transition.reason}`);
     }
   } else if (mappedStatus) {
-    shipment.status = mappedStatus as any;
-    if (mappedStatus === 'DELIVERED') {
-      shipment.deliveredAt = shipment.deliveredAt || eventTime;
-    } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(mappedStatus)) {
-      shipment.shippedAt = shipment.shippedAt || eventTime;
+    if (transition.shouldUpdate || isCatchupDelivered) {
+      shipment.status = mappedStatus as any;
+      if (mappedStatus === 'DELIVERED') {
+        shipment.deliveredAt = shipment.deliveredAt || eventTime;
+      } else if (['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(mappedStatus)) {
+        shipment.shippedAt = shipment.shippedAt || eventTime;
+      }
+      // Save shipment BEFORE order so a failure in shipment.save() never leaves order DELIVERED with pre-DELIVERED shipment
+      await shipment.save();
     }
-    // Save shipment BEFORE order so a failure in shipment.save() never leaves order DELIVERED with pre-DELIVERED shipment
-    await shipment.save();
 
     // 7. Synchronize Order Status State Machine
     if (mappedStatus === 'DELIVERED') {
