@@ -153,7 +153,8 @@ export const getFulfillment = async (req: AuthRequest, res: Response) => {
       }
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -190,7 +191,8 @@ export const allocateOrder = async (req: AuthRequest, res: Response) => {
       message: 'Order allocated for warehouse fulfillment.'
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -253,7 +255,8 @@ export const pickFulfillment = async (req: AuthRequest, res: Response) => {
       message: 'Items picked successfully.'
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -327,7 +330,8 @@ export const packFulfillment = async (req: AuthRequest, res: Response) => {
       message: 'Order packed successfully.'
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -360,7 +364,8 @@ export const getPackingSlipPDF = async (req: AuthRequest, res: Response) => {
 
     doc.end();
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -409,7 +414,8 @@ export const qcCheckFulfillment = async (req: AuthRequest, res: Response) => {
       message: `Quality Check (QC) set to ${status}.`
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -456,7 +462,8 @@ export const markReadyToShip = async (req: AuthRequest, res: Response) => {
       message: 'Order marked READY TO SHIP for courier dispatch.'
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
