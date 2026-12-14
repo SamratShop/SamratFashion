@@ -215,6 +215,7 @@ export const exportOrdersPDF = async (
         actorRole: (req as any).user.role || 'ADMIN',
         action: 'ADMIN_ORDERS_PDF_EXPORTED',
         entityType: 'ORDER_EXPORT',
+        entityId: (req as any).user.id,
         metadata: { count: rows.length, truncated, rangeLabel: dateRange.label },
       }).catch(() => {});
     }

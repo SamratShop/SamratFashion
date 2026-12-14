@@ -191,6 +191,7 @@ export const exportCustomersCSV = async (req: AuthRequest, res: Response) => {
         actorRole: req.user.role || 'ADMIN',
         action: 'ADMIN_CUSTOMERS_CSV_EXPORTED',
         entityType: 'USER',
+        entityId: req.user.id,
         metadata: { totalCustomers },
       }).catch(() => {});
     }

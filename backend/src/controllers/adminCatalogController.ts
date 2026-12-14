@@ -636,15 +636,7 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
           isVariantPriceChanged = true;
         }
         if (matched) {
-          if (incoming.stock !== undefined && Number(incoming.stock) !== Number(matched.stock || 0)) {
-            return next(
-              new AppError(
-                "Existing variant stock cannot be edited here; manage stock in Inventory.",
-                400,
-                "STOCK_EDIT_FORBIDDEN"
-              )
-            );
-          }
+          // Preserve live DB stock for existing variants (race-proof against concurrent sales; Inventory owns stock)
           incoming.stock = Number(matched.stock || 0);
         } else {
           const parsedNewStock = Number(incoming.stock ?? 0);

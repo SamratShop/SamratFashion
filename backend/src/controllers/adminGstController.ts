@@ -606,6 +606,7 @@ export const downloadCaWorkbookXlsx = async (req: Request, res: Response, next: 
         actorRole: actor.role || 'ADMIN',
         action: 'ADMIN_GST_CA_WORKBOOK_EXPORTED',
         entityType: 'GST_EXPORT',
+        entityId: actor.id,
         metadata: { periodLabel: dataset.summary.periodLabel },
       }).catch(() => {});
     }
@@ -640,6 +641,7 @@ export const downloadFocusedXlsx = async (req: Request, res: Response, next: Nex
         actorRole: actor.role || 'ADMIN',
         action: 'ADMIN_GST_CA_WORKBOOK_EXPORTED',
         entityType: 'GST_EXPORT',
+        entityId: actor.id,
         metadata: { periodLabel: dataset.summary.periodLabel },
       }).catch(() => {});
     }
@@ -693,6 +695,17 @@ export const downloadAccountingCsv = async (req: Request, res: Response, next: N
       'Content-Disposition',
       `attachment; filename="Samrat-Fashion-Sales-Register-${dataset.summary.periodLabel}.csv"`
     );
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_SALES_REGISTER_CSV_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: dataset.summary.periodLabel },
+      }).catch(() => {});
+    }
     res.send(lines.join('\r\n'));
   } catch (err) {
     next(err);
@@ -711,6 +724,17 @@ export const downloadAccountingSummaryPdf = async (req: Request, res: Response, 
       'Content-Disposition',
       `attachment; filename="Samrat-Fashion-Accounting-Summary-${s.periodLabel}.pdf"`
     );
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_ACCOUNTING_SUMMARY_PDF_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: s.periodLabel },
+      }).catch(() => {});
+    }
     doc.pipe(res);
 
     doc.font('Inter-Bold').fontSize(15).fillColor('#0F172A').text('VIRASAT CLUB — GST ACCOUNTING SUMMARY');
@@ -781,6 +805,17 @@ export const downloadBulkInvoicesZip = async (req: Request, res: Response, next:
       'Content-Disposition',
       `attachment; filename="Samrat-Fashion-Invoices-${dataset.summary.periodLabel}.zip"`
     );
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_BULK_INVOICES_ZIP_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: dataset.summary.periodLabel, count: docsToZip.length },
+      }).catch(() => {});
+    }
     res.send(zipBuffer);
   } catch (err) {
     next(err);

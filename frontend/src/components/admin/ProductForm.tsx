@@ -577,7 +577,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
         (v) => (v.size || "").toUpperCase() === gen.size.toUpperCase() && (v.color || "").toLowerCase() === gen.color.toLowerCase()
       );
       if (existIdx !== -1) {
-        existing[existIdx] = { ...existing[existIdx], ...gen, images: existing[existIdx].images || [] };
+        const isExistingDbVariant = Boolean((existing[existIdx] as { _id?: string })._id);
+        existing[existIdx] = {
+          ...existing[existIdx],
+          ...gen,
+          stock: isExistingDbVariant ? existing[existIdx].stock : gen.stock,
+          images: existing[existIdx].images || [],
+        };
         replacedCount++;
       } else {
         existing.push(gen);

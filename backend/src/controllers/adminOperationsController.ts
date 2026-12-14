@@ -272,6 +272,7 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
         actorRole: (req as any).user.role || 'ADMIN',
         action: 'ADMIN_INVOICES_CSV_EXPORTED',
         entityType: 'INVOICE_EXPORT',
+        entityId: (req as any).user.id,
         metadata: { count: invoices.length },
       }).catch(() => {});
     }
