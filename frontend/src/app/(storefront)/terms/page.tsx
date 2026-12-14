@@ -37,7 +37,7 @@ export default function TermsPage() {
           </Link>{" "}
           for complete details.
         </p>
-        <h2 className="text-xl font-bold text-on-surface mt-6">5. Contact Us</h2>
+        <h2 className="text-xl font-bold text-on-surface mt-6">4. Contact Us</h2>
         <p>
           Questions about orders, pricing, or returns? Reach us at{" "}
           <a href={`mailto:${SITE_CONFIG.email}`} className="text-primary hover:underline font-medium">

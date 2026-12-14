@@ -1264,7 +1264,7 @@ export function PDPClient({
                   <ShoppingBag className="w-4 h-4" />
                 )}
                 <span>
-                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : !isAuthenticated ? "SIGN IN TO ADD TO CART" : "ADD TO CART"}
+                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : isGuest ? "SIGN IN TO ADD TO CART" : "ADD TO CART"}
                 </span>
               </button>
             )}
@@ -1283,11 +1283,13 @@ export function PDPClient({
                 ? "PROCESSING..."
                 : !isSelectedVariantAvailable
                   ? "CURRENTLY UNAVAILABLE"
-                  : "BUY NOW · EXPRESS CHECKOUT →"}
+                  : isGuest
+                    ? "SIGN IN TO BUY NOW"
+                    : "BUY NOW · EXPRESS CHECKOUT →"}
             </span>
           </button>
           <p className="text-center font-sans text-xs text-on-surface-variant pt-2 leading-relaxed">
-            {!isAuthenticated ? "Sign in required to order · " : ""}No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
+            {isGuest ? "Sign in required to order · " : ""}No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
           </p>
         </div>
 
@@ -1617,7 +1619,7 @@ export function PDPClient({
               className="h-11 px-3 sm:px-4 bg-on-surface border border-on-surface text-surface font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-on-surface/90 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-on-surface-variant cursor-pointer"
             >
               {isCartLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShoppingBag className="w-3.5 h-3.5" />}
-              <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}</span>
+              <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : isGuest ? "SIGN IN TO ADD" : "ADD TO CART"}</span>
             </button>
           )}
 
@@ -1628,7 +1630,7 @@ export function PDPClient({
             className="h-11 px-4 sm:px-5 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-outline-variant disabled:text-on-surface-variant cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "BUY NOW"}</span>
+            <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : isGuest ? "SIGN IN TO BUY" : "BUY NOW"}</span>
           </button>
         </div>
       </div>
