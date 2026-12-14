@@ -171,6 +171,30 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
 
 export const exportCustomersCSV = async (req: AuthRequest, res: Response) => {
   try {
+    const maxExportRows = 10000;
+    const totalCustomers = await User.countDocuments({ role: UserRole.CUSTOMER });
+    if (totalCustomers > maxExportRows) {
+      res.status(400).json({
+        success: false,
+        code: 'EXPORT_LIMIT_EXCEEDED',
+        message: `Customer export exceeds the ${maxExportRows} row limit (${totalCustomers} total customers).`,
+        total: totalCustomers,
+        truncated: true,
+      });
+      return;
+    }
+
+    if (req.user?.id) {
+      const { AuditLog } = await import('../models/AuditLog');
+      await AuditLog.create({
+        actorId: req.user.id,
+        actorRole: req.user.role || 'ADMIN',
+        action: 'ADMIN_CUSTOMERS_CSV_EXPORTED',
+        entityType: 'USER',
+        metadata: { totalCustomers },
+      }).catch(() => {});
+    }
+
     const filename = `customers-export-${new Date().toISOString().split('T')[0]}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -182,7 +206,6 @@ export const exportCustomersCSV = async (req: AuthRequest, res: Response) => {
     res.write(headerRow);
 
     const batchSize = 500;
-    const maxExportRows = 10000;
     let skip = 0;
 
     while (skip < maxExportRows) {

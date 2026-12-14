@@ -409,6 +409,9 @@ export const updateCategoryTaxConfig = async (req: AuthRequest, res: Response, n
       }
     }
 
+    if (body.confirmationStatus === 'CONFIRMED' && req.user?.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError('Only Super Admin can confirm GST tax configuration.', 403, 'FORBIDDEN');
+    }
     const prevVersion = cat.gstTaxConfig?.configVersion || 0;
     const canConfirm = req.user?.role === UserRole.SUPER_ADMIN && body.confirmationStatus === 'CONFIRMED';
     const nextConfig: any = {
@@ -514,6 +517,9 @@ export const updateProductTaxConfig = async (req: AuthRequest, res: Response, ne
       if (body.hsnCode && !isValidHsnCodeFormat(body.hsnCode)) {
         throw new AppError('Invalid HSN code format', 400);
       }
+      if (body.confirmationStatus === 'CONFIRMED' && req.user?.role !== UserRole.SUPER_ADMIN) {
+        throw new AppError('Only Super Admin can confirm GST tax configuration.', 403, 'FORBIDDEN');
+      }
       const canConfirm = req.user?.role === UserRole.SUPER_ADMIN && body.confirmationStatus === 'CONFIRMED';
       const prevVersion = product.gstTaxConfig?.configVersion || 0;
       product.gstTaxConfig = {
@@ -593,6 +599,16 @@ export const downloadCaWorkbookXlsx = async (req: Request, res: Response, next: 
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_CA_WORKBOOK_EXPORTED',
+        entityType: 'GST_EXPORT',
+        metadata: { periodLabel: dataset.summary.periodLabel },
+      }).catch(() => {});
+    }
     res.send(buffer);
   } catch (err) {
     next(err);
@@ -617,6 +633,16 @@ export const downloadFocusedXlsx = async (req: Request, res: Response, next: Nex
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_CA_WORKBOOK_EXPORTED',
+        entityType: 'GST_EXPORT',
+        metadata: { periodLabel: dataset.summary.periodLabel },
+      }).catch(() => {});
+    }
     res.send(buffer);
   } catch (err) {
     next(err);

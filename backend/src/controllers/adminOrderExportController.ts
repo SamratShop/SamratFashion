@@ -208,6 +208,17 @@ export const exportOrdersPDF = async (
       truncated,
     });
 
+    if ((req as any).user?.id) {
+      const { AuditLog } = await import('../models/AuditLog');
+      await AuditLog.create({
+        actorId: (req as any).user.id,
+        actorRole: (req as any).user.role || 'ADMIN',
+        action: 'ADMIN_ORDERS_PDF_EXPORTED',
+        entityType: 'ORDER_EXPORT',
+        metadata: { count: rows.length, truncated, rangeLabel: dateRange.label },
+      }).catch(() => {});
+    }
+
     doc.pipe(res);
   } catch (error) {
     next(error);

@@ -2494,7 +2494,17 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     const referenceId = await validateOfflinePaymentReference(rawMode, rawReferenceId, order._id);
 
     if (rawMode === 'RAZORPAY_MANUAL') {
-      const gatewayPayment = await razorpayProvider.fetchPayment(referenceId);
+      let gatewayPayment: any;
+      try {
+        gatewayPayment = await razorpayProvider.fetchPayment(referenceId);
+      } catch (fetchErr: unknown) {
+        const fetchMsg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+        throw new AppError(
+          `Razorpay payment reference "${referenceId}" could not be verified: ${fetchMsg}`,
+          400,
+          'INVALID_PAYMENT_REFERENCE'
+        );
+      }
       const expectedPaise = Math.round(order.total * 100);
       if (
         !gatewayPayment ||
@@ -2506,6 +2516,35 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
           'Razorpay payment could not be verified as captured for the exact order amount.',
           400,
           'RAZORPAY_PAYMENT_MISMATCH'
+        );
+      }
+    }
+
+    // Deduct inventory BEFORE marking order as PAID so insufficient stock never produces a silent PAID order
+    if (Array.isArray(order.items) && order.items.length > 0) {
+      let deductFailedReason: string | null = null;
+      try {
+        const allocations = await InventoryAllocationService.resolveOrderAllocations(order.items);
+        const deductResult = await InventoryAllocationService.deductInventory(order._id, allocations);
+        if (!deductResult.success) {
+          deductFailedReason = 'Insufficient variant stock for one or more items.';
+        }
+      } catch (deductErr: unknown) {
+        deductFailedReason = deductErr instanceof Error ? deductErr.message : String(deductErr);
+      }
+      if (deductFailedReason) {
+        await AuditLog.create({
+          actorId: req.user!.id,
+          actorRole: req.user!.role,
+          action: 'ADMIN_MARK_PAID_INVENTORY_FAILED',
+          entityType: 'ORDER',
+          entityId: order._id,
+          metadata: { paymentMode: rawMode, referenceId, reason: deductFailedReason },
+        }).catch(() => {});
+        throw new AppError(
+          `Inventory deduction failed (${deductFailedReason}). Order was NOT marked PAID.`,
+          409,
+          'INVENTORY_DEDUCTION_FAILED'
         );
       }
     }
@@ -2549,12 +2588,6 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     if (order.couponId) {
       const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
       await confirmCouponReservation(order._id).catch(() => {});
-    }
-
-    // Deduct inventory if not already deducted for this order
-    if (Array.isArray(order.items) && order.items.length > 0) {
-      const allocations = await InventoryAllocationService.resolveOrderAllocations(order.items);
-      await InventoryAllocationService.deductInventory(order._id, allocations).catch(() => {});
     }
 
     await AuditLog.create({

@@ -96,7 +96,7 @@ import { getCreditNotesByOrder } from '../controllers/invoiceController';
 
 // Orders
 router.get('/orders/poll', requirePermission('orders', 'view'), getLiveOrderPoll);
-router.get('/orders/export/pdf', requirePermission('orders', 'manage'), exportOrdersPDF);
+router.get('/orders/export/pdf', requirePermission('orders', 'manage', 'canManageSettings'), exportOrdersPDF);
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
 router.post('/orders', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminCreateOrderOnBehalf);
 router.post('/orders/validate-coupon', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminPreviewOrderCoupon);
@@ -199,7 +199,7 @@ import {
   triggerLogCleanup
 } from '../controllers/adminOperationsController';
 
-router.get('/invoices/export', requirePermission('invoices', 'manage'), exportAdminInvoicesCsv);
+router.get('/invoices/export', requirePermission('invoices', 'manage', 'canManageSettings'), exportAdminInvoicesCsv);
 router.get('/invoices', requirePermission('invoices', 'view'), getAdminInvoices);
 router.get('/inventory-ledger', requirePermission('inventoryLedger', 'view'), getAdminInventoryLedger);
 router.get('/audit-logs', requirePermission('auditLogs', 'view'), getAdminAuditLogs);

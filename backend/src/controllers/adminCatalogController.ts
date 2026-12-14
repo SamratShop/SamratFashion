@@ -635,8 +635,24 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
         if (nextPrice !== prevPrice) {
           isVariantPriceChanged = true;
         }
-        // Prevent product update from mutating inventory stock directly (inventory module owns stock)
-        incoming.stock = matched ? Number(matched.stock || 0) : 0;
+        if (matched) {
+          if (incoming.stock !== undefined && Number(incoming.stock) !== Number(matched.stock || 0)) {
+            return next(
+              new AppError(
+                "Existing variant stock cannot be edited here; manage stock in Inventory.",
+                400,
+                "STOCK_EDIT_FORBIDDEN"
+              )
+            );
+          }
+          incoming.stock = Number(matched.stock || 0);
+        } else {
+          const parsedNewStock = Number(incoming.stock ?? 0);
+          if (!Number.isFinite(parsedNewStock) || parsedNewStock < 0) {
+            return next(new AppError("New variant stock must be a non-negative number.", 400, "INVALID_STOCK"));
+          }
+          incoming.stock = Math.floor(parsedNewStock);
+        }
       }
     }
 
