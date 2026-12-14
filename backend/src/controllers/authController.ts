@@ -285,7 +285,7 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
         : "Registration successful. Please verify your mobile number via WhatsApp OTP.",
       data: {
         requiresVerification: Boolean(normalizedEmail),
-        requiresPhoneVerification: Boolean(normalizedPhone),
+        requiresPhoneVerification: Boolean(!normalizedEmail && normalizedPhone),
       },
     });
   } catch (error) {
@@ -353,7 +353,7 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
       if (new Date(user.lockedUntil) > new Date()) {
         return next(
           new AppError(
-            "Invalid email or password",
+            "Invalid email/phone or password",
             401,
             "INVALID_CREDENTIALS"
           )
