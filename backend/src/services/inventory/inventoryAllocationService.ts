@@ -116,9 +116,14 @@ export class InventoryAllocationService {
     }
 
     // Case 2: Normal products OR Bulk converted items (where isCustomized: true but customConfigurations is empty)
-    const qty = Math.floor(Number(item.quantity || 0));
-    if (!Number.isFinite(qty) || qty < 1) {
+    const rawQty = Math.floor(Number(item.quantity || 0));
+    const cancelledQty = Math.max(0, Math.floor(Number(item.cancelledQuantity || 0)));
+    const qty = Math.max(0, rawQty - cancelledQty);
+    if (!Number.isFinite(rawQty) || rawQty < 1) {
       throw new AppError(`Invalid item quantity for product ${product.name}: ${item.quantity}`, 400, "INVALID_QUANTITY");
+    }
+    if (qty === 0) {
+      return [];
     }
 
     if (!item.variantId) {

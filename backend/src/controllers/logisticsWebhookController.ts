@@ -75,9 +75,9 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
     throw new AppError('Missing required awbNumber/waybill or status in webhook payload', 400);
   }
 
-  // 2. Event Idempotency Check
+  // 2. Event Idempotency Check (only short-circuit if previously completed)
   const existingLog = await LogisticsEventLog.findOne({ providerEventId });
-  if (existingLog) {
+  if (existingLog?.processed) {
     return res.status(200).json({ success: true, message: 'Event already processed (idempotent duplicate)' });
   }
 
@@ -124,25 +124,18 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
   };
 
   const mappedStatus = CARRIER_STATUS_MAP[statusUpper] || null;
-  // 5. Record Event Log for Idempotency
-  await LogisticsEventLog.create({
-    providerEventId,
-    provider: (shipment.provider || 'nimbuspost').toUpperCase(),
-    awbNumber: awb,
-    eventType: mappedStatus || shipment.status,
-    payload: req.body,
-    processedAt: new Date()
-  });
 
-  // 6. Append Tracking History Event
+  // 5. Append Tracking History Event (dedupe by providerEventId)
   const eventTime = new Date(timestamp);
-  shipment.trackingHistory.push({
-    status: mappedStatus || shipment.status,
-    location,
-    description: description || `Status: ${rawStatus}`,
-    timestamp: eventTime,
-    providerEventId
-  });
+  if (!shipment.trackingHistory.some((h: any) => h.providerEventId === providerEventId)) {
+    shipment.trackingHistory.push({
+      status: mappedStatus || shipment.status,
+      location,
+      description: description || `Status: ${rawStatus}`,
+      timestamp: eventTime,
+      providerEventId
+    });
+  }
 
   // State machine transition evaluation: Prevent regression, terminal-state resurrection, and unpaid/cancelled DELIVERED transitions
   const order = await Order.findById(shipment.orderId);
@@ -238,6 +231,22 @@ export const handleLogisticsWebhook = catchAsync(async (req: Request, res: Respo
   }
   await shipment.save();
 
+  // Record idempotency log only after shipment.save() succeeds
+  await LogisticsEventLog.findOneAndUpdate(
+    { providerEventId },
+    {
+      $set: {
+        provider: (shipment.provider || 'nimbuspost').toUpperCase(),
+        awbNumber: awb,
+        eventType: mappedStatus || shipment.status,
+        payload: req.body,
+        processed: true,
+        processedAt: new Date()
+      }
+    },
+    { upsert: true }
+  );
+
   res.status(200).json({
     success: true,
     message: 'Logistics webhook processed successfully',
@@ -279,24 +288,16 @@ async function handleReverseShipmentWebhook(
   const mappedStatus = REVERSE_STATUS_MAP[statusUpper] || reverseShipment.status;
   const eventTime = new Date(data.timestamp);
 
-  // 1. Record Idempotency Event Log
-  await LogisticsEventLog.create({
-    providerEventId: data.providerEventId,
-    provider: (reverseShipment.provider || 'nimbuspost').toUpperCase(),
-    awbNumber: data.awb,
-    eventType: `REVERSE_${mappedStatus}`,
-    payload: req.body,
-    processedAt: new Date()
-  });
-
-  // 2. Append Tracking History
-  reverseShipment.trackingHistory.push({
-    status: mappedStatus,
-    location: data.location,
-    description: data.description,
-    timestamp: eventTime,
-    providerEventId: data.providerEventId
-  });
+  // 1. Append Tracking History (dedupe by providerEventId)
+  if (!reverseShipment.trackingHistory.some((h: any) => h.providerEventId === data.providerEventId)) {
+    reverseShipment.trackingHistory.push({
+      status: mappedStatus,
+      location: data.location,
+      description: data.description,
+      timestamp: eventTime,
+      providerEventId: data.providerEventId
+    });
+  }
 
   // 3. Update Reverse Shipment Status
   if (reverseShipment.status !== 'DELIVERED_TO_WAREHOUSE' && reverseShipment.status !== 'CANCELLED') {
@@ -307,6 +308,22 @@ async function handleReverseShipmentWebhook(
   }
   reverseShipment.lastTrackingSyncAt = new Date();
   await reverseShipment.save();
+
+  // Record idempotency log only after reverseShipment.save() succeeds
+  await LogisticsEventLog.findOneAndUpdate(
+    { providerEventId: data.providerEventId },
+    {
+      $set: {
+        provider: (reverseShipment.provider || 'NIMBUSPOST').toUpperCase(),
+        awbNumber: data.awb,
+        eventType: `REVERSE_${mappedStatus}`,
+        payload: req.body,
+        processed: true,
+        processedAt: new Date()
+      }
+    },
+    { upsert: true }
+  );
 
   return res.status(200).json({
     success: true,

@@ -4,6 +4,7 @@ import axios from 'axios';
 import { Order } from '../models/Order';
 import { User } from '../models/User';
 import { Shipment } from '../models/Shipment';
+import { CourierQuote } from '../models/CourierQuote';
 import { Fulfillment, FulfillmentStatus } from '../models/Fulfillment';
 import { AuditLog } from '../models/AuditLog';
 import { AppError } from '../utils/AppError';
@@ -154,6 +155,8 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
       } else {
         throw new AppError('Shipment creation is already in progress for this order. Please retry shortly.', 409);
       }
+    } else if (existingShipment.status === 'CANCELLED') {
+      await Shipment.deleteOne({ _id: existingShipment._id, status: 'CANCELLED' });
     } else {
       return res.status(200).json({ success: true, data: existingShipment, message: 'Shipment already created' });
     }
@@ -234,7 +237,27 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
     });
   } else {
     // Provider-driven shipment creation: claim-before-book using Shipment.orderId unique index
-    const { courierId, provider: requestedProvider } = req.body;
+    const { courierId, provider: requestedProvider, quoteId } = req.body;
+    if (quoteId) {
+      if (!mongoose.Types.ObjectId.isValid(String(quoteId))) {
+        throw new AppError('Invalid quoteId', 400);
+      }
+      const quote = await CourierQuote.findById(quoteId).lean();
+      if (!quote || quote.orderId.toString() !== order._id.toString()) {
+        throw new AppError('Courier quote not found for this order', 404);
+      }
+      if (quote.expiresAt && new Date(quote.expiresAt) <= now) {
+        throw new AppError('Courier quote has expired. Please fetch fresh quotes.', 400, 'COURIER_QUOTE_EXPIRED');
+      }
+      if (courierId && Array.isArray((quote as any).quotes)) {
+        const matchedQuote = (quote as any).quotes.find(
+          (q: any) => String(q.courierId) === String(courierId)
+        );
+        if (!matchedQuote) {
+          throw new AppError('Selected courierId is not part of the referenced quote.', 400, 'COURIER_NOT_IN_QUOTE');
+        }
+      }
+    }
     const provider = logisticsService.getProvider(requestedProvider || process.env.LOGISTICS_PROVIDER);
 
     let claimedShipment;
@@ -281,14 +304,20 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
           postalCode: order.shippingAddress.postalCode,
           country: order.shippingAddress.country || 'India'
         },
-        items: order.items.map(item => ({
-          productName: item.productName,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          sku: item.sku,
-          selectedColor: item.selectedColor,
-          selectedSize: item.selectedSize
-        })),
+        items: order.items
+          .map(item => ({
+            item,
+            effectiveQty: Math.max(0, item.quantity - (item.cancelledQuantity || 0))
+          }))
+          .filter(({ effectiveQty }) => effectiveQty > 0)
+          .map(({ item, effectiveQty }) => ({
+            productName: item.productName,
+            quantity: effectiveQty,
+            unitPrice: item.unitPrice,
+            sku: item.sku,
+            selectedColor: item.selectedColor,
+            selectedSize: item.selectedSize
+          })),
         packageDetails: pkgDetails,
         codAmount: 0
       });
@@ -344,39 +373,39 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
       entityId: order._id,
       metadata: { mode: 'PROVIDER', provider: provider.name, shipmentId: shipment._id, awbNumber: shipment.awbNumber, carrier: shipment.carrier, packageDetails: pkgDetails }
     });
+  }
 
-    // Advance order and fulfillment statuses upon successful shipment dispatch
-    order.status = 'SHIPPED';
-    await order.save();
+  // Advance order, send notification, and update fulfillment for both MANUAL and PROVIDER modes
+  order.status = 'SHIPPED';
+  await order.save();
 
-    try {
-      const customer = await User.findById(order.userId).select('name email');
-      if (customer && customer.email) {
-        notificationService.notify({
-          eventType: 'ORDER_SHIPPED',
-          entityType: 'ORDER',
-          entityId: order._id,
-          recipientEmail: customer.email,
-          idempotencyKey: `ORDER_SHIPPED:${order._id}`,
-          data: {
-            customerName: customer.name || (order as any).shippingAddress?.fullName || 'Customer',
-            orderNumber: order.orderNumber,
-            carrier: shipment.carrier || 'Standard Courier',
-            trackingNumber: shipment.awbNumber || 'N/A',
-            total: order.total,
-            userId: order.userId,
-          },
-        });
-      }
-    } catch (notifErr) {
-      console.warn('[Shipment] Failed to dispatch ORDER_SHIPPED notification:', notifErr);
+  try {
+    const customer = await User.findById(order.userId).select('name email');
+    if (customer && customer.email) {
+      notificationService.notify({
+        eventType: 'ORDER_SHIPPED',
+        entityType: 'ORDER',
+        entityId: order._id,
+        recipientEmail: customer.email,
+        idempotencyKey: `ORDER_SHIPPED:${order._id}`,
+        data: {
+          customerName: customer.name || (order as any).shippingAddress?.fullName || 'Customer',
+          orderNumber: order.orderNumber,
+          carrier: shipment.carrier || 'Standard Courier',
+          trackingNumber: shipment.awbNumber || 'N/A',
+          total: order.total,
+          userId: order.userId,
+        },
+      });
     }
+  } catch (notifErr) {
+    console.warn('[Shipment] Failed to dispatch ORDER_SHIPPED notification:', notifErr);
+  }
 
-    if (fulfillment) {
-      fulfillment.status = FulfillmentStatus.HANDED_OVER;
-      fulfillment.handedOverAt = now;
-      await fulfillment.save();
-    }
+  if (fulfillment) {
+    fulfillment.status = FulfillmentStatus.HANDED_OVER;
+    fulfillment.handedOverAt = now;
+    await fulfillment.save();
   }
 
   res.status(201).json({ success: true, data: shipment });
@@ -718,17 +747,23 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
     return res.status(200).json({ success: true, data: existing });
   }
 
-  if (['DELIVERED', 'CANCELLED'].includes(existing.status)) {
-    throw new AppError(`Cannot cancel shipment in status ${existing.status}`, 400);
+  const CANCELLABLE_SHIPMENT_STATUSES = ['PENDING', 'LABEL_CREATED', 'PICKUP_REQUESTED'];
+  if (!CANCELLABLE_SHIPMENT_STATUSES.includes(existing.status)) {
+    throw new AppError(`Cannot cancel shipment in status ${existing.status}. Only pre-pickup shipments can be cancelled.`, 400);
   }
 
-  // Atomic claim so concurrent cancel calls cannot both invoke provider.cancelShipment
+  // Atomic claim so concurrent cancel calls cannot both invoke provider.cancelShipment.
+  // Allow reclaiming stale cancelInFlight locks older than 5 minutes.
+  const staleCancelCutoff = new Date(Date.now() - 5 * 60 * 1000);
   const shipment = await Shipment.findOneAndUpdate(
     {
       _id: existing._id,
-      status: { $nin: ['DELIVERED', 'CANCELLED'] },
-      cancelInFlight: { $ne: true },
-    },
+      status: { $in: CANCELLABLE_SHIPMENT_STATUSES },
+      $or: [
+        { cancelInFlight: { $ne: true } },
+        { updatedAt: { $lte: staleCancelCutoff } }
+      ],
+    } as any,
     { $set: { cancelInFlight: true } },
     { returnDocument: 'after' }
   );
@@ -759,6 +794,12 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
     });
     shipment.updatedBy = req.user!.id as any;
     await shipment.save();
+
+    // Revert SHIPPED order back to PROCESSING so a fresh shipment can be created
+    await Order.updateOne(
+      { _id: shipment.orderId, status: 'SHIPPED' },
+      { $set: { status: 'PROCESSING' } }
+    );
   } catch (err) {
     await Shipment.updateOne({ _id: shipment._id }, { $set: { cancelInFlight: false } }).catch(() => {});
     throw err;
@@ -812,6 +853,14 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
     carrier !== undefined || trackingNumber !== undefined || trackingUrl !== undefined;
   const hasStatusMutation = status !== undefined && status !== shipment.status;
 
+  if (hasTrackingMutation && shipment.provider !== 'manual') {
+    throw new AppError(
+      'Cannot overwrite carrier or tracking details on a provider-managed shipment.',
+      400,
+      'PROVIDER_SHIPMENT_TRACKING_IMMUTABLE'
+    );
+  }
+
   if (TERMINAL_SHIPMENT_STATUSES.has(shipment.status) && (hasStatusMutation || hasTrackingMutation)) {
     throw new AppError(
       `Shipment is in terminal state ${shipment.status} and cannot be modified`,
@@ -821,10 +870,30 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
   }
 
   if (status) {
-    // Only accept known carrier states matching Shipment.ts enum
-    const SHIPMENT_STATUS_WHITELIST = ['PENDING', 'LABEL_CREATED', 'PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'NDR', 'RTO', 'CANCELLED'];
+    // Only accept known carrier states matching Shipment.ts enum (RTO/CANCELLED must go through cancel/webhook flows)
+    const SHIPMENT_STATUS_WHITELIST = ['PENDING', 'LABEL_CREATED', 'PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'NDR'];
     if (!SHIPMENT_STATUS_WHITELIST.includes(status)) {
-      throw new AppError(`Invalid shipment status: ${status}`, 400);
+      throw new AppError(`Invalid or restricted manual shipment status: ${status}`, 400);
+    }
+    if (shipment.provider === 'manual' && hasStatusMutation) {
+      const MANUAL_NEXT_STATUS: Record<string, string[]> = {
+        PENDING: ['LABEL_CREATED'],
+        LABEL_CREATED: ['PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED'],
+        PICKUP_REQUESTED: ['PICKED_UP', 'SHIPPED'],
+        PICKED_UP: ['SHIPPED', 'IN_TRANSIT'],
+        SHIPPED: ['IN_TRANSIT', 'OUT_FOR_DELIVERY'],
+        IN_TRANSIT: ['OUT_FOR_DELIVERY', 'NDR', 'DELIVERED'],
+        OUT_FOR_DELIVERY: ['DELIVERED', 'NDR'],
+        NDR: ['OUT_FOR_DELIVERY'],
+      };
+      const allowedNext = MANUAL_NEXT_STATUS[shipment.status] || [];
+      if (!allowedNext.includes(status)) {
+        throw new AppError(
+          `Manual shipment transition from ${shipment.status} to ${status} is not allowed. Advance sequentially.`,
+          400,
+          'INVALID_SHIPMENT_TRANSITION'
+        );
+      }
     }
     if (status === 'DELIVERED') {
       if (order.paymentStatus !== 'PAID') {
