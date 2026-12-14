@@ -9,6 +9,7 @@ import { CreditNote } from '../models/CreditNote';
 import { Invoice } from '../models/Invoice';
 import { HsnMaster } from '../models/HsnMaster';
 import { AuditLog } from '../models/AuditLog';
+import { UserRole } from '../models/User';
 import { AppError } from '../utils/AppError';
 import {
   INDIAN_GST_STATES,
@@ -409,6 +410,7 @@ export const updateCategoryTaxConfig = async (req: AuthRequest, res: Response, n
     }
 
     const prevVersion = cat.gstTaxConfig?.configVersion || 0;
+    const canConfirm = req.user?.role === UserRole.SUPER_ADMIN && body.confirmationStatus === 'CONFIRMED';
     const nextConfig: any = {
       inheritanceMode,
       hsnCode: body.hsnCode ? String(body.hsnCode).trim() : undefined,
@@ -420,9 +422,9 @@ export const updateCategoryTaxConfig = async (req: AuthRequest, res: Response, n
       uqc: body.uqc ? String(body.uqc).trim().toUpperCase() : 'PCS',
       effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : undefined,
       effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null,
-      confirmationStatus: body.confirmationStatus === 'CONFIRMED' ? 'CONFIRMED' : 'UNCONFIRMED',
-      confirmedBy: body.confirmationStatus === 'CONFIRMED' ? req.user?.id : undefined,
-      confirmedAt: body.confirmationStatus === 'CONFIRMED' ? new Date() : undefined,
+      confirmationStatus: canConfirm ? 'CONFIRMED' : 'UNCONFIRMED',
+      confirmedBy: canConfirm ? req.user?.id : undefined,
+      confirmedAt: canConfirm ? new Date() : undefined,
       configVersion: prevVersion + 1,
       sourceReference: body.sourceReference,
       notes: body.notes,
@@ -512,6 +514,7 @@ export const updateProductTaxConfig = async (req: AuthRequest, res: Response, ne
       if (body.hsnCode && !isValidHsnCodeFormat(body.hsnCode)) {
         throw new AppError('Invalid HSN code format', 400);
       }
+      const canConfirm = req.user?.role === UserRole.SUPER_ADMIN && body.confirmationStatus === 'CONFIRMED';
       const prevVersion = product.gstTaxConfig?.configVersion || 0;
       product.gstTaxConfig = {
         inheritanceMode: body.inheritanceMode === 'OVERRIDE' ? 'OVERRIDE' : 'INHERIT',
@@ -522,9 +525,9 @@ export const updateProductTaxConfig = async (req: AuthRequest, res: Response, ne
         fixedGstRate: body.fixedGstRate !== undefined ? Number(body.fixedGstRate) : undefined,
         slabRules: Array.isArray(body.slabRules) ? body.slabRules : undefined,
         uqc: body.uqc ? String(body.uqc).trim().toUpperCase() : 'PCS',
-        confirmationStatus: body.confirmationStatus === 'CONFIRMED' ? 'CONFIRMED' : 'UNCONFIRMED',
-        confirmedBy: body.confirmationStatus === 'CONFIRMED' ? (req.user?.id as any) : undefined,
-        confirmedAt: body.confirmationStatus === 'CONFIRMED' ? new Date() : undefined,
+        confirmationStatus: canConfirm ? 'CONFIRMED' : 'UNCONFIRMED',
+        confirmedBy: canConfirm ? (req.user?.id as any) : undefined,
+        confirmedAt: canConfirm ? new Date() : undefined,
         configVersion: prevVersion + 1,
         sourceReference: body.sourceReference,
         notes: body.notes,

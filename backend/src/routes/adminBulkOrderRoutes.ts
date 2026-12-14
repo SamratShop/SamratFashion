@@ -19,7 +19,7 @@ router.use(requireRole("ADMIN", "SUPER_ADMIN"));
 router.get("/", requirePermission("bulkOrders", "view"), getAdminBulkRequests);
 router.get("/:id", requirePermission("bulkOrders", "view"), getAdminBulkRequestById);
 router.post("/:id/mockup", requireCustomDesignEnabled, requirePermission("bulkOrders", "manage"), uploadAdminMockup);
-router.post("/:id/quote", requirePermission("bulkOrders", "manage"), createAdminQuote);
+router.post("/:id/quote", requirePermission("bulkOrders", "manage", "canChangePrices"), createAdminQuote);
 router.patch("/:id/status", requirePermission("bulkOrders", "manage"), updateBulkStatus);
 
 export default router;

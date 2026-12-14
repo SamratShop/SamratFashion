@@ -604,11 +604,15 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
       data.productAccuracyVerified = false;
     }
 
-    // Check if basePrice, mrp, or any variant additionalPrice is being changed without canChangePrices permission
+    // Check if basePrice, mrp, discount, freeDelivery, or any variant additionalPrice is being changed without canChangePrices permission
     const isBasePriceChanged =
       data.basePrice !== undefined && Number(data.basePrice) !== Number(existingProduct.basePrice);
     const isMrpChanged =
       data.mrp !== undefined && Number(data.mrp) !== Number(existingProduct.mrp);
+    const isDiscountChanged =
+      data.discount !== undefined && Number(data.discount) !== Number(existingProduct.discount || 0);
+    const isFreeDeliveryChanged =
+      data.freeDelivery !== undefined && Boolean(data.freeDelivery) !== Boolean(existingProduct.freeDelivery);
 
     let isVariantPriceChanged = false;
     if (Array.isArray(data.variants)) {
@@ -630,12 +634,13 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
         const nextPrice = Number(incoming.additionalPrice || 0);
         if (nextPrice !== prevPrice) {
           isVariantPriceChanged = true;
-          break;
         }
+        // Prevent product update from mutating inventory stock directly (inventory module owns stock)
+        incoming.stock = matched ? Number(matched.stock || 0) : 0;
       }
     }
 
-    if (isBasePriceChanged || isMrpChanged || isVariantPriceChanged) {
+    if (isBasePriceChanged || isMrpChanged || isDiscountChanged || isFreeDeliveryChanged || isVariantPriceChanged) {
       if (req.user) {
         const allowedToChange = await canUserChangePrices(req.user);
         if (!allowedToChange) {

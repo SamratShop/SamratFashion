@@ -2051,6 +2051,12 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
     // Route every cancellation through the same refund-aware path. Previously a
     // status update to CANCELLED skipped the automatic refund entirely.
     if (status === 'CANCELLED') {
+      if (req.user) {
+        const effective = await resolveEffectivePermissions(req.user.id, req.user.role);
+        if (!effective.sensitiveActions.canRefund) {
+          throw new AppError('You do not have permission to cancel and refund orders (canRefund required).', 403, 'FORBIDDEN');
+        }
+      }
       const result = await cancelOrderWithRefund({
         orderId: order._id.toString(),
         actorId: req.user.id,
@@ -2478,8 +2484,8 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     if (!order) {
       throw new AppError('Order not found', 404);
     }
-    if (order.paymentStatus === 'PAID') {
-      throw new AppError('Order is already marked as PAID.', 400);
+    if (order.paymentStatus === 'PAID' || order.paymentStatus === 'REFUNDED') {
+      throw new AppError(`Order payment status is already ${order.paymentStatus}.`, 400);
     }
     if (order.status === 'EXPIRED' || order.status === 'CANCELLED') {
       throw new AppError(`Cannot mark an ${order.status} order as PAID.`, 400, 'INVALID_ORDER_STATE');
@@ -2487,8 +2493,26 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
 
     const referenceId = await validateOfflinePaymentReference(rawMode, rawReferenceId, order._id);
 
+    if (rawMode === 'RAZORPAY_MANUAL') {
+      const gatewayPayment = await razorpayProvider.fetchPayment(referenceId);
+      const expectedPaise = Math.round(order.total * 100);
+      if (
+        !gatewayPayment ||
+        gatewayPayment.status !== 'captured' ||
+        (gatewayPayment.currency && gatewayPayment.currency.toUpperCase() !== (order.currency || 'INR').toUpperCase()) ||
+        Number(gatewayPayment.amount) !== expectedPaise
+      ) {
+        throw new AppError(
+          'Razorpay payment could not be verified as captured for the exact order amount.',
+          400,
+          'RAZORPAY_PAYMENT_MISMATCH'
+        );
+      }
+    }
+
     const existingPayment = await Payment.findOne({ orderId: order._id });
     if (existingPayment) {
+      existingPayment.amount = order.total;
       existingPayment.status = 'CAPTURED';
       existingPayment.provider = rawMode;
       existingPayment.isOffline = rawMode !== 'RAZORPAY_MANUAL';
@@ -2525,6 +2549,12 @@ export const markOrderManuallyPaid = async (req: AuthRequest, res: Response) => 
     if (order.couponId) {
       const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
       await confirmCouponReservation(order._id).catch(() => {});
+    }
+
+    // Deduct inventory if not already deducted for this order
+    if (Array.isArray(order.items) && order.items.length > 0) {
+      const allocations = await InventoryAllocationService.resolveOrderAllocations(order.items);
+      await InventoryAllocationService.deductInventory(order._id, allocations).catch(() => {});
     }
 
     await AuditLog.create({
@@ -2667,6 +2697,12 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
     }
 
     const isPrepaidOffline = mode !== 'PENDING';
+    if (isPrepaidOffline && req.user) {
+      const effective = await resolveEffectivePermissions(req.user.id, req.user.role);
+      if (req.user.role !== UserRole.SUPER_ADMIN && !effective.sensitiveActions.canRefund) {
+        throw new AppError('Prepaid offline assisted orders require canRefund or Super Admin permission.', 403, 'FORBIDDEN');
+      }
+    }
     const rawRefId = typeof paymentReference === 'string' ? paymentReference.trim() : '';
     const refId = isPrepaidOffline ? await validateOfflinePaymentReference(mode, rawRefId) : '';
 
@@ -2735,6 +2771,12 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       const parsedDisc = Math.round(Number(manualDiscount));
       if (!Number.isFinite(parsedDisc) || parsedDisc < 0 || parsedDisc >= subtotal) {
         throw new AppError('Manual discount must be >= 0 and less than subtotal.', 400);
+      }
+      if (parsedDisc > 0 && req.user) {
+        const effective = await resolveEffectivePermissions(req.user.id, req.user.role);
+        if (!effective.sensitiveActions.canChangePrices) {
+          throw new AppError('Applying a manual discount requires canChangePrices permission.', 403, 'FORBIDDEN');
+        }
       }
       discount = parsedDisc;
     }
@@ -2946,6 +2988,8 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
         customerId: targetUser._id,
         customerPhone: cleanPhone,
         paymentMode: mode,
+        discount,
+        discountPercent: subtotal > 0 ? Number(((discount / subtotal) * 100).toFixed(2)) : 0,
         total,
       },
     });

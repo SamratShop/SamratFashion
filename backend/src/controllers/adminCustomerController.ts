@@ -182,9 +182,10 @@ export const exportCustomersCSV = async (req: AuthRequest, res: Response) => {
     res.write(headerRow);
 
     const batchSize = 500;
+    const maxExportRows = 10000;
     let skip = 0;
 
-    while (true) {
+    while (skip < maxExportRows) {
       const customers = await User.find({ role: UserRole.CUSTOMER })
         .select('-passwordHash')
         .sort({ createdAt: -1, _id: -1 })
