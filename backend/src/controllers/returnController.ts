@@ -714,17 +714,13 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
         order._id,
         `Return Request ${claimedReturn!._id}`,
         { proportionalFraction: restoreFraction, operationKey }
-      ).catch((err: unknown) => {
-        console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
-      });
+      );
     }
     await clawbackEarnedLoyaltyForOrder(
       order._id,
       `Return Request ${claimedReturn!._id}`,
       { proportionalFraction: clawbackFraction, operationKey }
-    ).catch((err: unknown) => {
-      console.error(`[RETURN] Failed to claw back earned loyalty points for order ${order._id}:`, err);
-    });
+    );
   };
 
   // Step 2 (EXCHANGE): Deduct replacement stock and create ₹0 CONFIRMED/PAID replacement order atomically
@@ -895,9 +891,56 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
   }
 
   // PROCESSED and PENDING refunds are handled by applyProviderRefundSettlement;
-  // zero-refund returns settle loyalty directly and complete immediately.
+  // zero-refund returns settle loyalty directly and complete only if settlement succeeds.
   if (!refund && calculatedRefund === 0) {
-    await runReturnLoyaltySettlement();
+    try {
+      await runReturnLoyaltySettlement();
+    } catch (loyaltyErr: unknown) {
+      const errMsg = loyaltyErr instanceof Error ? loyaltyErr.message : String(loyaltyErr);
+      claimedReturn.refundStatus = 'FAILED';
+      claimedReturn.refundError = `Loyalty settlement failed: ${errMsg}`;
+      await claimedReturn.save();
+      throw new AppError(
+        `Loyalty settlement failed for zero-cash return: ${errMsg}`,
+        500,
+        'LOYALTY_SETTLEMENT_FAILED'
+      );
+    }
+
+    // Best-effort credit note for zero-cash return if an invoice exists; surface failure clearly
+    try {
+      const invoice = await Invoice.findOne({ orderId: order._id });
+      if (invoice) {
+        const existingCn = await CreditNote.findOne({ operationId: `RETURN-${claimedReturn._id}` });
+        if (!existingCn) {
+          const { createIdempotentCreditNoteFromInvoice } = await import('../services/gst/creditNoteService');
+          await createIdempotentCreditNoteFromInvoice({
+            invoice,
+            orderId: order._id,
+            orderNumber: order.orderNumber,
+            userId: order.userId,
+            operationId: `RETURN-${claimedReturn._id}`,
+            items: returnLinePlans,
+            subtotalRefunded: totalReturnSubtotalPaise / 100,
+            discountAdjusted: totalReturnDiscountPaise / 100,
+            totalRefundAmount: 0,
+            reason: `Zero-cash loyalty return #${claimedReturn._id}`,
+          });
+        }
+      }
+    } catch (cnErr: unknown) {
+      const cnMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
+      claimedReturn.refundError = `Credit note not issued for zero-cash return: ${cnMsg}`;
+      await AuditLog.create({
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        action: 'ZERO_CASH_RETURN_CREDIT_NOTE_SKIPPED',
+        entityType: 'RETURN',
+        entityId: claimedReturn._id,
+        metadata: { reason: cnMsg },
+      }).catch(() => {});
+    }
+
     claimedReturn.refundStatus = 'PROCESSED';
     claimedReturn.status = 'COMPLETED';
     claimedReturn.completedAt = new Date();
@@ -1101,14 +1144,31 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     throw new AppError(`Cannot book reverse pickup for return in ${returnRequest.status} state. Approve the return first.`, 400);
   }
 
-  // Idempotency: Prevent duplicate reverse shipments for the same return request
+  // Idempotency: Prevent duplicate reverse shipments for the same return request,
+  // while allowing stale PENDING claims (>10m) to be replaced.
+  const STALE_REVERSE_CLAIM_MS = 10 * 60 * 1000;
   const existingReverse = await ReverseShipment.findOne({ returnRequestId: returnRequest._id });
   if (existingReverse) {
-    return res.status(200).json({
-      success: true,
-      data: existingReverse,
-      message: 'Reverse shipment already booked for this return request.'
-    });
+    if (existingReverse.status !== 'PENDING') {
+      return res.status(200).json({
+        success: true,
+        data: existingReverse,
+        message: 'Reverse shipment already booked for this return request.'
+      });
+    }
+    const staleCutoff = new Date(Date.now() - STALE_REVERSE_CLAIM_MS);
+    if (existingReverse.createdAt && existingReverse.createdAt <= staleCutoff) {
+      await ReverseShipment.deleteOne({
+        _id: existingReverse._id,
+        status: 'PENDING',
+        createdAt: { $lte: staleCutoff },
+      });
+    } else {
+      throw new AppError(
+        'Reverse pickup booking is already in progress for this return request. Please retry shortly.',
+        409
+      );
+    }
   }
 
   const order = await Order.findById(returnRequest.orderId);
@@ -1363,74 +1423,81 @@ export const manualReturnShipping = catchAsync(async (req: AuthRequest, res: Res
   const order = await Order.findById(returnRequest.orderId);
   if (!order) throw new AppError('Associated order not found', 404);
 
-  const existingReverse = await ReverseShipment.findOne({ returnRequestId: returnRequest._id });
-  if (
-    existingReverse &&
-    existingReverse.provider === 'nimbuspost' &&
-    !['CANCELLED', 'DELIVERED_TO_WAREHOUSE', 'FAILED'].includes(existingReverse.status)
-  ) {
-    throw new AppError(
-      'Cannot overwrite an active NimbusPost reverse shipment with manual shipping. Cancel the NimbusPost shipment first.',
-      409,
-      'ACTIVE_PROVIDER_SHIPMENT_EXISTS'
-    );
-  }
-
-  const reverseShipment = await ReverseShipment.findOneAndUpdate(
-    { returnRequestId: returnRequest._id },
-    {
-      $unset: {
-        providerOrderId: '',
-        courierId: '',
-        trackingUrl: '',
-        labelUrl: '',
-      },
-      $set: {
+  const staleClaimCutoff = new Date(Date.now() - 10 * 60 * 1000);
+  let reverseShipment: any;
+  try {
+    reverseShipment = await ReverseShipment.findOneAndUpdate(
+      {
         returnRequestId: returnRequest._id,
-        orderId: order._id,
-        userId: order.userId,
-        provider: 'manual',
-        awbNumber: trimmedAwb,
-        carrier: trimmedCarrier,
-        mode: 'MANUAL',
-        status: 'IN_TRANSIT',
-        pickupAddress: returnRequest.pickupAddress || {
-          fullName: order.shippingAddress.fullName,
-          phone: order.shippingAddress.phone,
-          addressLine1: order.shippingAddress.addressLine1,
-          city: order.shippingAddress.city,
-          state: order.shippingAddress.state,
-          postalCode: order.shippingAddress.postalCode,
-          country: 'India'
+        $or: [
+          { provider: { $ne: 'nimbuspost' }, status: { $ne: 'PENDING' } },
+          { status: { $in: ['CANCELLED', 'DELIVERED_TO_WAREHOUSE', 'FAILED'] } },
+          { status: 'PENDING', createdAt: { $lte: staleClaimCutoff } },
+        ],
+      } as any,
+      {
+        $unset: {
+          providerOrderId: '',
+          courierId: '',
+          trackingUrl: '',
+          labelUrl: '',
         },
-        warehouseAddress: {
-          address: 'Samrat family showroom , Pichhwara chauraha , Bindaganj Road, jagatpur',
-          city: 'Rae Bareli',
-          state: 'Uttar Pradesh',
-          postalCode: '229402',
-          country: 'India'
-        },
-        packageDetails: returnRequest.packageDetails || {
-          weightGrams: 500,
-          lengthCm: 30,
-          widthCm: 25,
-          heightCm: 5
-        },
-        bookedAt: new Date(),
-        createdBy: req.user!.id as any,
-        updatedBy: req.user!.id as any
-      },
-      $push: {
-        trackingHistory: {
+        $set: {
+          returnRequestId: returnRequest._id,
+          orderId: order._id,
+          userId: order.userId,
+          provider: 'manual',
+          awbNumber: trimmedAwb,
+          carrier: trimmedCarrier,
+          mode: 'MANUAL',
           status: 'IN_TRANSIT',
-          location: 'Customer Dispatch',
-          description: `Customer shipped parcel via ${trimmedCarrier} (AWB: ${trimmedAwb})`,
-          timestamp: new Date()
+          pickupAddress: returnRequest.pickupAddress || {
+            fullName: order.shippingAddress.fullName,
+            phone: order.shippingAddress.phone,
+            addressLine1: order.shippingAddress.addressLine1,
+            city: order.shippingAddress.city,
+            state: order.shippingAddress.state,
+            postalCode: order.shippingAddress.postalCode,
+            country: 'India'
+          },
+          warehouseAddress: {
+            address: 'Samrat family showroom , Pichhwara chauraha , Bindaganj Road, jagatpur',
+            city: 'Rae Bareli',
+            state: 'Uttar Pradesh',
+            postalCode: '229402',
+            country: 'India'
+          },
+          packageDetails: returnRequest.packageDetails || {
+            weightGrams: 500,
+            lengthCm: 30,
+            widthCm: 25,
+            heightCm: 5
+          },
+          bookedAt: new Date(),
+          createdBy: req.user!.id as any,
+          updatedBy: req.user!.id as any
+        },
+        $push: {
+          trackingHistory: {
+            status: 'IN_TRANSIT',
+            location: 'Customer Dispatch',
+            description: `Customer shipped parcel via ${trimmedCarrier} (AWB: ${trimmedAwb})`,
+            timestamp: new Date()
+          }
         }
-      }
-    },
-    { upsert: true, returnDocument: 'after' }
-  );
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+  } catch (err: unknown) {
+    if ((err as { code?: number })?.code === 11000) {
+      throw new AppError(
+        'Cannot overwrite an active NimbusPost reverse shipment or in-flight booking with manual shipping. Cancel the NimbusPost shipment first.',
+        409,
+        'ACTIVE_PROVIDER_SHIPMENT_EXISTS'
+      );
+    }
+    throw err;
+  }
 
   returnRequest.reverseShipmentId = reverseShipment._id as any;
   returnRequest.returnShippingMethod = 'CUSTOMER_SHIPS';

@@ -2910,6 +2910,17 @@ export const createInternalRefund = async ({
           },
         });
 
+        if (alreadyPaid) {
+          await settleLoyaltyOnRefundSettlement(
+            order._id,
+            offlineRefundAmount,
+            payment.refundedAmount || offlineRefundAmount,
+            offlineRefund.reason || `Offline refund ${offlineRefund._id}`,
+            null,
+            offlineRefund.returnId ? `RETURN-${offlineRefund.returnId}` : `REFUND-${offlineRefund._id}`
+          );
+        }
+
         return { offlineRefund };
       }
 
@@ -5554,6 +5565,15 @@ export async function settleOfflineRefund(params: {
         },
       ],
       { session: txSession || undefined }
+    );
+
+    await settleLoyaltyOnRefundSettlement(
+      order._id,
+      refund.amount,
+      (payment.refundedAmount || 0) + refund.amount,
+      refund.reason || `Offline refund settled ${refund._id}`,
+      txSession || null,
+      refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${refund._id}`
     );
 
     return refund;

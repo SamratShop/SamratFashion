@@ -420,7 +420,27 @@ export async function creditLoyaltyForOrder(
       ? order.initialLoyaltyPointsUsed
       : (order.loyaltyPointsUsed || 0);
   const cancelledVal = (order.items || []).reduce((s, it) => s + (it.cancelledValue || 0), 0);
-  const earnBase = Math.max(0, effSubtotal - effDiscount - effPoints - cancelledVal);
+  const completedReturns = await ReturnRequest.find({
+    orderId: orderObjId,
+    status: "COMPLETED",
+    requestType: { $ne: "EXCHANGE" },
+  })
+    .select("items")
+    .lean();
+  let returnedPaise = 0;
+  for (const ret of completedReturns) {
+    for (const retItem of ret.items || []) {
+      const ordItem =
+        (order.items || []).find((oi: any) => (retItem as any).orderItemId && oi._id?.toString() === (retItem as any).orderItemId.toString()) ||
+        (order.items || []).find((oi: any) => oi.variantId?.toString() === (retItem as any).variantId?.toString());
+      if (ordItem) {
+        const unitPaise = Math.round(((ordItem.lineTotal ?? (ordItem.unitPrice * (ordItem.quantity || 1))) * 100) / (ordItem.quantity || 1));
+        returnedPaise += unitPaise * (retItem.quantity || 0);
+      }
+    }
+  }
+  const returnedVal = returnedPaise / 100;
+  const earnBase = Math.max(0, effSubtotal - effDiscount - effPoints - cancelledVal - returnedVal);
   const customerPoints = Math.floor(earnBase * earnRate);
 
   let customerCredited = 0;
