@@ -51,6 +51,7 @@ export interface IReverseShipment extends Document {
   packageDetails: IReversePackageDetails;
   mode: 'NIMBUSPOST' | 'MANUAL';
   status:
+    | 'PENDING'
     | 'REVERSE_REQUESTED'
     | 'PICKUP_SCHEDULED'
     | 'OUT_FOR_PICKUP'
@@ -163,6 +164,7 @@ const reverseShipmentSchema = new Schema<IReverseShipment>(
     status: {
       type: String,
       enum: [
+        'PENDING',
         'REVERSE_REQUESTED',
         'PICKUP_SCHEDULED',
         'OUT_FOR_PICKUP',

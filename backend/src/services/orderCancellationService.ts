@@ -1466,7 +1466,7 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
       }
     }
 
-    if ((updatedOrder.loyaltyPointsUsed || 0) > 0) {
+    if ((updatedOrder.loyaltyPointsUsed || 0) > 0 && (updatedOrder.paymentStatus !== 'PAID' || calculatedRefundAmount <= 0)) {
       const cancelledSubtotal = cancellationPlans.reduce((sum, p) => sum + p.subtotalAmount, 0);
       const proportionalFraction = fullyCancelled
         ? 1

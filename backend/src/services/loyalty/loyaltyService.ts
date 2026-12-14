@@ -180,7 +180,7 @@ export async function reserveLoyaltyPointsForOrder(params: {
 export async function restoreLoyaltyPointsForOrder(
   orderId: mongoose.Types.ObjectId | string,
   reason = "Order cancelled / reversed",
-  options?: { proportionalFraction?: number }
+  options?: { proportionalFraction?: number; operationKey?: string }
 ): Promise<{ restored: number }> {
   const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
 
@@ -218,6 +218,14 @@ export async function restoreLoyaltyPointsForOrder(
     }).session(session || null);
 
     if (existingReversal) {
+      if (
+        options?.operationKey &&
+        Array.isArray(existingReversal.appliedOperationKeys) &&
+        existingReversal.appliedOperationKeys.includes(options.operationKey)
+      ) {
+        return { restored: 0 };
+      }
+
       const alreadyRestored = Math.max(0, existingReversal.points);
       const remainingToRestore = Math.max(0, totalRedeemed - alreadyRestored);
       const delta = fraction >= 1 ? remainingToRestore : Math.min(remainingToRestore, requestedPoints);
@@ -233,6 +241,7 @@ export async function restoreLoyaltyPointsForOrder(
         {
           $inc: { points: delta },
           $set: { balanceAfter, reason },
+          ...(options?.operationKey ? { $addToSet: { appliedOperationKeys: options.operationKey } } : {}),
         },
         { session: session || undefined, returnDocument: "after" }
       );
@@ -265,6 +274,7 @@ export async function restoreLoyaltyPointsForOrder(
             balanceAfter,
             status: LoyaltyTransactionStatus.CREDITED,
             reason,
+            ...(options?.operationKey ? { appliedOperationKeys: [options.operationKey] } : {}),
           },
         ],
         { session: session || undefined }
@@ -358,8 +368,8 @@ async function grantEarnTransaction(params: {
 async function hasBlockingReturnRequest(orderId: mongoose.Types.ObjectId): Promise<boolean> {
   const existing = await ReturnRequest.exists({
     orderId,
-    status: { $nin: ["REJECTED", "REJECTED_AFTER_INSPECTION", "CANCELLED"] },
-    $nor: [{ type: "EXCHANGE", status: "COMPLETED" }],
+    status: { $in: ["REQUESTED", "APPROVED", "RECEIVED", "INSPECTING", "ACCEPTED"] },
+    $nor: [{ requestType: "EXCHANGE", status: "COMPLETED" }],
   });
   return Boolean(existing);
 }
@@ -474,7 +484,7 @@ export async function creditLoyaltyForOrder(
 export async function clawbackEarnedLoyaltyForOrder(
   orderId: mongoose.Types.ObjectId | string,
   reason = "Order returned / refunded",
-  options?: { proportionalFraction?: number }
+  options?: { proportionalFraction?: number; operationKey?: string }
 ): Promise<{ customerClawedBack: number; influencerClawedBack: number }> {
   const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
   const fraction =
@@ -510,6 +520,15 @@ export async function clawbackEarnedLoyaltyForOrder(
         source: LoyaltyTransactionSource.RETURN_CLAWBACK,
       }).session(session || null);
 
+      if (
+        options?.operationKey &&
+        existingClawback &&
+        Array.isArray(existingClawback.appliedOperationKeys) &&
+        existingClawback.appliedOperationKeys.includes(options.operationKey)
+      ) {
+        continue;
+      }
+
       const alreadyClawed = existingClawback ? Math.abs(existingClawback.points) : 0;
       const remainingToClaw = Math.max(0, earnRow.points - alreadyClawed);
       const delta = fraction >= 1 ? remainingToClaw : Math.min(remainingToClaw, targetClawback);
@@ -524,6 +543,7 @@ export async function clawbackEarnedLoyaltyForOrder(
           {
             $inc: { points: -delta },
             $set: { balanceAfter, reason },
+            ...(options?.operationKey ? { $addToSet: { appliedOperationKeys: options.operationKey } } : {}),
           },
           { session: session || undefined, returnDocument: "after" }
         );
@@ -544,6 +564,7 @@ export async function clawbackEarnedLoyaltyForOrder(
                 balanceAfter,
                 status: LoyaltyTransactionStatus.CREDITED,
                 reason,
+                ...(options?.operationKey ? { appliedOperationKeys: [options.operationKey] } : {}),
               },
             ],
             { session: session || undefined }

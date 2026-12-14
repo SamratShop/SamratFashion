@@ -1901,7 +1901,8 @@ async function settleLoyaltyOnRefundSettlement(
   refundAmount: number,
   refundedAfterThisSettlement: number,
   reason: string,
-  session: mongoose.ClientSession | null
+  session: mongoose.ClientSession | null,
+  operationKey?: string
 ): Promise<void> {
   try {
     const order = await Order.findById(orderId)
@@ -1929,6 +1930,7 @@ async function settleLoyaltyOnRefundSettlement(
     if (usedPoints > 0) {
       await restoreLoyaltyPointsForOrder(order._id, reason, {
         proportionalFraction: restoreFraction,
+        operationKey,
       }).catch((err: unknown) => {
         console.error(`[REFUND-SETTLEMENT] Failed to restore loyalty points for order ${order._id}:`, err);
       });
@@ -1936,6 +1938,7 @@ async function settleLoyaltyOnRefundSettlement(
 
     await clawbackEarnedLoyaltyForOrder(order._id, reason, {
       proportionalFraction: clawbackFraction,
+      operationKey,
     }).catch((err: unknown) => {
       console.error(`[REFUND-SETTLEMENT] Failed to claw back earned loyalty points for order ${order._id}:`, err);
     });
@@ -2377,7 +2380,8 @@ export async function applyProviderRefundSettlement({
       amount,
       updatedPayment.refundedAmount || amount,
       refund.reason || `Refund ${rId}`,
-      session
+      session,
+      refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${rId}`
     );
     return {
       success: true,
@@ -2474,7 +2478,8 @@ export async function applyProviderRefundSettlement({
             amount,
             linkedUpdate.refundedAmount || amount,
             refund.reason || `Refund ${rId}`,
-            session
+            session,
+            refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${rId}`
           );
           return {
             success: true,
@@ -2528,7 +2533,8 @@ export async function applyProviderRefundSettlement({
             amount,
             linkedConflictUpdate.refundedAmount || amount,
             refund.reason || `Refund ${rId}`,
-            session
+            session,
+            refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${rId}`
           );
           return {
             success: true,

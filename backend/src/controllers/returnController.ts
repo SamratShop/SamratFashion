@@ -707,12 +707,13 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     }
     const restoreFraction = initialSubPaise > 0 ? Math.min(1, returnSubPaise / initialSubPaise) : 1;
     const clawbackFraction = effectiveSubPaise > 0 ? Math.min(1, returnSubPaise / effectiveSubPaise) : 1;
+    const operationKey = `RETURN-${claimedReturn!._id}`;
     const { restoreLoyaltyPointsForOrder, clawbackEarnedLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-    if ((order.loyaltyPointsUsed || 0) > 0) {
+    if (!isExchange && (order.loyaltyPointsUsed || 0) > 0) {
       await restoreLoyaltyPointsForOrder(
         order._id,
         `Return Request ${claimedReturn!._id}`,
-        { proportionalFraction: restoreFraction }
+        { proportionalFraction: restoreFraction, operationKey }
       ).catch((err: unknown) => {
         console.error(`[RETURN] Failed to restore loyalty points for order ${order._id}:`, err);
       });
@@ -720,7 +721,7 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     await clawbackEarnedLoyaltyForOrder(
       order._id,
       `Return Request ${claimedReturn!._id}`,
-      { proportionalFraction: clawbackFraction }
+      { proportionalFraction: clawbackFraction, operationKey }
     ).catch((err: unknown) => {
       console.error(`[RETURN] Failed to claw back earned loyalty points for order ${order._id}:`, err);
     });
@@ -894,9 +895,13 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
   }
 
   // PROCESSED and PENDING refunds are handled by applyProviderRefundSettlement;
-  // zero-refund returns settle loyalty directly here.
+  // zero-refund returns settle loyalty directly and complete immediately.
   if (!refund && calculatedRefund === 0) {
     await runReturnLoyaltySettlement();
+    claimedReturn.refundStatus = 'PROCESSED';
+    claimedReturn.status = 'COMPLETED';
+    claimedReturn.completedAt = new Date();
+    await claimedReturn.save();
   }
 
   // N-M13: Issue tax credit note if invoice exists and refund is processed
@@ -933,7 +938,7 @@ export const acceptReturn = catchAsync(async (req: AuthRequest, res: Response) =
     action: 'ADMIN_RETURN_ACCEPTED',
     entityType: 'RETURN',
     entityId: returnRequest._id,
-    metadata: { refundId: refund._id, amount: calculatedRefund }
+    metadata: { refundId: refund?._id, amount: calculatedRefund }
   });
 
   res.status(200).json({ success: true, data: claimedReturn });
@@ -1143,6 +1148,14 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     heightCm: Math.round(h * 10) / 10
   };
 
+  if (enableQc && !courierId) {
+    throw new AppError(
+      'A Reverse QC-capable courier must be selected when QC is enabled.',
+      400,
+      'COURIER_REQUIRED_FOR_QC'
+    );
+  }
+
   if (enableQc && courierId) {
     const rateResult = await nimbusPostLogisticsProvider.getReverseRates({
       customerPostalCode: String(addr.postalCode),
@@ -1171,85 +1184,123 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
   const forwardShipment = await Shipment.findOne({ orderId: order._id });
   const parentNimbusOrderId = forwardShipment?.provider === 'nimbuspost' ? forwardShipment.providerShipmentId : undefined;
 
-  const reverseRes = await nimbusPostLogisticsProvider.createReverseShipment({
-    returnRequestId: returnRequest._id.toString(),
-    orderId: order._id.toString(),
-    orderNumber: order.orderNumber,
-    parentNimbusOrderId,
-    courierId: courierId || undefined,
-    enableQc: Boolean(enableQc),
-    returnReason: returnReason || returnRequest.items[0]?.reason || 'wrong_item',
-    returnReasonNote: returnReasonNote || returnRequest.customerNote || 'Customer return',
-    pickupAddress: addr,
-    items: returnRequest.items.map(item => {
-      const orderItem = order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
-      const prodDoc = productMap.get(item.productId.toString());
-      const variantDoc = prodDoc?.variants?.find((v: any) => v._id?.toString() === item.variantId.toString());
-      const combinedImages = Array.from(
-        new Set(
-          [
-            orderItem?.productImage,
-            ...(Array.isArray(variantDoc?.images) ? variantDoc.images : []),
-            ...(Array.isArray(prodDoc?.images) ? prodDoc.images : []),
-          ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
-        )
-      ).slice(0, 4);
-
-      return {
-        productName: orderItem?.productName || 'Returned Apparel',
-        quantity: item.quantity,
-        unitPrice: orderItem?.unitPrice || 0,
-        sku: (orderItem as any)?.sku || 'SKU-RETURN',
-        productImage: orderItem?.productImage || combinedImages[0],
-        productImages: combinedImages,
-        brand: 'Virasat Club',
-        color: orderItem?.selectedColor || undefined,
-        size: orderItem?.selectedSize || undefined,
-        serialNo: (orderItem as any)?.serialNo || (orderItem as any)?.serial_no || undefined,
-        imei: (orderItem as any)?.imei || undefined,
-      };
-    }),
-    packageDetails: pkg
-  });
-
   const warehousePostalCode = (process.env.ORIGIN_POSTAL_CODE || '229402').trim();
+  const warehouseAddress = {
+    address: 'Samrat family showroom , Pichhwara chauraha , Bindaganj Road, jagatpur',
+    city: 'Rae Bareli',
+    state: 'Uttar Pradesh',
+    postalCode: warehousePostalCode,
+    country: 'India'
+  };
 
-  const reverseShipment = await ReverseShipment.create({
-    returnRequestId: returnRequest._id,
-    orderId: order._id,
-    userId: order.userId,
-    provider: 'nimbuspost',
-    providerOrderId: reverseRes.providerOrderId,
-    awbNumber: reverseRes.awbNumber,
-    carrier: reverseRes.carrier,
-    courierId: reverseRes.courierId,
-    pickupAddress: addr,
-    warehouseAddress: {
-      address: 'Samrat family showroom , Pichhwara chauraha , Bindaganj Road, jagatpur',
-      city: 'Rae Bareli',
-      state: 'Uttar Pradesh',
-      postalCode: warehousePostalCode,
-      country: 'India'
-    },
-    packageDetails: pkg,
-    mode: 'NIMBUSPOST',
-    status: 'REVERSE_REQUESTED',
-    trackingUrl: reverseRes.trackingUrl,
-    labelUrl: reverseRes.labelUrl,
-    bookedAt: new Date(),
-    trackingHistory: [
-      {
-        status: 'REVERSE_REQUESTED',
-        location: addr.city,
-        description: `Reverse courier pickup booked via ${reverseRes.carrier} (AWB: ${reverseRes.awbNumber})`,
-        timestamp: new Date(),
-        providerEventId: `rev_init_${reverseRes.awbNumber}`
+  // H-11: Claim-before-book using unique returnRequestId index on ReverseShipment
+  let claimedReverse;
+  try {
+    claimedReverse = await ReverseShipment.create({
+      returnRequestId: returnRequest._id,
+      orderId: order._id,
+      userId: order.userId,
+      provider: 'nimbuspost',
+      awbNumber: `PENDING_${returnRequest._id}`,
+      carrier: 'PENDING',
+      pickupAddress: addr,
+      warehouseAddress,
+      packageDetails: pkg,
+      mode: 'NIMBUSPOST',
+      status: 'PENDING',
+      bookedAt: new Date(),
+      idempotencyKey: idempotencyKey || undefined,
+      createdBy: req.user!.id as any,
+      updatedBy: req.user!.id as any
+    });
+  } catch (claimErr: unknown) {
+    if ((claimErr as { code?: number })?.code === 11000) {
+      const concurrent = await ReverseShipment.findOne({ returnRequestId: returnRequest._id });
+      if (concurrent && concurrent.status !== 'PENDING') {
+        return res.status(200).json({
+          success: true,
+          data: concurrent,
+          message: 'Reverse shipment already booked for this return request.'
+        });
       }
-    ],
-    idempotencyKey: idempotencyKey || undefined,
-    createdBy: req.user!.id as any,
-    updatedBy: req.user!.id as any
-  });
+      throw new AppError('Reverse pickup booking is already in progress for this return request. Please retry shortly.', 409);
+    }
+    throw claimErr;
+  }
+
+  let reverseRes;
+  try {
+    reverseRes = await nimbusPostLogisticsProvider.createReverseShipment({
+      returnRequestId: returnRequest._id.toString(),
+      orderId: order._id.toString(),
+      orderNumber: order.orderNumber,
+      parentNimbusOrderId,
+      courierId: courierId || undefined,
+      enableQc: Boolean(enableQc),
+      returnReason: returnReason || returnRequest.items[0]?.reason || 'wrong_item',
+      returnReasonNote: returnReasonNote || returnRequest.customerNote || 'Customer return',
+      pickupAddress: addr,
+      items: returnRequest.items.map(item => {
+        const orderItem = order.items.find(oi => oi.variantId.toString() === item.variantId.toString());
+        const prodDoc = productMap.get(item.productId.toString());
+        const variantDoc = prodDoc?.variants?.find((v: any) => v._id?.toString() === item.variantId.toString());
+        const combinedImages = Array.from(
+          new Set(
+            [
+              orderItem?.productImage,
+              ...(Array.isArray(variantDoc?.images) ? variantDoc.images : []),
+              ...(Array.isArray(prodDoc?.images) ? prodDoc.images : []),
+            ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+          )
+        ).slice(0, 4);
+
+        return {
+          productName: orderItem?.productName || 'Returned Apparel',
+          quantity: item.quantity,
+          unitPrice: orderItem?.unitPrice || 0,
+          sku: (orderItem as any)?.sku || 'SKU-RETURN',
+          productImage: orderItem?.productImage || combinedImages[0],
+          productImages: combinedImages,
+          brand: 'Virasat Club',
+          color: orderItem?.selectedColor || undefined,
+          size: orderItem?.selectedSize || undefined,
+          serialNo: (orderItem as any)?.serialNo || (orderItem as any)?.serial_no || undefined,
+          imei: (orderItem as any)?.imei || undefined,
+        };
+      }),
+      packageDetails: pkg
+    });
+  } catch (bookErr) {
+    await ReverseShipment.deleteOne({ _id: claimedReverse._id, status: 'PENDING' }).catch(() => {});
+    throw bookErr;
+  }
+
+  const reverseShipment = await ReverseShipment.findOneAndUpdate(
+    { _id: claimedReverse._id },
+    {
+      $set: {
+        providerOrderId: reverseRes.providerOrderId,
+        awbNumber: reverseRes.awbNumber,
+        carrier: reverseRes.carrier,
+        courierId: reverseRes.courierId,
+        status: 'REVERSE_REQUESTED',
+        trackingUrl: reverseRes.trackingUrl,
+        labelUrl: reverseRes.labelUrl,
+        bookedAt: new Date(),
+        trackingHistory: [
+          {
+            status: 'REVERSE_REQUESTED',
+            location: addr.city,
+            description: `Reverse courier pickup booked via ${reverseRes.carrier} (AWB: ${reverseRes.awbNumber})`,
+            timestamp: new Date(),
+            providerEventId: `rev_init_${reverseRes.awbNumber}`
+          }
+        ],
+        updatedBy: req.user!.id as any
+      }
+    },
+    { returnDocument: 'after' }
+  ) || claimedReverse;
 
   returnRequest.reverseShipmentId = reverseShipment._id as any;
   returnRequest.returnShippingMethod = 'NIMBUSPOST_REVERSE';
@@ -1312,9 +1363,28 @@ export const manualReturnShipping = catchAsync(async (req: AuthRequest, res: Res
   const order = await Order.findById(returnRequest.orderId);
   if (!order) throw new AppError('Associated order not found', 404);
 
+  const existingReverse = await ReverseShipment.findOne({ returnRequestId: returnRequest._id });
+  if (
+    existingReverse &&
+    existingReverse.provider === 'nimbuspost' &&
+    !['CANCELLED', 'DELIVERED_TO_WAREHOUSE', 'FAILED'].includes(existingReverse.status)
+  ) {
+    throw new AppError(
+      'Cannot overwrite an active NimbusPost reverse shipment with manual shipping. Cancel the NimbusPost shipment first.',
+      409,
+      'ACTIVE_PROVIDER_SHIPMENT_EXISTS'
+    );
+  }
+
   const reverseShipment = await ReverseShipment.findOneAndUpdate(
     { returnRequestId: returnRequest._id },
     {
+      $unset: {
+        providerOrderId: '',
+        courierId: '',
+        trackingUrl: '',
+        labelUrl: '',
+      },
       $set: {
         returnRequestId: returnRequest._id,
         orderId: order._id,
