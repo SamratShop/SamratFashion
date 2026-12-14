@@ -347,7 +347,7 @@ async function grantEarnTransaction(params: {
 
     await User.updateOne(
       { _id: params.userId },
-      { $set: { loyaltyPointsBalance: balanceAfter } },
+      { $set: { loyaltyPointsBalance: Math.max(0, balanceAfter) } },
       { session: session || undefined }
     );
 
@@ -560,7 +560,7 @@ export async function clawbackEarnedLoyaltyForOrder(
 
       await User.updateOne(
         { _id: earnRow.userId },
-        { $set: { loyaltyPointsBalance: balanceAfter } },
+        { $set: { loyaltyPointsBalance: Math.max(0, balanceAfter) } },
         { session: session || undefined }
       );
 
@@ -580,35 +580,61 @@ export async function clawbackEarnedLoyaltyForOrder(
  */
 export async function reconcilePendingLoyaltyBatch(limit = 25): Promise<number> {
   const cutoff = new Date(Date.now() - getReturnWindowDays() * DAY_MS);
-  const creditedRows = await LoyaltyTransaction.find({
-    type: LoyaltyTransactionType.EARN,
-    source: LoyaltyTransactionSource.ORDER_PURCHASE,
-    orderId: { $exists: true },
-  })
-    .select("orderId")
-    .lean();
-  const creditedOrderIds = creditedRows.map((r) => r.orderId).filter(Boolean);
-
-  const candidateOrders = await Order.find({
-    status: "DELIVERED",
-    paymentStatus: "PAID",
-    deliveredAt: { $lte: cutoff },
-    ...(creditedOrderIds.length > 0 ? { _id: { $nin: creditedOrderIds } } : {}),
-  } as any)
-    .select("_id")
-    .sort({ deliveredAt: 1 })
-    .limit(limit)
-    .lean();
-
+  const scanBatchSize = Math.max(limit * 2, 50);
+  const maxScans = 10;
   let creditedOrders = 0;
-  for (const ord of candidateOrders) {
-    const res = await creditLoyaltyForOrder(ord._id).catch((err) => {
-      console.error(`[LOYALTY] Batch reconcile failed for order ${ord._id}:`, err);
-      return { customerCredited: 0, influencerCredited: 0 };
-    });
-    if (res.customerCredited > 0 || res.influencerCredited > 0) {
-      creditedOrders++;
+  let lastDeliveredAt: Date | null = null;
+  let lastId: mongoose.Types.ObjectId | null = null;
+
+  for (let pass = 0; pass < maxScans && creditedOrders < limit; pass++) {
+    const cursorFilter: Record<string, unknown> =
+      lastDeliveredAt && lastId
+        ? {
+            $or: [
+              { deliveredAt: { $gt: lastDeliveredAt, $lte: cutoff } },
+              { deliveredAt: lastDeliveredAt, _id: { $gt: lastId } },
+            ],
+          }
+        : { deliveredAt: { $lte: cutoff } };
+
+    const batch = await Order.find({
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      ...cursorFilter,
+    } as any)
+      .select("_id deliveredAt")
+      .sort({ deliveredAt: 1, _id: 1 })
+      .limit(scanBatchSize)
+      .lean();
+
+    if (batch.length === 0) break;
+
+    lastDeliveredAt = batch[batch.length - 1].deliveredAt || null;
+    lastId = batch[batch.length - 1]._id as mongoose.Types.ObjectId;
+
+    const batchIds = batch.map((o) => o._id);
+    const existingEarns = await LoyaltyTransaction.find({
+      orderId: { $in: batchIds },
+      type: LoyaltyTransactionType.EARN,
+      source: LoyaltyTransactionSource.ORDER_PURCHASE,
+    })
+      .select("orderId")
+      .lean();
+    const creditedSet = new Set(existingEarns.map((r) => r.orderId?.toString()).filter(Boolean));
+
+    for (const ord of batch) {
+      if (creditedSet.has(ord._id.toString())) continue;
+      const res = await creditLoyaltyForOrder(ord._id).catch((err) => {
+        console.error(`[LOYALTY] Batch reconcile failed for order ${ord._id}:`, err);
+        return { customerCredited: 0, influencerCredited: 0 };
+      });
+      if (res.customerCredited > 0 || res.influencerCredited > 0) {
+        creditedOrders++;
+        if (creditedOrders >= limit) break;
+      }
     }
+
+    if (batch.length < scanBatchSize) break;
   }
   return creditedOrders;
 }
@@ -866,11 +892,21 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
       status = "CREDITED";
     } else {
       const blockedByReturn = blockingReturnOrderIds.has(ord._id.toString());
-      if (!blockedByReturn && coupon.influencerRewardType && coupon.influencerRewardValue) {
+      const rewardType = (ord as any).influencerRewardType ?? coupon.influencerRewardType;
+      const rewardValue =
+        typeof (ord as any).influencerRewardValue === "number" && (ord as any).influencerRewardValue > 0
+          ? (ord as any).influencerRewardValue
+          : coupon.influencerRewardValue;
+      if (!blockedByReturn && rewardType && rewardValue) {
+        const effSub = (ord as any).initialSubtotal !== undefined && (ord as any).initialSubtotal > 0 ? (ord as any).initialSubtotal : ((ord as any).subtotal || 0);
+        const effDisc = (ord as any).initialDiscount !== undefined ? (ord as any).initialDiscount : ((ord as any).discount || 0);
+        const effPts = (ord as any).initialLoyaltyPointsUsed !== undefined ? (ord as any).initialLoyaltyPointsUsed : ((ord as any).loyaltyPointsUsed || 0);
+        const cancelledVal = ((ord as any).items || []).reduce((s: number, it: any) => s + (it.cancelledValue || 0), 0);
+        const earnBase = Math.max(0, effSub - effDisc - effPts - cancelledVal);
         pointsEarned =
-          coupon.influencerRewardType === DiscountType.PERCENTAGE
-            ? Math.floor(Math.max(0, ord.total) * (Math.min(100, Math.max(0, coupon.influencerRewardValue)) / 100))
-            : Math.floor(coupon.influencerRewardValue);
+          rewardType === DiscountType.PERCENTAGE
+            ? Math.floor(earnBase * (Math.min(100, Math.max(0, rewardValue)) / 100))
+            : Math.floor(rewardValue);
         pendingPoints += pointsEarned;
       }
       status = "PENDING";

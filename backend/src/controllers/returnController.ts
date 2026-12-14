@@ -311,14 +311,48 @@ export const cancelReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
 export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
-  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 100));
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
   const skip = (page - 1) * limit;
-  const returns = await ReturnRequest.find()
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit)
-    .populate('userId', 'name email');
-  res.status(200).json({ success: true, data: returns });
+
+  const filter: Record<string, unknown> = {};
+  const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+  if (rawStatus) {
+    filter.status = rawStatus;
+  }
+
+  const [returns, total, statusAgg] = await Promise.all([
+    ReturnRequest.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('userId', 'name email'),
+    ReturnRequest.countDocuments(filter),
+    ReturnRequest.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const byStatus = new Map<string, number>(statusAgg.map((row: any) => [String(row._id), Number(row.count)]));
+  const allTotal = Array.from(byStatus.values()).reduce((s, c) => s + c, 0);
+  const counts = {
+    total: allTotal,
+    pending: (byStatus.get('REQUESTED') || 0) + (byStatus.get('INSPECTING') || 0),
+    approved: (byStatus.get('APPROVED') || 0) + (byStatus.get('RECEIVED') || 0),
+    completed: byStatus.get('COMPLETED') || 0,
+    rejected: byStatus.get('REJECTED') || 0,
+  };
+
+  res.status(200).json({
+    success: true,
+    data: returns,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    },
+    counts,
+  });
 });
 
 export const getAdminReturnById = catchAsync(async (req: AuthRequest, res: Response) => {

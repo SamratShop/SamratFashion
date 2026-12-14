@@ -75,7 +75,6 @@ const loyaltyTransactionSchema = new Schema<ILoyaltyTransaction>(
     balanceAfter: {
       type: Number,
       required: true,
-      min: 0,
       validate: {
         validator: Number.isInteger,
         message: "Balance after must be a whole number",

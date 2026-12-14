@@ -26,6 +26,9 @@ export default function AdminReturnsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [statusOpen, setStatusOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [serverCounts, setServerCounts] = useState<{ total: number; pending: number; approved: number; completed: number; rejected: number } | null>(null);
   const [unreadCutoff, setUnreadCutoff] = useState<string | null | undefined>(undefined);
   const markedSeenRef = useRef(false);
 
@@ -41,15 +44,19 @@ export default function AdminReturnsPage() {
   const fetchReturns = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get("/admin/returns");
+      const params = new URLSearchParams({ page: String(page), limit: "20" });
+      if (statusFilter) params.set("status", statusFilter);
+      const res = await api.get(`/admin/returns?${params.toString()}`);
       setReturns(res.data.data || []);
+      setTotalPages(Math.max(1, res.data?.pagination?.pages || 1));
+      if (res.data?.counts) setServerCounts(res.data.counts);
       setError("");
     } catch (err: any) {
       setError("Failed to load returns");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, statusFilter]);
 
   useEffect(() => {
     fetchReturns();
@@ -76,8 +83,8 @@ export default function AdminReturnsPage() {
     return matchesSearch && matchesStatus;
   });
 
-  // KPI counts
-  const kpis = {
+  // KPI counts (server-provided across all pages)
+  const kpis = serverCounts || {
     total: returns.length,
     pending: returns.filter((r) => ["REQUESTED", "INSPECTING"].includes(r.status)).length,
     approved: returns.filter((r) => ["APPROVED", "RECEIVED"].includes(r.status)).length,
@@ -169,6 +176,7 @@ export default function AdminReturnsPage() {
                     }`}
                     onClick={() => {
                       setStatusFilter(s);
+                      setPage(1);
                       setStatusOpen(false);
                     }}
                   >
@@ -389,6 +397,32 @@ export default function AdminReturnsPage() {
           </table>
         </div>
       </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-4 py-3 bg-surface-container-lowest border border-outline-variant/20 rounded-xl mt-2">
+          <span className="text-xs text-on-surface-variant">
+            Page {page} of {totalPages}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 text-xs font-semibold border border-outline-variant rounded-lg disabled:opacity-40 cursor-pointer"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="px-3 py-1.5 text-xs font-semibold border border-outline-variant rounded-lg disabled:opacity-40 cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="h-8" />
     </div>

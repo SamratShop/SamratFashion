@@ -121,7 +121,7 @@ interface Product {
 const isVariantAvailable = (v?: Variant | null): boolean => {
   if (!v) return false;
   if (v.isAvailable === false) return false;
-  if (typeof v.stock !== "number" || v.stock <= 0) return false;
+  if (typeof v.stock === "number" && v.stock <= 0) return false;
   return true;
 };
 
@@ -1195,7 +1195,7 @@ export function PDPClient({
               );
             })}
           </div>
-          {selectedVariant && selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10 && (
+          {selectedVariant && isVariantAvailable(selectedVariant) && ((selectedVariant as Variant & { isLowStock?: boolean }).isLowStock || (selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10)) && (
             <p className="text-amber-700 font-sans text-xs font-semibold">
               ONLY A FEW LEFT IN STOCK
             </p>
