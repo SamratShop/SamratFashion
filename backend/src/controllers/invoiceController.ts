@@ -152,9 +152,16 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
       : order.paymentStatus === 'FAILED'
       ? 'FAILED'
       : 'PENDING';
+  const origSubtotal = order.initialSubtotal !== undefined && order.initialSubtotal > 0 ? order.initialSubtotal : order.subtotal;
+  const origDiscount = order.initialDiscount !== undefined ? order.initialDiscount : order.discount;
+  const origShipping = order.initialShipping !== undefined ? order.initialShipping : order.shipping;
+  const origTotal = order.initialTotal !== undefined && order.initialTotal > 0 ? order.initialTotal : order.total;
+
   const amountReceived =
-    order.paymentStatus === 'PAID' || order.paymentStatus === 'REFUNDED' ? order.total : 0;
-  const amountOutstanding = Math.max(0, order.total - amountReceived);
+    order.paymentStatus === 'PAID' || order.paymentStatus === 'REFUNDED'
+      ? (payment?.amount ?? origTotal)
+      : 0;
+  const amountOutstanding = Math.max(0, origTotal - amountReceived);
 
   const newInvoice = new Invoice({
     invoiceNumber,
@@ -270,18 +277,18 @@ export async function getOrCreateInvoiceForOrder(orderId: string): Promise<IInvo
         }
       : undefined,
     compositionLiabilityWorking: gstSummary?.compositionLiabilityWorking ?? 0,
-    subtotal: order.subtotal,
-    discount: order.discount,
-    shipping: order.shipping,
+    subtotal: origSubtotal,
+    discount: origDiscount,
+    shipping: origShipping,
     tax: gstSummary && documentType === 'TAX_INVOICE' ? gstSummary.totalGst : order.tax,
-    total: order.total,
+    total: origTotal,
     currency: order.currency || 'INR',
     paymentSnapshot: {
       provider: paymentProvider,
       method: paymentMethodLabel,
       status: order.paymentStatus,
       collectionStatus,
-      amount: order.total,
+      amount: origTotal,
       amountReceived,
       amountOutstanding,
       referenceId: payment?.razorpayPaymentId || payment?.manualReferenceId,

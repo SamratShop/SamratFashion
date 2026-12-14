@@ -427,19 +427,35 @@ export async function processSupportedWebhookEvent(
       };
     }
 
+    const expectedPaise = Math.round((attempt.amount || 0) * 100);
+    const entityPaise =
+      typeof paymentEntity.amount === 'number' && Number.isFinite(paymentEntity.amount) && paymentEntity.amount > 0
+        ? Math.round(paymentEntity.amount)
+        : expectedPaise;
+
+    if (gatewayCurrency !== 'INR' || expectedPaise <= 0 || entityPaise !== expectedPaise) {
+      return {
+        outcome: 'RECONCILIATION_REQUIRED',
+        reason: `Authorized payment amount/currency mismatch (${gatewayCurrency} ${entityPaise} vs expected INR ${expectedPaise})`,
+      };
+    }
+
+    const orderForAuth = await Order.findById(attempt.orderId).select('status').lean();
+    if (!orderForAuth || orderForAuth.status === 'CANCELLED' || orderForAuth.status === 'EXPIRED') {
+      return {
+        outcome: 'IGNORED',
+        reason: `Skipped auto-capture for closed order ${attempt.orderId} (${orderForAuth?.status || 'NOT_FOUND'})`,
+      };
+    }
+
     const paymentDoc = await Payment.findById(attempt.paymentId);
     if (paymentDoc && paymentDoc.status === 'PENDING') {
       paymentDoc.status = 'AUTHORIZED';
       await paymentDoc.save();
     }
 
-    const amountInPaise =
-      typeof paymentEntity.amount === 'number' && Number.isFinite(paymentEntity.amount) && paymentEntity.amount > 0
-        ? Math.round(paymentEntity.amount)
-        : Math.round((attempt.amount || 0) * 100);
-
     try {
-      await razorpayProvider.capturePayment(gatewayPaymentId, amountInPaise, gatewayCurrency);
+      await razorpayProvider.capturePayment(gatewayPaymentId, expectedPaise, gatewayCurrency);
     } catch (capErr: unknown) {
       const msg = capErr instanceof Error ? capErr.message : String(capErr);
       return {
@@ -449,10 +465,10 @@ export async function processSupportedWebhookEvent(
     }
 
     const result = await processPaymentSuccess(gatewayOrderId, gatewayPaymentId);
-    if (!result) {
+    if (!result || !result.success) {
       return {
         outcome: 'RETRYABLE',
-        reason: `No matching payment record found for authorized order ${gatewayOrderId}`,
+        reason: result?.reason || `Settlement did not succeed for authorized order ${gatewayOrderId}`,
       };
     }
     return { outcome: 'PROCESSED' };

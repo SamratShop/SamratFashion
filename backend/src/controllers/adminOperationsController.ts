@@ -1474,10 +1474,13 @@ export const retryAdminWebhook = async (req: Request, res: Response, next: NextF
         });
       }
 
-      // If live payment is captured or authorized: route into reconcile path
+      // Only captured INR payments may be reconciled as paid
       const targetOrderId = razorpayOrderId || (typeof livePayment?.order_id === 'string' ? livePayment.order_id : '');
+      const isCapturedInr =
+        livePayment?.status === 'captured' &&
+        (!livePayment?.currency || String(livePayment.currency).toUpperCase() === 'INR');
       let reconcileResult: ProcessPaymentSuccessResult | null = null;
-      if (targetOrderId) {
+      if (targetOrderId && isCapturedInr) {
         try {
           reconcileResult = await processPaymentSuccess(targetOrderId, razorpayPaymentId);
         } catch {

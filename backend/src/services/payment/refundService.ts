@@ -2784,14 +2784,33 @@ export const createInternalRefund = async ({
         if (!isCallerOwnedSession) {
           await session.endSession().catch(() => {});
         }
+        if (operationId) {
+          const existingOfflineByOp = await Refund.findOne({
+            orderId: order._id,
+            idempotencyKey: operationId,
+          });
+          if (existingOfflineByOp) {
+            return { offlineRefund: existingOfflineByOp };
+          }
+        }
         const remainingRefundable = Math.max(
           0,
-          payment.amount - (payment.refundedAmount || 0) - (payment.pendingRefundAmount || 0)
+          Math.round((payment.amount - (payment.refundedAmount || 0) - (payment.pendingRefundAmount || 0)) * 100) / 100
         );
-        const offlineRefundAmount =
-          typeof amount === 'number' && Number.isFinite(amount) && amount > 0
-            ? Math.min(Math.round(amount), remainingRefundable)
-            : remainingRefundable;
+        let offlineRefundAmount: number;
+        if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0) {
+          const roundedPaiseAmount = Math.round(amount * 100) / 100;
+          if (roundedPaiseAmount > remainingRefundable) {
+            throw new AppError(
+              `Requested refund amount (₹${roundedPaiseAmount}) exceeds remaining refundable balance (₹${remainingRefundable}).`,
+              400,
+              'REFUND_EXCEEDS_REMAINING'
+            );
+          }
+          offlineRefundAmount = roundedPaiseAmount;
+        } else {
+          offlineRefundAmount = remainingRefundable;
+        }
 
         if (offlineRefundAmount <= 0) {
           throw new AppError('No refundable balance remaining for this offline-paid order', 400);
@@ -2835,6 +2854,7 @@ export const createInternalRefund = async ({
             paymentId: payment._id,
             userId: order.userId,
             returnId: returnId ? new mongoose.Types.ObjectId(returnId) : undefined,
+            idempotencyKey: operationId || undefined,
             amount: offlineRefundAmount,
             currency: payment.currency || 'INR',
             status: alreadyPaid ? 'PROCESSED' : 'PENDING',
@@ -2862,20 +2882,37 @@ export const createInternalRefund = async ({
           throw saveErr;
         }
 
-        if (alreadyPaid) {
-          payment.refundedAmount = (payment.refundedAmount || 0) + offlineRefundAmount;
-          if (payment.refundedAmount >= payment.amount) {
-            payment.status = 'REFUNDED';
+        // Atomic $expr reservation/deduction guard so concurrent offline refunds cannot exceed payment.amount
+        const atomicPaymentUpdate = await Payment.findOneAndUpdate(
+          {
+            _id: payment._id,
+            $expr: {
+              $lte: [
+                {
+                  $add: [
+                    { $ifNull: ['$refundedAmount', 0] },
+                    { $ifNull: ['$pendingRefundAmount', 0] },
+                    offlineRefundAmount,
+                  ],
+                },
+                '$amount',
+              ],
+            },
+          } as any,
+          alreadyPaid
+            ? { $inc: { refundedAmount: offlineRefundAmount } }
+            : { $inc: { pendingRefundAmount: offlineRefundAmount } },
+          { returnDocument: 'after' }
+        );
+        if (!atomicPaymentUpdate) {
+          await Refund.deleteOne({ _id: offlineRefund._id }).catch(() => {});
+          throw new AppError('Concurrent offline refund exceeded remaining refundable balance.', 409, 'REFUND_EXCEEDS_REMAINING');
+        }
+        if (alreadyPaid && (atomicPaymentUpdate.refundedAmount || 0) >= atomicPaymentUpdate.amount) {
+          await Payment.updateOne({ _id: payment._id }, { $set: { status: 'REFUNDED' } });
+          if (order.paymentStatus === 'PAID') {
+            await Order.updateOne({ _id: order._id, paymentStatus: 'PAID' }, { $set: { paymentStatus: 'REFUNDED' } });
           }
-          await payment.save();
-
-          if (payment.refundedAmount >= payment.amount && order.paymentStatus === 'PAID') {
-            order.paymentStatus = 'REFUNDED';
-            await order.save();
-          }
-        } else {
-          payment.pendingRefundAmount = (payment.pendingRefundAmount || 0) + offlineRefundAmount;
-          await payment.save();
         }
 
         if (returnId) {
