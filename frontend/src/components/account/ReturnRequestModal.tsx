@@ -184,7 +184,7 @@ export function ReturnRequestModal({ order, onClose, onSuccess }: { order: any, 
               return (
               <div key={idx} className="flex gap-3 sm:gap-4 p-3 sm:p-4 border border-outline-variant/20 rounded-lg bg-surface">
                 <div className="w-14 h-[72px] sm:w-16 sm:h-20 bg-surface-container rounded shrink-0 relative overflow-hidden">
-                  <Image src={item.productImage || '/placeholder.png'} alt={item.productName} fill className="object-cover" />
+                  <Image src={item.productImage || '/logo.png'} alt={item.productName} fill className="object-cover" />
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
                   <div>
@@ -228,9 +228,6 @@ export function ReturnRequestModal({ order, onClose, onSuccess }: { order: any, 
                               <option value="DAMAGED">Damaged Item</option>
                               <option value="WRONG_PRODUCT">Wrong Product / Wrong Package</option>
                             </select>
-                            <span className="text-[10px] text-amber-700 font-bold block mt-1">
-                              Custom-printed items can only be returned or exchanged if damaged or wrong product.
-                            </span>
                           </>
                         ) : (
                           <select

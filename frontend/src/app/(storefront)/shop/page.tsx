@@ -63,7 +63,7 @@ export async function generateMetadata({
 
   let title = "Shop Tailored Menswear & Nehru Jackets";
   let description =
-    "Explore tailored Indian menswear, classic 4-pocket Nehru jackets, and coti for festive and formal occasions at Virasat Club. Express Pan-India delivery & secure Razorpay checkout.";
+    "Explore tailored Indian menswear, classic 3-pocket Nehru jackets, and coti for festive and formal occasions at Virasat Club. Express Pan-India delivery & secure Razorpay checkout.";
 
   if (cat) {
     const formattedCat = cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -233,7 +233,7 @@ export default async function ShopPage({
     : "Tailored Menswear & Nehru Jackets";
   const collectionDesc = activeCat
     ? `Shop the latest ${activeCat} collection online at Virasat Club India. Breathable woven fabrics, tailored fits, and fast express shipping.`
-    : "Classic 4-pocket Nehru jackets, coti, and tailored Indian menswear crafted for festive and formal dressing.";
+    : "Classic 3-pocket Nehru jackets, coti, and tailored Indian menswear crafted for festive and formal dressing.";
   const collectionCanonical = activeCat
     ? `/shop?category=${encodeURIComponent(activeCat)}`
     : activeTheme

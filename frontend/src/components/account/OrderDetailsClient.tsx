@@ -854,7 +854,7 @@ export function OrderDetailsClient({ orderId }: { orderId: string }) {
                       className="w-20 h-28 sm:w-24 sm:h-32 bg-surface-container shrink-0 rounded-lg overflow-hidden border border-outline-variant/10 relative block hover:border-on-surface/40 transition-colors"
                       aria-label={`View ${item.productName}`}
                     >
-                      <Image src={item.isCustomized ? (item.customizationSnapshot?.previewImage || '/placeholder.png') : (item.productImage || '/placeholder.png')} alt={item.productName} fill className="object-cover" />
+                      <Image src={item.isCustomized ? (item.customizationSnapshot?.previewImage || '/logo.png') : (item.productImage || '/logo.png')} alt={item.productName} fill className="object-cover" />
                     </Link>
                     <div className="flex-grow flex flex-col justify-between py-0.5 sm:py-1 min-h-0 sm:min-h-[8rem] min-w-0">
                       <div>

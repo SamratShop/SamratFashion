@@ -188,11 +188,13 @@ export function ProductCard({
   };
 
   // Extract unique colors and hex codes for swatches
-  const uniqueColorData = Array.from(
+  const allUniqueColors = Array.from(
     new Map(
       variants?.map((v) => [v.color, v.hexCode || "#e5e5e5"]) || []
     )
-  ).slice(0, autoRotateVariants ? 5 : 3);
+  );
+  const uniqueColorData = allUniqueColors.slice(0, autoRotateVariants ? 5 : 3);
+  const extraColorCount = Math.max(0, allUniqueColors.length - uniqueColorData.length);
 
   const targetUrl = effectiveSelectedColor ? `/shop/${slug}?color=${encodeURIComponent(effectiveSelectedColor)}` : `/shop/${slug}`;
 
@@ -457,6 +459,16 @@ export function ProductCard({
                 </Link>
               );
             })}
+            {extraColorCount > 0 && (
+              <Link
+                href={`/shop/${slug}`}
+                prefetch={false}
+                onClick={(e) => e.stopPropagation()}
+                className="text-[11px] font-sans font-semibold text-on-surface-variant hover:text-on-surface pl-1"
+              >
+                +{extraColorCount} more
+              </Link>
+            )}
           </div>
         )}
       </div>

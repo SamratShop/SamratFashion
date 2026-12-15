@@ -460,7 +460,7 @@ export function OrdersClient() {
                 aria-label={`View ${item.productName}`}
               >
                 <Image
-                  src={item.productImage || "/placeholder.png"}
+                  src={item.productImage || "/logo.png"}
                   alt={item.productName}
                   fill
                   sizes="(max-width: 640px) 64px, 80px"
