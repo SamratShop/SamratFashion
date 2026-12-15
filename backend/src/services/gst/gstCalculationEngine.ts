@@ -304,6 +304,17 @@ export async function calculateOrderGst(
   const confirmed = Boolean(gstConfig?.confirmedByOwnerOrCA);
   const strictRegularConfig = registrationMode === 'REGULAR' && confirmed;
 
+  if (strictRegularConfig) {
+    const supplierGstinCheck = validateGstin(gstConfig?.gstin || '');
+    if (!supplierGstinCheck.valid) {
+      throw new AppError(
+        'Valid supplier GSTIN is required for confirmed REGULAR GST configuration.',
+        500,
+        'INVALID_SUPPLIER_GSTIN'
+      );
+    }
+  }
+
   // Resolve supplier jurisdiction
   const supplierStateCodeRaw =
     gstConfig?.registeredAddress?.stateCode ||

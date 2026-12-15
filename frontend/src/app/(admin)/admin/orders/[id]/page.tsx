@@ -566,12 +566,16 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     setOfflineRefundSubmitting(true);
     try {
       if (offlineRefundModal.action === "settle" && offlineRefundModal.refundId) {
-        await api.post(`/admin/orders/${orderId}/refunds/${offlineRefundModal.refundId}/settle-offline`, {
+        const settleRes = await api.post(`/admin/orders/${orderId}/refunds/${offlineRefundModal.refundId}/settle-offline`, {
           paymentMode: offlineRefundMode,
           referenceId: cleanRef,
           notes: offlineRefundNotes.trim() || undefined,
         });
-        toast.success("Offline refund marked as paid.");
+        if (settleRes.data?.creditNoteError) {
+          toast.error(`Offline refund marked as paid, but credit note failed: ${settleRes.data.creditNoteError}`);
+        } else {
+          toast.success("Offline refund marked as paid.");
+        }
       } else if (offlineRefundModal.action === "issue") {
         const parsedAmount = parseFloat(offlineRefundAmount);
         if (isNaN(parsedAmount) || parsedAmount <= 0 || parsedAmount > (data?.total || 0)) {
@@ -584,7 +588,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
           setOfflineRefundSubmitting(false);
           return;
         }
-        await api.post(
+        const issueRes = await api.post(
           `/admin/orders/${orderId}/refund`,
           {
             amount: parsedAmount,
@@ -598,11 +602,15 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
           },
           { headers: { "Idempotency-Key": crypto.randomUUID() } }
         );
-        toast.success(
-          offlineRefundAlreadyPaid
-            ? `Offline refund of ₹${parsedAmount} recorded as paid.`
-            : `Offline refund of ₹${parsedAmount} recorded as pending payout.`
-        );
+        if (issueRes.data?.creditNoteError) {
+          toast.error(`Offline refund recorded as paid, but credit note failed: ${issueRes.data.creditNoteError}`);
+        } else {
+          toast.success(
+            offlineRefundAlreadyPaid
+              ? `Offline refund of ₹${parsedAmount} recorded as paid.`
+              : `Offline refund of ₹${parsedAmount} recorded as pending payout.`
+          );
+        }
       } else if (offlineRefundModal.action === "cancel") {
         await api.post(
           `/admin/orders/${orderId}/cancel`,
@@ -1141,12 +1149,16 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       setOperationAction("refund");
       setStatusLoading(true);
       try {
-        await api.post(
+        const res = await api.post(
           `/admin/orders/${orderId}/refund`,
           { amount, reason: reason.trim() },
           { headers: { "Idempotency-Key": refundIdempotencyKey } }
         );
-        toast.success(`Refund of ₹${amount} initiated successfully!`);
+        if (res.data?.creditNoteError) {
+          toast.error(res.data?.message || `Refund processed, but credit note failed: ${res.data.creditNoteError}`);
+        } else {
+          toast.success(res.data?.message || `Refund of ₹${amount} initiated successfully!`);
+        }
         await fetchOrder();
       } catch (err: unknown) {
         const e = err as { response?: { data?: { message?: string } } };

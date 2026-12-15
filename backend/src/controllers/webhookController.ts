@@ -10,7 +10,7 @@ import { DuplicateCaptureRefund, IDuplicateCaptureRefund } from '../models/Dupli
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
 import { processPaymentSuccess, clearPaymentReconciliationIfSettled } from '../services/payment/paymentProcessor';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
-import { transitionPaymentReservation, applyProviderRefundSettlement, resolveSettlementPolicy, resolveRefundReservationId, syncReturnRequestWithRefund } from '../services/payment/refundService';
+import { transitionPaymentReservation, applyProviderRefundSettlement, resolveSettlementPolicy, resolveRefundReservationId, syncReturnRequestWithRefund, tryIssueCreditNotePostCommit } from '../services/payment/refundService';
 import { AppError } from '../utils/AppError';
 export interface RefundEntity {
   id: string;
@@ -31,6 +31,7 @@ export type WebhookProcessingOutcome =
 export interface WebhookProcessingResult {
   outcome: WebhookProcessingOutcome;
   reason?: string;
+  postCommitRefund?: IRefund;
 }
 
 async function handleDuplicateCaptureRefundWebhook(
@@ -265,6 +266,9 @@ export const razorpayWebhook = async (req: Request, res: Response): Promise<void
 
   try {
     const result = await processSupportedWebhookEvent(eventType || '', payload);
+    if (result.outcome === 'PROCESSED' && result.postCommitRefund) {
+      await tryIssueCreditNotePostCommit(result.postCommitRefund);
+    }
     if (claimedDocId) {
       if (heartbeat?.hasLostLease()) {
         console.warn(`[WEBHOOK] Worker lost lease ownership for event ${eventId}; aborting terminal update.`);
@@ -427,19 +431,35 @@ export async function processSupportedWebhookEvent(
       };
     }
 
+    const expectedPaise = Math.round((attempt.amount || 0) * 100);
+    const entityPaise =
+      typeof paymentEntity.amount === 'number' && Number.isFinite(paymentEntity.amount) && paymentEntity.amount > 0
+        ? Math.round(paymentEntity.amount)
+        : expectedPaise;
+
+    if (gatewayCurrency !== 'INR' || expectedPaise <= 0 || entityPaise !== expectedPaise) {
+      return {
+        outcome: 'RECONCILIATION_REQUIRED',
+        reason: `Authorized payment amount/currency mismatch (${gatewayCurrency} ${entityPaise} vs expected INR ${expectedPaise})`,
+      };
+    }
+
+    const orderForAuth = await Order.findById(attempt.orderId).select('status').lean();
+    if (!orderForAuth || orderForAuth.status === 'CANCELLED' || orderForAuth.status === 'EXPIRED') {
+      return {
+        outcome: 'IGNORED',
+        reason: `Skipped auto-capture for closed order ${attempt.orderId} (${orderForAuth?.status || 'NOT_FOUND'})`,
+      };
+    }
+
     const paymentDoc = await Payment.findById(attempt.paymentId);
     if (paymentDoc && paymentDoc.status === 'PENDING') {
       paymentDoc.status = 'AUTHORIZED';
       await paymentDoc.save();
     }
 
-    const amountInPaise =
-      typeof paymentEntity.amount === 'number' && Number.isFinite(paymentEntity.amount) && paymentEntity.amount > 0
-        ? Math.round(paymentEntity.amount)
-        : Math.round((attempt.amount || 0) * 100);
-
     try {
-      await razorpayProvider.capturePayment(gatewayPaymentId, amountInPaise, gatewayCurrency);
+      await razorpayProvider.capturePayment(gatewayPaymentId, expectedPaise, gatewayCurrency);
     } catch (capErr: unknown) {
       const msg = capErr instanceof Error ? capErr.message : String(capErr);
       return {
@@ -449,10 +469,10 @@ export async function processSupportedWebhookEvent(
     }
 
     const result = await processPaymentSuccess(gatewayOrderId, gatewayPaymentId);
-    if (!result) {
+    if (!result || !result.success) {
       return {
         outcome: 'RETRYABLE',
-        reason: `No matching payment record found for authorized order ${gatewayOrderId}`,
+        reason: result?.reason || `Settlement did not succeed for authorized order ${gatewayOrderId}`,
       };
     }
     return { outcome: 'PROCESSED' };
@@ -983,6 +1003,9 @@ async function handleRefundProcessedEntity(
         return { outcome: 'RECONCILIATION_REQUIRED', reason: 'Persisted refund identity mismatch after concurrent update' };
       }
     }
+    existingRefund.status = 'PROCESSED';
+    existingRefund.submissionState = 'CONFIRMED';
+    existingRefund.razorpayRefundId = razorpayRefundId;
   }
 
   const settlementReservationId = await resolveRefundReservationId({
@@ -1110,9 +1133,13 @@ async function handleRefundProcessedEntity(
 
   await Refund.updateOne(
     { _id: existingRefund._id },
-    { $set: { accountingSettlementStatus: isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED' } },
+    { $set: { accountingSettlementStatus: isSettled ? (!existingRefund.returnId ? 'PENDING' : 'COMPLETED') : 'RECONCILIATION_REQUIRED' } },
     { session: session || undefined }
   );
+
+  if (isSettled && !existingRefund.returnId && !session) {
+    await tryIssueCreditNotePostCommit(existingRefund);
+  }
 
   if (orderDoc) {
     try {
@@ -1140,7 +1167,10 @@ async function handleRefundProcessedEntity(
     }
   }
 
-  return { outcome: 'PROCESSED' };
+  return {
+    outcome: 'PROCESSED',
+    ...(isSettled && !existingRefund.returnId && session ? { postCommitRefund: existingRefund } : {}),
+  };
 }
 
 async function handleRefundFailedEntity(

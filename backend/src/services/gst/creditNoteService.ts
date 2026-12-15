@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { CreditNote, CreditNoteDocumentType, ICreditNote, generateCreditNoteNumber } from '../../models/CreditNote';
 import { Invoice, IInvoice, IInvoiceItemSnapshot } from '../../models/Invoice';
 import { getIndianFinancialYear } from '../../utils/gstStateCodes';
+import { isTransactionSupported } from '../coupon/couponReservationService';
 
 const toPaise = (n: number | undefined): number => Math.round((Number(n) || 0) * 100);
 const fromPaise = (p: number): number => Number((p / 100).toFixed(2));
@@ -345,13 +346,18 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
   reason?: string;
   session?: mongoose.ClientSession;
 }): Promise<ICreditNote> {
-  const issue = async (session: mongoose.ClientSession): Promise<ICreditNote> => {
-    const existing = await CreditNote.findOne({ operationId: params.operationId }).session(session);
+  const issue = async (session?: mongoose.ClientSession): Promise<ICreditNote> => {
+    const existing = await CreditNote.findOne({
+      $or: [
+        { operationId: params.operationId },
+        ...(params.refundId ? [{ refundId: params.refundId }] : []),
+      ],
+    }).session(session || null);
     if (existing) return existing;
 
-    const invoice = await Invoice.findById(params.invoice._id).session(session);
+    const invoice = await Invoice.findById(params.invoice._id).session(session || null);
     if (!invoice) throw new Error('Original invoice no longer exists for credit-note adjustment.');
-    const previous = await CreditNote.find({ invoiceId: invoice._id, status: 'ISSUED' }).session(session);
+    const previous = await CreditNote.find({ invoiceId: invoice._id, status: 'ISSUED' }).session(session || null);
     const issueDate = new Date();
     const computed = computeCreditNoteTaxFromInvoice(invoice, params.items, params.totalRefundAmount, issueDate, previous);
     assertCumulativeAdjustmentWithinInvoice(invoice, previous, computed, params.totalRefundAmount);
@@ -427,6 +433,14 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
       throw err;
     }
   }
+  if (!isTransactionSupported()) {
+    try {
+      return await issue(undefined);
+    } catch (err) {
+      await recordAccountingException(err);
+      throw err;
+    }
+  }
   const session = await mongoose.startSession();
   try {
     let created!: ICreditNote;
@@ -440,4 +454,128 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
   } finally {
     await session.endSession();
   }
+}
+
+/**
+ * Issues an idempotent Credit Note for any PROCESSED refund (manual, online, or offline)
+ * by proportionally allocating refund.amount across remaining invoice lines and shipping.
+ */
+export async function issueCreditNoteForProcessedRefund(
+  refund: {
+    _id: mongoose.Types.ObjectId;
+    orderId: mongoose.Types.ObjectId;
+    userId: mongoose.Types.ObjectId;
+    amount: number;
+    returnId?: mongoose.Types.ObjectId;
+    reason?: string;
+  },
+  customReason?: string
+): Promise<ICreditNote | null> {
+  const invoice = await Invoice.findOne({ orderId: refund.orderId });
+  if (!invoice) {
+    return null;
+  }
+
+  const existingByRefund = await CreditNote.findOne({ refundId: refund._id });
+  if (existingByRefund) {
+    return existingByRefund;
+  }
+
+  const previous = await CreditNote.find({
+    invoiceId: invoice._id,
+    status: 'ISSUED',
+  }).lean();
+
+  const priorLineStats = (invoiceLineId: string) =>
+    previous.reduce(
+      (acc, note) => {
+        for (const it of note.items || []) {
+          if (it.invoiceLineId === invoiceLineId) {
+            acc.paise += toPaise(it.refundAmount);
+            acc.qty += it.quantity || 0;
+          }
+        }
+        return acc;
+      },
+      { paise: 0, qty: 0 }
+    );
+
+  const lineCapacities = (invoice.itemsSnapshot || []).map((ii) => {
+    const origPaise = toPaise(ii.supplyValue || ii.lineTotal);
+    const prior = ii.invoiceLineId ? priorLineStats(ii.invoiceLineId) : { paise: 0, qty: 0 };
+    return {
+      ii,
+      origPaise,
+      remainingPaise: Math.max(0, origPaise - prior.paise),
+      remainingQty: Math.max(0, (ii.quantity || 0) - prior.qty),
+    };
+  });
+
+  const priorShippingPaise = previous.reduce((sum, note) => sum + toPaise(note.shippingRefundAmount), 0);
+  const remainingShippingPaise = Math.max(0, toPaise(invoice.shipping) - priorShippingPaise);
+  const totalLineRemainingPaise = lineCapacities.reduce((s, c) => s + c.remainingPaise, 0);
+  const totalRemainingCapacity = totalLineRemainingPaise + remainingShippingPaise;
+
+  const refundPaise = toPaise(refund.amount);
+  const shippingBudgetPaise =
+    remainingShippingPaise > 0 && totalRemainingCapacity > 0
+      ? Math.min(remainingShippingPaise, Math.round((refundPaise * remainingShippingPaise) / totalRemainingCapacity))
+      : 0;
+  const lineBudgetPaise = Math.min(totalLineRemainingPaise, Math.max(0, refundPaise - shippingBudgetPaise));
+
+  const lineInputs: CreditNoteLineInput[] = [];
+  if (lineBudgetPaise > 0 && totalLineRemainingPaise > 0) {
+    const nonZero = lineCapacities.filter((c) => c.remainingPaise > 0);
+    const allocations = nonZero.map((cap) =>
+      Math.min(cap.remainingPaise, Math.floor((lineBudgetPaise * cap.remainingPaise) / totalLineRemainingPaise))
+    );
+    let remainder = lineBudgetPaise - allocations.reduce((s, a) => s + a, 0);
+    for (let idx = 0; idx < nonZero.length && remainder > 0; idx++) {
+      const spare = nonZero[idx].remainingPaise - allocations[idx];
+      if (spare > 0) {
+        const add = Math.min(spare, remainder);
+        allocations[idx] += add;
+        remainder -= add;
+      }
+    }
+    for (let idx = 0; idx < nonZero.length; idx++) {
+      const cap = nonZero[idx];
+      const allocPaise = allocations[idx];
+      if (allocPaise > 0) {
+        const qty =
+          allocPaise >= cap.remainingPaise
+            ? cap.remainingQty
+            : Math.min(
+                cap.remainingQty,
+                Math.floor(((cap.ii.quantity || 0) * allocPaise) / Math.max(1, cap.origPaise))
+              );
+        lineInputs.push({
+          invoiceLineId: cap.ii.invoiceLineId,
+          productId: cap.ii.productId,
+          productName: cap.ii.productName,
+          sku: cap.ii.sku,
+          selectedSize: cap.ii.selectedSize,
+          selectedColor: cap.ii.selectedColor,
+          quantity: qty,
+          unitPrice: cap.ii.unitPrice,
+          lineTotal: cap.ii.lineTotal,
+          refundAmount: fromPaise(allocPaise),
+        });
+      }
+    }
+  }
+
+  return createIdempotentCreditNoteFromInvoice({
+    invoice,
+    orderId: refund.orderId,
+    orderNumber: invoice.orderNumber,
+    userId: refund.userId,
+    operationId: `REFUND-${refund._id}`,
+    refundId: refund._id,
+    items: lineInputs,
+    subtotalRefunded: fromPaise(lineBudgetPaise),
+    discountAdjusted: 0,
+    totalRefundAmount: refund.amount,
+    reason: customReason || refund.reason || `Refund #${refund._id}`,
+  });
 }

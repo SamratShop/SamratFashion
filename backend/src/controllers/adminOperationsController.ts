@@ -1487,15 +1487,55 @@ export const retryAdminWebhook = async (req: Request, res: Response, next: NextF
         });
       }
 
-      // If live payment is captured or authorized: route into reconcile path
-      const targetOrderId = razorpayOrderId || (typeof livePayment?.order_id === 'string' ? livePayment.order_id : '');
+      // Only captured INR payments with exact order binding and expected amount may be reconciled as paid
+      const targetOrderId = razorpayOrderId;
+      const liveCurrency = typeof livePayment?.currency === 'string' ? livePayment.currency.trim().toUpperCase() : '';
+      const orderMatches =
+        Boolean(livePayment?.order_id) &&
+        Boolean(targetOrderId) &&
+        String(livePayment?.order_id).trim() === targetOrderId;
+      const isCapturedInr = livePayment?.status === 'captured' && liveCurrency === 'INR' && orderMatches;
+      let amountMatches = false;
+      let mismatchReason = '';
+      if (livePayment?.status === 'captured') {
+        if (!isCapturedInr) {
+          mismatchReason = !orderMatches
+            ? `ORDER_ID_MISMATCH: payment.order_id=${livePayment?.order_id} vs ${targetOrderId}`
+            : `CURRENCY_MISMATCH: currency=${liveCurrency || 'MISSING'}`;
+        } else {
+          const attemptDoc = await PaymentAttempt.findOne({ razorpayOrderId: targetOrderId }).lean();
+          const orderDoc = attemptDoc?.orderId ? await Order.findById(attemptDoc.orderId).select('total').lean() : null;
+          const expectedPaise = Math.round(((attemptDoc?.amount || orderDoc?.total || 0)) * 100);
+          amountMatches = expectedPaise > 0 && Number(livePayment?.amount) === expectedPaise;
+          if (!amountMatches) {
+            mismatchReason = `AMOUNT_MISMATCH: gateway=${livePayment?.amount} vs expected=${expectedPaise}`;
+          }
+        }
+      }
       let reconcileResult: ProcessPaymentSuccessResult | null = null;
-      if (targetOrderId) {
+      if (targetOrderId && isCapturedInr && amountMatches) {
         try {
           reconcileResult = await processPaymentSuccess(targetOrderId, razorpayPaymentId);
         } catch {
           // Reconcile failed
         }
+      } else if (mismatchReason) {
+        await WebhookEvent.updateOne(
+          { _id: claimed._id, status: 'PROCESSING', leaseToken },
+          {
+            $set: {
+              status: 'FAILED',
+              escalationRequired: true,
+              lastError: mismatchReason,
+              processingLockExpiresAt: new Date(0),
+            },
+          }
+        );
+        return res.status(409).json({
+          success: false,
+          code: 'RECONCILIATION_REQUIRED',
+          message: `Payment captured on Razorpay but failed validation (${mismatchReason}). Marked for manual reconciliation.`,
+        });
       }
 
       if (reconcileResult?.success === true) {

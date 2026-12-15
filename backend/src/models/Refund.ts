@@ -25,7 +25,8 @@ export interface IRefund extends Document {
   submittedAt?: Date;
   responseReceivedAt?: Date;
   processedAt?: Date;
-  accountingSettlementStatus?: 'PENDING' | 'COMPLETED' | 'RECONCILIATION_REQUIRED';
+  accountingSettlementStatus?: 'PENDING' | 'COMPLETED' | 'FAILED' | 'RECONCILIATION_REQUIRED';
+  accountingSettlementError?: string;
   submissionClaimToken?: string;
   submissionClaimExpiresAt?: Date;
   nextReconcileAt?: Date;
@@ -72,9 +73,10 @@ const refundSchema = new Schema<IRefund>({
   processedAt: { type: Date },
   accountingSettlementStatus: {
     type: String,
-    enum: ['PENDING', 'COMPLETED', 'RECONCILIATION_REQUIRED'],
+    enum: ['PENDING', 'COMPLETED', 'FAILED', 'RECONCILIATION_REQUIRED'],
     default: 'PENDING'
   },
+  accountingSettlementError: { type: String },
   submissionClaimToken: { type: String },
   submissionClaimExpiresAt: { type: Date },
   nextReconcileAt: { type: Date },
@@ -122,6 +124,18 @@ refundSchema.index(
     partialFilterExpression: {
       refundMode: 'OFFLINE_MANUAL',
       manualReferenceId: { $exists: true, $type: 'string' }
+    }
+  }
+);
+
+// Atomic uniqueness for per-order refund idempotency keys
+refundSchema.index(
+  { orderId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    name: 'uniq_refund_order_idempotency_key',
+    partialFilterExpression: {
+      idempotencyKey: { $exists: true, $type: 'string' }
     }
   }
 );

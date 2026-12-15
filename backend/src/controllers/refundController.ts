@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Refund } from '../models/Refund';
 import { AppError } from '../utils/AppError';
-import { createInternalRefund, reconcileUnknownRefund, settleOfflineRefund } from '../services/payment/refundService';
+import { createInternalRefund, reconcileUnknownRefund, settleOfflineRefund, tryIssueCreditNotePostCommit } from '../services/payment/refundService';
 
 interface AuthRequest extends Request {
   user?: {
@@ -61,17 +61,30 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
       offlineRefundDetails: req.body?.offlineRefundDetails,
     });
 
+    // M-09: Issue idempotent credit note when manual admin refund settles immediately
+    let creditNoteError: string | undefined;
+    if (refund.status === 'PROCESSED' && !refund.returnId) {
+      if (refund.accountingSettlementStatus === 'FAILED') {
+        creditNoteError = refund.accountingSettlementError;
+      } else {
+        creditNoteError = await tryIssueCreditNotePostCommit(refund, reason || `Admin refund #${refund._id}`);
+      }
+    }
+
     const msg =
       refund.refundMode === 'OFFLINE_MANUAL'
         ? refund.status === 'PROCESSED'
-          ? 'Offline refund recorded as paid.'
+          ? creditNoteError
+            ? `Offline refund recorded as paid, but credit note issuance failed: ${creditNoteError}`
+            : 'Offline refund recorded as paid.'
           : 'Offline refund marked as pending manual payout.'
         : 'Refund initiated successfully. Awaiting webhook confirmation.';
 
     res.status(200).json({
       success: true,
       message: msg,
-      data: refund
+      data: refund,
+      ...(creditNoteError ? { creditNoteError } : {}),
     });
 
   } catch (error: any) {
@@ -146,6 +159,15 @@ export const syncOrderRefunds = async (req: AuthRequest, res: Response) => {
     }
 
     const updatedRefunds = await Refund.find({ orderId }).sort({ createdAt: -1 });
+    for (const ref of updatedRefunds) {
+      if (
+        ref.status === 'PROCESSED' &&
+        !ref.returnId &&
+        (ref.accountingSettlementStatus === 'PENDING' || ref.accountingSettlementStatus === 'FAILED')
+      ) {
+        await tryIssueCreditNotePostCommit(ref);
+      }
+    }
     const anyProcessed = results.some((r) => r.status === 'PROCESSED');
     const allProcessed = updatedRefunds.every((r) => r.status === 'PROCESSED');
     const stillProcessing = updatedRefunds.some((r) => ['PROCESSING', 'PENDING'].includes(r.status));
@@ -189,10 +211,14 @@ export const settleOfflineOrderRefund = async (req: AuthRequest, res: Response) 
       actorRole: req.user.role,
     });
 
+    const creditNoteError = updated.accountingSettlementError;
     res.status(200).json({
       success: true,
-      message: 'Offline refund marked as paid.',
+      message: creditNoteError
+        ? `Offline refund marked as paid, but credit note issuance failed: ${creditNoteError}`
+        : 'Offline refund marked as paid.',
       data: updated,
+      ...(creditNoteError ? { creditNoteError } : {}),
     });
   } catch (error: any) {
     const status = error.statusCode || 500;
