@@ -824,7 +824,7 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
 
   if (!shipment) {
     const latest = await Shipment.findById(existing._id);
-    if (latest?.status === 'CANCELLED' && rawIdempotencyKey && latest.cancelIdempotencyKey === rawIdempotencyKey) {
+    if (latest?.status === 'CANCELLED') {
       await revertOrderAndFulfillment(latest.orderId);
       return res.status(200).json({ success: true, data: latest });
     }

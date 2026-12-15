@@ -130,7 +130,7 @@ async function runBatchETests() {
     await cancelShipment(
       {
         params: { id: ord1._id.toString() },
-        headers: { "x-idempotency-key": "BRAND-NEW-CANCEL-KEY" },
+        headers: { "idempotency-key": "BRAND-NEW-CANCEL-KEY" },
         body: { reason: "Retry revert" },
         user: { id: admin._id.toString(), role: UserRole.SUPER_ADMIN },
       } as any,
@@ -228,7 +228,7 @@ async function runBatchETests() {
             widthCm: 25,
             heightCm: 5,
           },
-          headers: { "x-idempotency-key": "BOOK-KEY-1" },
+          headers: { "idempotency-key": "BOOK-KEY-1" },
           user: { id: admin._id.toString(), role: UserRole.SUPER_ADMIN },
         } as any,
         bookRes,
@@ -337,6 +337,109 @@ async function runBatchETests() {
     assert(ord2After?.deliveredAt, "deliveredAt must be set");
     const manAudit = await AuditLog.findOne({ action: "ADMIN_MANUAL_SHIPMENT_DELIVERED", entityId: ord2._id }).lean();
     assert(manAudit, "ADMIN_MANUAL_SHIPMENT_DELIVERED audit log must exist");
+
+    // 4. Concurrent-cancel loser: winner cancels & saves CANCELLED, crashes before revert -> loser with fresh key still reverts & returns 200
+    const ord3 = await Order.create({
+      userId: admin._id,
+      orderNumber: "ORD-BE-003",
+      items: [
+        {
+          productId: prodId,
+          variantId: varId,
+          productName: "Kurta",
+          productImage: "/k.jpg",
+          selectedColor: "Black",
+          selectedSize: "M",
+          quantity: 1,
+          unitPrice: 1000,
+          lineTotal: 1000,
+          sku: "SKU-BE-3",
+        },
+      ],
+      shippingAddress: {
+        fullName: "Test",
+        phone: "9876543210",
+        addressLine1: "123 St",
+        city: "Lucknow",
+        state: "UP",
+        postalCode: "226001",
+      },
+      subtotal: 1000,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 1000,
+      status: "SHIPPED",
+      paymentStatus: "PAID",
+    });
+    await Fulfillment.create({
+      orderId: ord3._id,
+      userId: admin._id,
+      createdBy: admin._id,
+      updatedBy: admin._id,
+      status: FulfillmentStatus.HANDED_OVER,
+      qc: { status: "PASSED" },
+      handedOverAt: new Date(),
+      items: [
+        {
+          orderItemId: (ord3.items[0] as any)._id,
+          productId: prodId,
+          variantId: varId,
+          productName: "Kurta",
+          sku: "SKU-BE-3",
+          selectedSize: "M",
+          selectedColor: "Black",
+          quantityOrdered: 1,
+          quantityPicked: 1,
+          quantityPacked: 1,
+        },
+      ],
+    });
+    await Shipment.create({
+      orderId: ord3._id,
+      userId: admin._id,
+      carrier: "Delhivery",
+      trackingNumber: "AWB-CONC-1",
+      awbNumber: "AWB-CONC-1",
+      provider: "manual",
+      isManualDispatch: true,
+      status: "LABEL_CREATED",
+      createdBy: admin._id,
+      updatedBy: admin._id,
+    });
+    const origFindOneAndUpdate = Shipment.findOneAndUpdate.bind(Shipment);
+    (Shipment as any).findOneAndUpdate = async (filter: any, update: any, opts: any) => {
+      // Simulate winner finishing CANCELLED save between findOne and findOneAndUpdate
+      await Shipment.updateOne(
+        { _id: filter._id },
+        { $set: { status: "CANCELLED", cancelIdempotencyKey: "WINNER-KEY" } }
+      );
+      return origFindOneAndUpdate(filter, update, opts);
+    };
+    const loserRes = makeMockRes();
+    let loserErr: any = null;
+    try {
+      await cancelShipment(
+        {
+          params: { id: ord3._id.toString() },
+          headers: { "idempotency-key": "LOSER-FRESH-KEY" },
+          body: { reason: "Concurrent cancel" },
+          user: { id: admin._id.toString(), role: UserRole.SUPER_ADMIN },
+        } as any,
+        loserRes,
+        (e: any) => {
+          loserErr = e;
+        }
+      );
+    } finally {
+      (Shipment as any).findOneAndUpdate = origFindOneAndUpdate;
+    }
+    assert.strictEqual(loserErr, null, `Concurrent-cancel loser must not 409: ${loserErr?.message}`);
+    assert.strictEqual(loserRes.statusCode, 200);
+    const ord3After = await Order.findById(ord3._id).lean();
+    const ful3After = await Fulfillment.findOne({ orderId: ord3._id }).lean();
+    assert.strictEqual(ord3After?.status, "PROCESSING", "Concurrent-cancel loser must revert Order");
+    assert.strictEqual(ful3After?.status, FulfillmentStatus.READY_TO_SHIP, "Concurrent-cancel loser must revert Fulfillment");
 
     console.log("BATCH_E_RUNTIME_TESTS_PASSED");
   } finally {
