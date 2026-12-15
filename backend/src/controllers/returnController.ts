@@ -351,7 +351,8 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
-      .populate('userId', 'name email'),
+      .populate('userId', 'name email')
+      .populate('orderId', 'orderNumber'),
     ReturnRequest.countDocuments(filter),
     ReturnRequest.aggregate([
       { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -363,14 +364,25 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
   const counts = {
     total: allTotal,
     pending: (byStatus.get('REQUESTED') || 0) + (byStatus.get('INSPECTING') || 0),
-    approved: (byStatus.get('APPROVED') || 0) + (byStatus.get('RECEIVED') || 0),
+    approved: (byStatus.get('APPROVED') || 0) + (byStatus.get('RECEIVED') || 0) + (byStatus.get('ACCEPTED') || 0),
     completed: byStatus.get('COMPLETED') || 0,
     rejected: byStatus.get('REJECTED') || 0,
   };
 
+  const serializedReturns = returns.map((ret) => {
+    const obj = ret.toObject() as any;
+    const popOrder = obj.orderId && typeof obj.orderId === 'object' ? obj.orderId : null;
+    return {
+      ...obj,
+      orderId: popOrder ? String(popOrder._id) : String(obj.orderId || ''),
+      orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
+      createdAt: obj.createdAt || obj.requestedAt || undefined,
+    };
+  });
+
   res.status(200).json({
     success: true,
-    data: returns,
+    data: serializedReturns,
     pagination: {
       page,
       limit,

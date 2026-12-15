@@ -554,7 +554,9 @@ export function ShopCatalogLayout({
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      <h1 className="sr-only">{pageHeading}</h1>
+      <h1 className="font-headline-lg text-xl sm:text-2xl font-bold text-on-surface tracking-[-0.02em] leading-tight">
+        {pageHeading}
+      </h1>
 
       {/* ─── MENSWEAR COLLECTION SHORTCUTS ──────────────────────────── */}
       <nav

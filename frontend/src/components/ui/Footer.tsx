@@ -138,7 +138,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
         </div>
         <div className="col-span-2 md:col-span-12 mt-2 md:mt-8 pt-5 md:pt-6 border-t border-on-secondary-fixed-variant/50 flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4 text-xs text-secondary-fixed-dim text-center md:text-left">
           <p className="font-sans text-xs">
-            &copy; {new Date().getFullYear()} VIRASAT CLUB. ALL RIGHTS RESERVED.
+            {"© "}{new Date().getFullYear()}{" VIRASAT CLUB. ALL RIGHTS RESERVED."}
           </p>
           <div className="flex flex-wrap justify-center md:justify-end gap-x-4 gap-y-2 sm:gap-6 font-sans text-xs">
             <Link href="/support#about" aria-label="About Us — Virasat Club" className="hover:text-white transition-colors">About Us</Link>

@@ -476,20 +476,24 @@ export default function AdminDashboard() {
           const allFetchedOrders: RecentOrder[] = ordersRes.data.data.items || [];
           setRecentOrders(allFetchedOrders.slice(0, 5));
 
-          // Filter orders created today (Asia/Kolkata IST)
-          const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-          const istNow = new Date(Date.now() + IST_OFFSET_MS);
-          const istMidnightUtcMs =
-            Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS;
-          setTodayOrdersList(
-            allFetchedOrders.filter((o) => {
-              const createdMs = new Date(o.createdAt).getTime();
-              return !Number.isNaN(createdMs) && createdMs >= istMidnightUtcMs;
-            })
-          );
+          if (Array.isArray(dashData?.todayOrdersList)) {
+            setTodayOrdersList(dashData.todayOrdersList);
+          } else {
+            // Fallback: Filter orders created today (Asia/Kolkata IST)
+            const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+            const istNow = new Date(Date.now() + IST_OFFSET_MS);
+            const istMidnightUtcMs =
+              Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS;
+            setTodayOrdersList(
+              allFetchedOrders.filter((o) => {
+                const createdMs = new Date(o.createdAt).getTime();
+                return !Number.isNaN(createdMs) && createdMs >= istMidnightUtcMs;
+              })
+            );
+          }
         } else {
           setRecentOrders([]);
-          setTodayOrdersList([]);
+          setTodayOrdersList(Array.isArray(dashData?.todayOrdersList) ? dashData.todayOrdersList : []);
         }
       } catch (err: any) {
         if (active) {
@@ -1167,11 +1171,14 @@ export default function AdminDashboard() {
           <span className="text-xs font-semibold text-on-surface-variant">
             Action Needed
           </span>
-          {chips.length > 0 && (
-            <span className="text-xs font-medium text-on-surface-variant tabular-nums">
-              {chips.length} item{chips.length === 1 ? "" : "s"} {chips.length === 1 ? "requires" : "require"} attention
-            </span>
-          )}
+          {chips.length > 0 && (() => {
+            const totalActionItems = chips.reduce((sum, c) => sum + (c.count || 0), 0);
+            return (
+              <span className="text-xs font-medium text-on-surface-variant tabular-nums">
+                {totalActionItems} item{totalActionItems === 1 ? "" : "s"} {totalActionItems === 1 ? "requires" : "require"} attention
+              </span>
+            );
+          })()}
         </div>
 
         {/* Horizontal scrollable row on mobile (<640px), wrapping on desktop */}
