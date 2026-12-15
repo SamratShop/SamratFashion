@@ -382,7 +382,7 @@ function LoginForm() {
           {authMode === "otp" && whatsappOtpEnabled ? (
             <form onSubmit={handleVerifyOtpLogin} className="space-y-4">
               {apiError && (
-                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
+                <div role="alert" className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
                   {apiError}
                 </div>
               )}
@@ -402,8 +402,9 @@ function LoginForm() {
                     autoComplete="tel-national"
                     placeholder="9876543210"
                     value={otpPhone}
+                    disabled={otpSent}
                     onChange={(e) => setOtpPhone(e.target.value)}
-                    className="flex h-11 w-full rounded-md border border-input bg-background pl-12 pr-3.5 py-2 text-base sm:text-sm ring-offset-background placeholder:text-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex h-11 w-full rounded-md border border-input bg-background pl-12 pr-3.5 py-2 text-base sm:text-sm ring-offset-background placeholder:text-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                   />
                 </div>
               </div>
@@ -486,7 +487,7 @@ function LoginForm() {
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               {apiError && (
-                <div className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
+                <div role="alert" className="p-3 text-sm bg-red-50 text-red-500 border border-red-200 rounded-md">
                   {apiError}
                 </div>
               )}

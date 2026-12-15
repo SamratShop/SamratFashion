@@ -198,7 +198,7 @@ export async function GET() {
 - Category: Contemporary Indian Menswear (Nehru jackets, coti, Modi jackets, tailored ethnic wear)
 - Delivery: Pan-India delivery available across all major pincodes
 - Payment: Prepaid online only via Razorpay (UPI, Credit/Debit Cards, Net Banking, Wallets). Cash on Delivery (COD) is currently unavailable.
-- Shipping: Free express shipping on all orders ₹399 and above
+- Shipping: Free express shipping on orders ₹999 and above (per live store settings)
 - Returns: 7-day easy returns policy
 - Ordering Requirement: Login is required for ordering (no guest checkout)
 - Customer Support: support@virasatclub.com | +91-93691-00487
