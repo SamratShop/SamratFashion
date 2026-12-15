@@ -10,7 +10,8 @@ import { Invoice } from "../models/Invoice";
 import { CreditNote } from "../models/CreditNote";
 import { WebhookEvent } from "../models/WebhookEvent";
 import { issueCreditNoteForProcessedRefund, createIdempotentCreditNoteFromInvoice } from "../services/gst/creditNoteService";
-import { createInternalRefund, tryIssueCreditNotePostCommit } from "../services/payment/refundService";
+import { createInternalRefund, tryIssueCreditNotePostCommit, reconcileOfflineManualRefunds } from "../services/payment/refundService";
+import { processSupportedWebhookEvent } from "../controllers/webhookController";
 import { razorpayProvider } from "../services/payment/RazorpayProvider";
 import { retryAdminWebhook } from "../controllers/adminOperationsController";
 
@@ -534,6 +535,124 @@ async function runBatchFTests() {
     }
     assert.strictEqual(orphanStatus, 409, "Orphan webhook missing livePayment.order_id must return 409");
     assert.strictEqual(orphanBody?.code, "RECONCILIATION_REQUIRED");
+
+    // 4. First refund.processed webhook on a PENDING refund must immediately create a Credit Note (not skip via stale in-memory status)
+    const ordWh = await Order.create({
+      userId: user._id,
+      orderNumber: "ORD-BF-WH-CN",
+      items: [{ productId: prodId, variantId: new mongoose.Types.ObjectId(), productName: "Item", productImage: "/i.jpg", selectedColor: "Blue", selectedSize: "M", quantity: 1, unitPrice: 500, lineTotal: 500, sku: "SKU-WH1" }],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "Uttar Pradesh", postalCode: "226001" },
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 23.8,
+      total: 500,
+      status: "CONFIRMED",
+      paymentStatus: "PAID",
+    });
+    await Invoice.create({
+      invoiceNumber: "INV-BF-WH-CN",
+      documentType: "TAX_INVOICE",
+      financialYear: "2026-27",
+      orderId: ordWh._id,
+      userId: user._id,
+      orderNumber: ordWh.orderNumber,
+      issuedAt: new Date(),
+      supplierSnapshot: { legalName: "Samrat Fashion", gstin: "09AABCU9603R1ZM", registrationMode: "REGULAR", address: "RBL", state: "Uttar Pradesh", stateCode: "09", confirmedByOwnerOrCA: true },
+      placeOfSupply: "Uttar Pradesh",
+      placeOfSupplyStateCode: "09",
+      isInterState: false,
+      isUtgst: false,
+      isB2B: false,
+      customerSnapshot: { name: "Test", email: "batchf@example.com" },
+      shippingAddressSnapshot: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "Uttar Pradesh", postalCode: "226001", country: "India" },
+      billingAddressSnapshot: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "Uttar Pradesh", postalCode: "226001", country: "India" },
+      paymentSnapshot: { provider: "RAZORPAY", status: "PAID", amount: 500, currency: "INR" },
+      itemsSnapshot: [{ invoiceLineId: "LINE-WH1", productId: prodId, productName: "Item", sku: "SKU-WH1", selectedSize: "M", selectedColor: "Blue", quantity: 1, unitPrice: 500, lineTotal: 500, supplyValue: 500, gstRate: 5, taxableValue: 476.2, cgstAmount: 11.9, sgstAmount: 11.9, utgstAmount: 0, igstAmount: 0, cessAmount: 0, totalGst: 23.8 }],
+      taxBreakup: { taxableValue: 476.2, cgst: 11.9, sgst: 11.9, utgst: 0, igst: 0, cess: 0, totalGst: 23.8, shippingTaxable: 0, shippingGst: 0 },
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 23.8,
+      total: 500,
+      currency: "INR",
+    });
+    const payWh = await Payment.create({
+      orderId: ordWh._id,
+      userId: user._id,
+      amount: 500,
+      currency: "INR",
+      status: "CAPTURED",
+      provider: "RAZORPAY",
+      razorpayPaymentId: "pay_wh_cn_1",
+      pendingRefundAmount: 500,
+    });
+    const refWh = await Refund.create({
+      orderId: ordWh._id,
+      paymentId: payWh._id,
+      userId: user._id,
+      amount: 500,
+      currency: "INR",
+      status: "PENDING",
+      razorpayPaymentId: "pay_wh_cn_1",
+      razorpayRefundId: "rfnd_wh_cn_1",
+      initiatedBy: user._id,
+      initiatedByRole: "SUPER_ADMIN",
+      submissionState: "SUBMITTED",
+      accountingSettlementStatus: "PENDING",
+    });
+    await Payment.updateOne(
+      { _id: payWh._id },
+      {
+        $push: {
+          refundReservations: {
+            reservationId: "res_wh_cn_1",
+            refundId: refWh._id,
+            attemptNumber: 1,
+            amount: 500,
+            status: "PENDING",
+            createdAt: new Date(),
+          },
+        },
+      }
+    );
+    const whRes = await processSupportedWebhookEvent("refund.processed", {
+      payload: {
+        refund: {
+          entity: {
+            id: "rfnd_wh_cn_1",
+            payment_id: "pay_wh_cn_1",
+            amount: 50000,
+            currency: "INR",
+            status: "processed",
+            notes: { internal_refund_id: refWh._id.toString() },
+          },
+        },
+      },
+    });
+    assert.strictEqual(whRes.outcome, "PROCESSED", "refund.processed webhook must succeed");
+    const refWhAfter = await Refund.findById(refWh._id).lean();
+    assert.strictEqual(await CreditNote.countDocuments({ refundId: refWh._id }), 1, `First refund.processed webhook must create Credit Note (status=${refWhAfter?.accountingSettlementStatus}, err=${refWhAfter?.accountingSettlementError})`);
+    assert.strictEqual(refWhAfter?.accountingSettlementStatus, "COMPLETED");
+
+    // 5. Stale offline reservation without Refund doc (crash after Payment $inc) -> reconcileOfflineManualRefunds clears locked balance
+    const stalePay = await Payment.create({
+      orderId: new mongoose.Types.ObjectId(),
+      userId: user._id,
+      amount: 500,
+      currency: "INR",
+      status: "CAPTURED",
+      provider: "UPI",
+      isOffline: true,
+      pendingRefundAmount: 300,
+    });
+    await Payment.collection.updateOne(
+      { _id: stalePay._id },
+      { $set: { updatedAt: new Date(Date.now() - 5 * 60 * 1000) } }
+    );
+    await reconcileOfflineManualRefunds();
+    const stalePayAfter = await Payment.findById(stalePay._id).lean();
+    assert.strictEqual(stalePayAfter?.pendingRefundAmount, 0, "Stale offline reservation with 0 Refund docs must be released");
 
     console.log("BATCH_F_RUNTIME_TESTS_PASSED");
   } finally {

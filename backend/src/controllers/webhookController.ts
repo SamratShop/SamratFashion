@@ -1003,6 +1003,9 @@ async function handleRefundProcessedEntity(
         return { outcome: 'RECONCILIATION_REQUIRED', reason: 'Persisted refund identity mismatch after concurrent update' };
       }
     }
+    existingRefund.status = 'PROCESSED';
+    existingRefund.submissionState = 'CONFIRMED';
+    existingRefund.razorpayRefundId = razorpayRefundId;
   }
 
   const settlementReservationId = await resolveRefundReservationId({

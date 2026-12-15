@@ -3891,7 +3891,7 @@ export async function submitRefundToGateway(refundId: string): Promise<IRefund> 
 
       refund.status = 'PROCESSED';
       refund.submissionState = 'CONFIRMED';
-      refund.accountingSettlementStatus = isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED';
+      refund.accountingSettlementStatus = isSettled ? (!refund.returnId ? 'PENDING' : 'COMPLETED') : 'RECONCILIATION_REQUIRED';
       refund.processedAt = new Date();
       await refund.save();
 
@@ -4151,7 +4151,7 @@ export async function reconcileUnknownRefund(
 
   try {
     if (isMockPaymentPermitted() && refund.razorpayPaymentId.startsWith('pay_mock_')) {
-      return await runWithFence(async (session) => {
+      const reconciledEarly = await runWithFence(async (session) => {
         const freshRefund = await Refund.findById(refund._id).session(session || null);
         if (!freshRefund || (freshRefund.status !== 'UNKNOWN' && freshRefund.status !== 'PROCESSING' && freshRefund.status !== 'PENDING')) {
           return freshRefund || refund;
@@ -4193,10 +4193,19 @@ export async function reconcileUnknownRefund(
           returnSyncSuccess = syncRes.success;
         }
         const isSettled = transitionRes.success && paymentDoc && !paymentDoc.reconciliationRequired && returnSyncSuccess;
-        freshRefund.accountingSettlementStatus = isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED';
+        freshRefund.accountingSettlementStatus = isSettled ? (!freshRefund.returnId ? 'PENDING' : 'COMPLETED') : 'RECONCILIATION_REQUIRED';
         await freshRefund.save({ session: session || undefined });
         return freshRefund;
       });
+      if (
+        reconciledEarly.status === 'PROCESSED' &&
+        (reconciledEarly.accountingSettlementStatus === 'PENDING' ||
+          reconciledEarly.accountingSettlementStatus === 'FAILED') &&
+        !reconciledEarly.returnId
+      ) {
+        await tryIssueCreditNotePostCommit(reconciledEarly);
+      }
+      return reconciledEarly;
     }
 
     const rzpClient = razorpayProvider.getClient() as unknown as {
@@ -5641,7 +5650,7 @@ export async function settleOfflineRefund(params: {
             manualReferenceId: cleanRef,
             recordedByName: actorUser?.name || actorRole || 'Admin',
             submissionState: 'CONFIRMED',
-            accountingSettlementStatus: 'COMPLETED',
+            accountingSettlementStatus: !existing.returnId ? 'PENDING' : 'COMPLETED',
             processedAt: new Date(),
             ...(notes && notes.trim()
               ? { reason: `${existing.reason} (Settled: ${notes.trim().slice(0, 200)})` }
@@ -5886,7 +5895,21 @@ export async function reconcileOfflineManualRefunds(): Promise<{ repairedCount: 
     status: { $in: ['PENDING', 'PROCESSED'] },
   }).lean();
 
-  const paymentIds = Array.from(new Set(offlineRefunds.map((r) => r.paymentId.toString())));
+  const staleOfflineCutoff = new Date(Date.now() - 2 * 60 * 1000);
+  const paymentsWithBalance = await Payment.find({
+    isOffline: true,
+    updatedAt: { $lte: staleOfflineCutoff },
+    $or: [{ refundedAmount: { $gt: 0 } }, { pendingRefundAmount: { $gt: 0 } }],
+  })
+    .select('_id')
+    .lean();
+
+  const paymentIds = Array.from(
+    new Set([
+      ...offlineRefunds.map((r) => r.paymentId.toString()),
+      ...paymentsWithBalance.map((p) => p._id.toString()),
+    ])
+  );
   let repairedCount = 0;
 
   for (const pid of paymentIds) {
