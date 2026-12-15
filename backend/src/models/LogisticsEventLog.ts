@@ -6,6 +6,7 @@ export interface ILogisticsEventLog extends Document {
   awbNumber: string;
   eventType: string;
   payload: Record<string, any>;
+  processed: boolean;
   processedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -17,6 +18,7 @@ const logisticsEventLogSchema = new Schema<ILogisticsEventLog>({
   awbNumber: { type: String, required: true, index: true },
   eventType: { type: String, required: true },
   payload: { type: Schema.Types.Mixed, default: {} },
+  processed: { type: Boolean, default: false },
   processedAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 

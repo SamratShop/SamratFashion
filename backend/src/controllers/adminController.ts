@@ -1539,6 +1539,15 @@ export const bulkUpdateOrderStatus = async (req: AuthRequest, res: Response) => 
         continue;
       }
 
+      if (['CONFIRMED', 'PROCESSING'].includes(status) && order.paymentStatus !== 'PAID') {
+        failures.push({
+          orderId: idStr,
+          orderNumber: order.orderNumber,
+          reason: `Cannot move unpaid order to ${status}. Payment must be PAID first.`,
+        });
+        continue;
+      }
+
       if (status === 'CONFIRMED') {
         if (order.status !== 'PENDING') {
           failures.push({
@@ -2030,8 +2039,8 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
     const validTransitions: Record<string, string[]> = {
       'PENDING': ['CONFIRMED', 'CANCELLED'],
       'CONFIRMED': ['PROCESSING', 'CANCELLED'],
-      'PROCESSING': ['SHIPPED', 'CANCELLED'],
-      'SHIPPED': ['DELIVERED'],
+      'PROCESSING': ['CANCELLED'],
+      'SHIPPED': [],
       'DELIVERED': [],
       'CANCELLED': []
     };
@@ -2083,17 +2092,13 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
     }
 
     const previousStatus = order.status;
-    order.status = status;
-    if (status === 'DELIVERED' && !order.deliveredAt) {
-      // Snapshot the delivery instant (return-window anchor), independent of any
-      // later updates/audit churn on the order doc.
-      order.deliveredAt = new Date();
-    }
-    await order.save();
-
-    if (status === 'DELIVERED') {
-      const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-      await creditLoyaltyForOrder(order._id).catch(() => {});
+    const updatedOrder = await Order.findOneAndUpdate(
+      { _id: order._id, status: previousStatus },
+      { $set: { status } },
+      { returnDocument: 'after' }
+    );
+    if (!updatedOrder) {
+      throw new AppError('Order status changed concurrently. Please retry.', 409, 'CONCURRENT_ORDER_UPDATE');
     }
 
     // Create Audit Log
@@ -2155,7 +2160,7 @@ export const updateOrderStatus = async (req: AuthRequest, res: Response) => {
 
     res.status(200).json({
       success: true,
-      data: order,
+      data: updatedOrder,
       message: `Order status updated to ${status}`
     });
   } catch (error: any) {
