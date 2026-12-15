@@ -1150,6 +1150,13 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
   const existingReverse = await ReverseShipment.findOne({ returnRequestId: returnRequest._id });
   if (existingReverse) {
     if (existingReverse.status !== 'PENDING') {
+      if (existingReverse.provider === 'manual') {
+        throw new AppError(
+          'A manual return shipment is already recorded for this return. Cannot book NimbusPost reverse pickup.',
+          409,
+          'MANUAL_SHIPMENT_ALREADY_RECORDED'
+        );
+      }
       return res.status(200).json({
         success: true,
         data: existingReverse,

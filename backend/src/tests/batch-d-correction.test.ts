@@ -8,9 +8,10 @@ import { ReverseShipment } from "../models/ReverseShipment";
 import { Payment } from "../models/Payment";
 import { Coupon, CouponStatus, DiscountType } from "../models/Coupon";
 import { LoyaltyTransaction, LoyaltyTransactionSource, LoyaltyTransactionStatus, LoyaltyTransactionType } from "../models/LoyaltyTransaction";
-import { creditLoyaltyForOrder, getLedgerBalance, reserveLoyaltyPointsForOrder } from "../services/loyalty/loyaltyService";
-import { createInternalRefund } from "../services/payment/refundService";
+import { creditLoyaltyForOrder, getLedgerBalance, reserveLoyaltyPointsForOrder, restoreLoyaltyPointsForOrder } from "../services/loyalty/loyaltyService";
+import { createInternalRefund, settleOfflineRefund } from "../services/payment/refundService";
 import { bookReversePickup, manualReturnShipping } from "../controllers/returnController";
+import { nimbusPostLogisticsProvider } from "../services/logistics/NimbusPostLogisticsProvider";
 
 async function runBatchDTests() {
   await connectSafeTestDb();
@@ -117,6 +118,76 @@ async function runBatchDTests() {
     const resFull = await creditLoyaltyForOrder(ordFullRet._id);
     assert.strictEqual(resFull.customerCredited, 0, "Full return must credit 0 pts");
 
+    // 1b. M-20 net-of-discount earn base: ₹1000 order, ₹100 coupon, ₹400 completed return -> base ₹540 (27 pts each at 5%)
+    const ordNet = await Order.create({
+      userId: customer._id,
+      orderNumber: "ORD-BD-NET",
+      items: [
+        { productId: prodId, variantId: var1, productName: "Item A", productImage: "/a.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 600, lineTotal: 600, sku: "SKU-AN" },
+        { productId: prodId, variantId: var2, productName: "Item B", productImage: "/b.jpg", selectedColor: "Navy", selectedSize: "L", quantity: 1, unitPrice: 400, lineTotal: 400, sku: "SKU-BN" },
+      ],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+      subtotal: 1000,
+      initialSubtotal: 1000,
+      discount: 100,
+      initialDiscount: 100,
+      shipping: 0,
+      tax: 0,
+      total: 900,
+      initialTotal: 900,
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      deliveredAt: pastDelivery,
+      couponId: coupon._id,
+      couponCode: coupon.code,
+      influencerUserId: influencer._id,
+      influencerRewardType: DiscountType.PERCENTAGE,
+      influencerRewardValue: 5,
+    });
+    await ReturnRequest.create({
+      orderId: ordNet._id,
+      userId: customer._id,
+      requestType: "RETURN",
+      status: "COMPLETED",
+      items: [{ productId: prodId, variantId: var2, quantity: 1, reason: "WRONG_SIZE" }],
+    });
+    const resNet = await creditLoyaltyForOrder(ordNet._id);
+    assert.strictEqual(resNet.customerCredited, 27, `Expected 27 pts (5% of net ₹540), got ${resNet.customerCredited}`);
+    assert.strictEqual(resNet.influencerCredited, 27, `Expected 27 influencer pts (5% of net ₹540), got ${resNet.influencerCredited}`);
+
+    // Full return with FIXED influencer reward -> 0 pts
+    const ordFixedFull = await Order.create({
+      userId: customer._id,
+      orderNumber: "ORD-BD-FIXED-FULL",
+      items: [{ productId: prodId, variantId: var1, productName: "Item A", productImage: "/a.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 1000, lineTotal: 1000, sku: "SKU-AFF" }],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+      subtotal: 1000,
+      initialSubtotal: 1000,
+      discount: 0,
+      initialDiscount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 1000,
+      initialTotal: 1000,
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      deliveredAt: pastDelivery,
+      couponId: coupon._id,
+      couponCode: coupon.code,
+      influencerUserId: influencer._id,
+      influencerRewardType: DiscountType.FIXED,
+      influencerRewardValue: 100,
+    });
+    await ReturnRequest.create({
+      orderId: ordFixedFull._id,
+      userId: customer._id,
+      requestType: "RETURN",
+      status: "COMPLETED",
+      items: [{ productId: prodId, variantId: var1, quantity: 1, reason: "WRONG_SIZE" }],
+    });
+    const resFixedFull = await creditLoyaltyForOrder(ordFixedFull._id);
+    assert.strictEqual(resFixedFull.influencerCredited, 0, "Full return must zero out fixed influencer reward");
+
     // 2. Offline refund restores redeemed loyalty points once (and idempotent on retry)
     const ordOffline = await Order.create({
       userId: customer._id,
@@ -148,7 +219,7 @@ async function runBatchDTests() {
     });
     await User.updateOne({ _id: customer._id }, { $inc: { loyaltyPointsBalance: 100 } });
     await reserveLoyaltyPointsForOrder({ userId: customer._id, orderId: ordOffline._id, points: 100 });
-    assert.strictEqual(await getLedgerBalance(customer._id), 30);
+    assert.strictEqual(await getLedgerBalance(customer._id), 57);
 
     await Payment.create({
       orderId: ordOffline._id,
@@ -172,19 +243,36 @@ async function runBatchDTests() {
       offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "REFUTR123456" },
     });
     assert.strictEqual(offRef.status, "PROCESSED");
-    assert.strictEqual(await getLedgerBalance(customer._id), 80, "Proportional 50 pts must be restored on 450/900 offline refund");
+    assert.strictEqual(await getLedgerBalance(customer._id), 107, "Proportional 50 pts must be restored on 450/900 offline refund");
 
-    // Replay same operationId (or duplicate reference) -> must NOT double-restore
-    await createInternalRefund({
+    // Replay with same operationKey directly -> must NOT double-restore
+    const opKeyReplay = await restoreLoyaltyPointsForOrder(
+      ordOffline._id,
+      "Replay check",
+      { proportionalFraction: 0.5, operationKey: `REFUND-${offRef._id}` }
+    );
+    assert.strictEqual(opKeyReplay.restored, 0, "Operation-key replay must restore 0 pts");
+    assert.strictEqual(await getLedgerBalance(customer._id), 107, "Replay must not double-restore points");
+
+    // 2b. settleOfflineRefund path restores remaining redeemed points
+    const pendingOffRef = await createInternalRefund({
       orderId: ordOffline._id.toString(),
-      operationId: "OP-OFFLINE-1",
+      operationId: "OP-OFFLINE-PENDING-1",
       amount: 450,
-      reason: "Offline partial refund test",
+      reason: "Pending offline refund",
       actorId: customer._id.toString(),
       actorRole: "SUPER_ADMIN",
-      offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "REFUTR123456" },
-    }).catch(() => {});
-    assert.strictEqual(await getLedgerBalance(customer._id), 80, "Replay must not double-restore points");
+      offlineRefundDetails: { alreadyPaid: false },
+    });
+    await settleOfflineRefund({
+      orderId: ordOffline._id.toString(),
+      refundId: pendingOffRef._id.toString(),
+      paymentMode: "UPI",
+      referenceId: "SETTLEUTR9991",
+      actorId: customer._id.toString(),
+      actorRole: "SUPER_ADMIN",
+    });
+    assert.strictEqual(await getLedgerBalance(customer._id), 157, "settleOfflineRefund must restore remaining 50 pts");
 
     // 3. H-11: Fresh PENDING blocks retry with 409; stale PENDING (>10m) is replaced; H-10 blocks manual over active nimbuspost
     const retForShip = await ReturnRequest.create({
@@ -245,6 +333,57 @@ async function runBatchDTests() {
       );
     });
     assert.strictEqual(manualBlocked, true, "Active NimbusPost reverse shipment must block manual override with 409");
+
+    // H-11b: Stale PENDING (>10m) is replaced by bookReversePickup with real AWB
+    const staleDate = new Date(Date.now() - 15 * 60 * 1000);
+    await ReverseShipment.collection.updateOne(
+      { returnRequestId: retForShip._id },
+      { $set: { status: "PENDING", awbNumber: `PENDING_${retForShip._id}`, createdAt: staleDate } }
+    );
+    const origRevCreate = nimbusPostLogisticsProvider.createReverseShipment.bind(nimbusPostLogisticsProvider);
+    (nimbusPostLogisticsProvider as any).createReverseShipment = async () => ({
+      providerOrderId: "NP-REV-1",
+      awbNumber: "AWB-REPLACED-999",
+      carrier: "Delhivery Reverse",
+      courierId: "123",
+      trackingUrl: "https://track.nimbuspost.com/AWB-REPLACED-999",
+      status: "REVERSE_REQUESTED",
+    });
+    let replacedAwb = "";
+    try {
+      await new Promise<void>((resolve, reject) => {
+        bookReversePickup(
+          {
+            params: { id: retForShip._id.toString() },
+            body: {
+              packageDetails: { weightGrams: 500, lengthCm: 30, widthCm: 25, heightCm: 5 },
+              pickupAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+            },
+            user: { id: customer._id.toString(), role: "SUPER_ADMIN" },
+          } as any,
+          { status: () => ({ json: (b: any) => { replacedAwb = b?.data?.reverseShipment?.awbNumber || b?.data?.awbNumber; resolve(); } }) } as any,
+          (err: any) => { if (err) reject(err); }
+        );
+      });
+    } finally {
+      (nimbusPostLogisticsProvider as any).createReverseShipment = origRevCreate;
+    }
+    assert.strictEqual(replacedAwb, "AWB-REPLACED-999", "Stale PENDING must be replaced with real AWB");
+
+    // Manual -> NimbusPost switch must return 409 MANUAL_SHIPMENT_ALREADY_RECORDED (not silent 200)
+    await ReverseShipment.updateOne(
+      { returnRequestId: retForShip._id },
+      { $set: { provider: "manual", mode: "MANUAL", status: "IN_TRANSIT", awbNumber: "MAN-123" } }
+    );
+    let manualToNimbusCode = "";
+    await new Promise<void>((resolve) => {
+      bookReversePickup(
+        { params: { id: retForShip._id.toString() }, body: {}, user: { id: customer._id.toString(), role: "SUPER_ADMIN" } } as any,
+        { status: () => ({ json: () => resolve() }) } as any,
+        (err: any) => { manualToNimbusCode = err?.code || ""; resolve(); }
+      );
+    });
+    assert.strictEqual(manualToNimbusCode, "MANUAL_SHIPMENT_ALREADY_RECORDED", "Manual -> NimbusPost must reject with 409");
 
     console.log("BATCH_D_RUNTIME_TESTS_PASSED");
   } finally {

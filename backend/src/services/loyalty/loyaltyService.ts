@@ -440,7 +440,12 @@ export async function creditLoyaltyForOrder(
     }
   }
   const returnedVal = returnedPaise / 100;
-  const earnBase = Math.max(0, effSubtotal - effDiscount - effPoints - cancelledVal - returnedVal);
+  const netOrderPaid = Math.max(0, effSubtotal - effDiscount - effPoints);
+  const keptGross = Math.max(0, effSubtotal - cancelledVal - returnedVal);
+  const earnBase =
+    effSubtotal > 0
+      ? Math.max(0, Math.round((netOrderPaid * keptGross * 100) / effSubtotal) / 100)
+      : 0;
   const customerPoints = Math.floor(earnBase * earnRate);
 
   let customerCredited = 0;
@@ -475,9 +480,11 @@ export async function creditLoyaltyForOrder(
 
       if (rewardType && rewardValue > 0) {
         const influencerPoints =
-          rewardType === DiscountType.PERCENTAGE
-            ? Math.floor(earnBase * (rewardValue / 100))
-            : Math.floor(rewardValue);
+          earnBase <= 0
+            ? 0
+            : rewardType === DiscountType.PERCENTAGE
+              ? Math.floor(earnBase * (rewardValue / 100))
+              : Math.floor(rewardValue);
 
         if (influencerPoints > 0) {
           const granted = await grantEarnTransaction({
