@@ -76,20 +76,6 @@ export default function AdminBulkQueueClient() {
             Review B2B customer inquiries, upload design mockups, receive feedback, and issue quotations.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/admin/print-catalog"
-            className="rounded-xl border border-outline-variant px-4 py-2 text-xs font-bold text-on-surface hover:bg-surface-container transition-colors"
-          >
-            Print Catalog
-          </Link>
-          <Link
-            href="/admin/print-pricing"
-            className="rounded-xl border border-outline-variant px-4 py-2 text-xs font-bold text-on-surface hover:bg-surface-container transition-colors"
-          >
-            Volume Pricing
-          </Link>
-        </div>
       </div>
 
       {/* Filter Bar */}

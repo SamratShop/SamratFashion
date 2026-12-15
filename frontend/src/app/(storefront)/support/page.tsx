@@ -59,6 +59,18 @@ export default function CustomerSupportPage() {
       />
       <JsonLd id="support-faq-jsonld" data={getFaqPageJsonLd(SUPPORT_FAQS)} />
       <CustomerSupportClient />
+      <section
+        id="about"
+        aria-labelledby="about-virasat-heading"
+        className="mt-12 pt-8 border-t border-outline-variant/40 space-y-3"
+      >
+        <h2 id="about-virasat-heading" className="text-xl font-bold text-on-surface">
+          About Virasat Club
+        </h2>
+        <p className="text-sm text-on-surface-variant leading-relaxed max-w-[65ch]">
+          Virasat Club (by Samrat Fashion) crafts tailored Indian menswear, classic Nehru jackets, and festive cotis designed for weddings, celebrations, and everyday elegance. Every garment is tailored in breathable woven fabrics and dispatched Pan-India from our Rae Bareli, Uttar Pradesh studio.
+        </p>
+      </section>
     </main>
   );
 }

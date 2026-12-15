@@ -33,13 +33,16 @@ export const metadata: Metadata = {
   description: SITE_CONFIG.description,
   applicationName: SITE_CONFIG.name,
   icons: {
-    icon: "/favicon.ico",
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
     apple: "/apple-touch-icon.png",
   },
   keywords: [
     "nehru jacket india",
     "mens ethnic wear india",
-    "classic 4 pocket nehru jacket",
+    "classic nehru jacket",
     "coti for men",
     "festive menswear india",
     "formal waistcoat india",

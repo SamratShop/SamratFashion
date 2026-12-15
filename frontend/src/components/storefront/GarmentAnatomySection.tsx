@@ -35,7 +35,7 @@ const GARMENT_FEATURES: GarmentFeature[] = [
     description:
       "Precision-stitched standing collars with balanced interlining so the neckline stays crisp and upright over kurtas, shirts, and festive ensembles.",
     icon: ShieldCheck,
-    metric: "4-Pocket",
+    metric: "3-Pocket",
     metricLabel: "Functional Layout",
   },
   {

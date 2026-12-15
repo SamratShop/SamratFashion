@@ -806,8 +806,8 @@ export function CheckoutClient() {
                   : '';
 
                 const rawImg = item.isCustomized
-                  ? (item.customizationSnapshot?.previewImage || item.variantDetails?.image || item.productId?.images?.[0] || '/placeholder.png')
-                  : (item.variantDetails?.image || item.productId?.images?.[0] || '/placeholder.png');
+                  ? (item.customizationSnapshot?.previewImage || item.variantDetails?.image || item.productId?.images?.[0] || '/logo.png')
+                  : (item.variantDetails?.image || item.productId?.images?.[0] || '/logo.png');
                 const optimizedThumb = rawImg.startsWith("http") ? optimizeCloudinaryUrl(rawImg, 600) : rawImg;
 
                 return (
