@@ -31,6 +31,7 @@ export type WebhookProcessingOutcome =
 export interface WebhookProcessingResult {
   outcome: WebhookProcessingOutcome;
   reason?: string;
+  postCommitRefund?: IRefund;
 }
 
 async function handleDuplicateCaptureRefundWebhook(
@@ -265,6 +266,9 @@ export const razorpayWebhook = async (req: Request, res: Response): Promise<void
 
   try {
     const result = await processSupportedWebhookEvent(eventType || '', payload);
+    if (result.outcome === 'PROCESSED' && result.postCommitRefund) {
+      await tryIssueCreditNotePostCommit(result.postCommitRefund);
+    }
     if (claimedDocId) {
       if (heartbeat?.hasLostLease()) {
         console.warn(`[WEBHOOK] Worker lost lease ownership for event ${eventId}; aborting terminal update.`);
@@ -1126,7 +1130,7 @@ async function handleRefundProcessedEntity(
 
   await Refund.updateOne(
     { _id: existingRefund._id },
-    { $set: { accountingSettlementStatus: isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED' } },
+    { $set: { accountingSettlementStatus: isSettled ? (!existingRefund.returnId ? 'PENDING' : 'COMPLETED') : 'RECONCILIATION_REQUIRED' } },
     { session: session || undefined }
   );
 
@@ -1160,7 +1164,10 @@ async function handleRefundProcessedEntity(
     }
   }
 
-  return { outcome: 'PROCESSED' };
+  return {
+    outcome: 'PROCESSED',
+    ...(isSettled && !existingRefund.returnId && session ? { postCommitRefund: existingRefund } : {}),
+  };
 }
 
 async function handleRefundFailedEntity(
@@ -1398,10 +1405,6 @@ async function handleRefundFailedEntity(
     { $set: { accountingSettlementStatus: isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED' } },
     { session: session || undefined }
   );
-
-  if (isSettled && !existingRefund.returnId && !session) {
-    await tryIssueCreditNotePostCommit(existingRefund);
-  }
 
   if (orderDoc) {
     try {

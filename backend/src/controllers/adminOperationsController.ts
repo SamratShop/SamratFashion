@@ -1475,16 +1475,16 @@ export const retryAdminWebhook = async (req: Request, res: Response, next: NextF
       }
 
       // Only captured INR payments with exact order binding and expected amount may be reconciled as paid
-      const targetOrderId = razorpayOrderId || (typeof livePayment?.order_id === 'string' ? livePayment.order_id : '');
+      const targetOrderId = razorpayOrderId;
       const liveCurrency = typeof livePayment?.currency === 'string' ? livePayment.currency.trim().toUpperCase() : '';
       const orderMatches =
-        !livePayment?.order_id ||
-        !targetOrderId ||
-        String(livePayment.order_id).trim() === targetOrderId;
+        Boolean(livePayment?.order_id) &&
+        Boolean(targetOrderId) &&
+        String(livePayment?.order_id).trim() === targetOrderId;
       const isCapturedInr = livePayment?.status === 'captured' && liveCurrency === 'INR' && orderMatches;
       let amountMatches = false;
       let mismatchReason = '';
-      if (targetOrderId && livePayment?.status === 'captured') {
+      if (livePayment?.status === 'captured') {
         if (!isCapturedInr) {
           mismatchReason = !orderMatches
             ? `ORDER_ID_MISMATCH: payment.order_id=${livePayment?.order_id} vs ${targetOrderId}`

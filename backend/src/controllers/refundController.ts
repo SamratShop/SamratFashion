@@ -157,6 +157,15 @@ export const syncOrderRefunds = async (req: AuthRequest, res: Response) => {
     }
 
     const updatedRefunds = await Refund.find({ orderId }).sort({ createdAt: -1 });
+    for (const ref of updatedRefunds) {
+      if (
+        ref.status === 'PROCESSED' &&
+        !ref.returnId &&
+        (ref.accountingSettlementStatus === 'PENDING' || ref.accountingSettlementStatus === 'FAILED')
+      ) {
+        await tryIssueCreditNotePostCommit(ref);
+      }
+    }
     const anyProcessed = results.some((r) => r.status === 'PROCESSED');
     const allProcessed = updatedRefunds.every((r) => r.status === 'PROCESSED');
     const stillProcessing = updatedRefunds.some((r) => ['PROCESSING', 'PENDING'].includes(r.status));

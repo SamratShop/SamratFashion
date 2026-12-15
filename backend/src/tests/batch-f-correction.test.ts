@@ -9,8 +9,8 @@ import { Refund } from "../models/Refund";
 import { Invoice } from "../models/Invoice";
 import { CreditNote } from "../models/CreditNote";
 import { WebhookEvent } from "../models/WebhookEvent";
-import { issueCreditNoteForProcessedRefund } from "../services/gst/creditNoteService";
-import { createInternalRefund } from "../services/payment/refundService";
+import { issueCreditNoteForProcessedRefund, createIdempotentCreditNoteFromInvoice } from "../services/gst/creditNoteService";
+import { createInternalRefund, tryIssueCreditNotePostCommit } from "../services/payment/refundService";
 import { razorpayProvider } from "../services/payment/RazorpayProvider";
 import { retryAdminWebhook } from "../controllers/adminOperationsController";
 
@@ -113,7 +113,9 @@ async function runBatchFTests() {
     assert(cn1, "CN1 must be created");
     assert.strictEqual(cn1!.totalRefundAmount, 500);
     assert.strictEqual(cn1!.items.length, 1, "CN1 must allocate to invoice line");
-    assert(cn1!.taxRefunded > 0, "CN1 must have GST split");
+    assert.strictEqual(cn1!.taxRefunded, 23.8, "CN1 must have exact 5% inclusive CGST+SGST split (23.80)");
+    assert.strictEqual(cn1!.items[0].cgstAmount, 11.9);
+    assert.strictEqual(cn1!.items[0].sgstAmount, 11.9);
 
     // Retry -> idempotent, still 1 CN
     const cn1Retry = await issueCreditNoteForProcessedRefund(
@@ -121,6 +123,24 @@ async function runBatchFTests() {
       "Goodwill partial refund"
     );
     assert.strictEqual(cn1Retry!._id.toString(), cn1!._id.toString());
+    assert.strictEqual(await CreditNote.countDocuments({ refundId: ref1Id }), 1);
+
+    // 1a-i. Cancellation dedupe: same refundId with different operationId -> still 1 CN
+    const inv1 = await Invoice.findOne({ orderId: ord1._id });
+    const cnCancelDup = await createIdempotentCreditNoteFromInvoice({
+      invoice: inv1!,
+      orderId: ord1._id,
+      orderNumber: ord1.orderNumber,
+      userId: user._id,
+      operationId: `CANCEL-DUP-${ref1Id}`,
+      refundId: ref1Id,
+      items: [],
+      subtotalRefunded: 0,
+      discountAdjusted: 0,
+      totalRefundAmount: 500,
+      reason: "Cancellation dedupe check",
+    });
+    assert.strictEqual(cnCancelDup!._id.toString(), cn1!._id.toString(), "Same refundId with different operationId must return existing CN");
     assert.strictEqual(await CreditNote.countDocuments({ refundId: ref1Id }), 1);
 
     // 1a-ii. Second partial refund on the same qty-1 line must succeed (no qty-1 cap crash)
@@ -249,6 +269,23 @@ async function runBatchFTests() {
     assert.strictEqual(rA._id.toString(), rB._id.toString(), "Concurrent same-key requests must return the same Refund");
     assert.strictEqual(await Refund.countDocuments({ orderId: ord1._id, idempotencyKey: "CONC-OP-1" }), 1);
 
+    // 2c. M-05 payload mismatch (same key, different referenceId) -> 409 IDEMPOTENCY_KEY_MISMATCH
+    let mismatchCode = "";
+    try {
+      await createInternalRefund({
+        orderId: ord1._id.toString(),
+        operationId: "CONC-OP-1",
+        amount: 200,
+        reason: "Mismatch UTR test",
+        actorId: user._id.toString(),
+        actorRole: "SUPER_ADMIN",
+        offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "DIFFERENTUTR99" },
+      });
+    } catch (err: any) {
+      mismatchCode = err?.code || "";
+    }
+    assert.strictEqual(mismatchCode, "IDEMPOTENCY_KEY_MISMATCH", "Same key with different referenceId must reject with 409 IDEMPOTENCY_KEY_MISMATCH");
+
     // 2b. M-05: Full-amount concurrent same-key offline refunds (remaining 850) -> loser polls & returns winner instead of 409
     const [rFullA, rFullB] = await Promise.all([
       createInternalRefund({
@@ -272,6 +309,104 @@ async function runBatchFTests() {
     ]);
     assert.strictEqual(rFullA._id.toString(), rFullB._id.toString(), "Full-amount concurrent same-key must return same Refund");
     assert.strictEqual(await Refund.countDocuments({ orderId: ord1._id, idempotencyKey: "CONC-FULL-1" }), 1);
+
+    // 2d. FAILED refund must NEVER create a Credit Note
+    const failedRefund = await Refund.create({
+      orderId: ord1._id,
+      paymentId: new mongoose.Types.ObjectId(),
+      userId: user._id,
+      amount: 100,
+      currency: "INR",
+      status: "FAILED",
+      initiatedBy: user._id,
+      initiatedByRole: "SUPER_ADMIN",
+      accountingSettlementStatus: "PENDING",
+    });
+    await tryIssueCreditNotePostCommit(failedRefund, "Should not issue for FAILED");
+    assert.strictEqual(await CreditNote.countDocuments({ refundId: failedRefund._id }), 0, "FAILED refund must produce 0 credit notes");
+
+    // 2e. CN failure -> FAILED + accountingSettlementError, then replay retries -> COMPLETED
+    const ordNoInv = await Order.create({
+      userId: user._id,
+      orderNumber: "ORD-BF-CN-RETRY",
+      items: [{ productId: prodId, variantId: new mongoose.Types.ObjectId(), productName: "Item", productImage: "/i.jpg", selectedColor: "Blue", selectedSize: "M", quantity: 1, unitPrice: 500, lineTotal: 500, sku: "SKU-RETRY" }],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "Uttar Pradesh", postalCode: "226001" },
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 500,
+      status: "CONFIRMED",
+      paymentStatus: "PAID",
+    });
+    await Payment.create({
+      orderId: ordNoInv._id,
+      userId: user._id,
+      amount: 500,
+      currency: "INR",
+      status: "CAPTURED",
+      provider: "UPI",
+      isOffline: true,
+      manualPaymentMode: "UPI",
+      manualReferenceId: "RETRYORIG001",
+    });
+    // Temporarily create an invalid/oversized refund on a non-invoice or bad invoice state:
+    // Actually create invoice AFTER first CN attempt fails by making a Refund exceeding remaining CN capacity? No, missing invoice returns null;
+    // force an error by creating a Refund > invoice.total, then fix or test FAILED -> retry with valid invoice:
+    await Invoice.create({
+      invoiceNumber: "INV-BF-RETRY",
+      documentType: "TAX_INVOICE",
+      financialYear: "2026-27",
+      orderId: ordNoInv._id,
+      userId: user._id,
+      orderNumber: ordNoInv.orderNumber,
+      issuedAt: new Date(),
+      supplierSnapshot: { legalName: "Samrat Fashion", gstin: "09AABCU9603R1ZM", registrationMode: "REGULAR", address: "RBL", state: "Uttar Pradesh", stateCode: "09", confirmedByOwnerOrCA: true },
+      placeOfSupply: "Uttar Pradesh",
+      placeOfSupplyStateCode: "09",
+      isInterState: false,
+      isUtgst: false,
+      isB2B: false,
+      customerSnapshot: { name: "Test", email: "batchf@example.com" },
+      shippingAddressSnapshot: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "Uttar Pradesh", postalCode: "226001", country: "India" },
+      billingAddressSnapshot: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "Uttar Pradesh", postalCode: "226001", country: "India" },
+      paymentSnapshot: { provider: "UPI", status: "PAID", amount: 500, currency: "INR" },
+      itemsSnapshot: [{ invoiceLineId: "LINE-R1", productId: prodId, productName: "Item", sku: "SKU-RETRY", selectedSize: "M", selectedColor: "Blue", quantity: 1, unitPrice: 500, lineTotal: 500, supplyValue: 500, gstRate: 5, taxableValue: 476.19, cgstAmount: 11.9, sgstAmount: 11.91, utgstAmount: 0, igstAmount: 0, cessAmount: 0, totalGst: 23.81 }],
+      taxBreakup: { taxableValue: 476.19, cgst: 11.9, sgst: 11.91, utgst: 0, igst: 0, cess: 0, totalGst: 23.81, shippingTaxable: 0, shippingGst: 0 },
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 23.81,
+      total: 500,
+      currency: "INR",
+    });
+    // First attempt with invoice.total=100 < refund 250 -> throws & records FAILED + accountingSettlementError
+    await Invoice.updateOne({ orderId: ordNoInv._id }, { $set: { total: 100 } });
+    const retryRef = await createInternalRefund({
+      orderId: ordNoInv._id.toString(),
+      operationId: "OP-CN-RETRY-1",
+      amount: 250,
+      reason: "CN retry test",
+      actorId: user._id.toString(),
+      actorRole: "SUPER_ADMIN",
+      offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "RETRYREF001" },
+    });
+    assert.strictEqual(retryRef.accountingSettlementStatus, "FAILED", "CN failure must persist FAILED status");
+    assert(retryRef.accountingSettlementError, "accountingSettlementError must be persisted");
+
+    // Restore valid invoice.total=500 and replay same operationId -> retries CN and marks COMPLETED
+    await Invoice.updateOne({ orderId: ordNoInv._id }, { $set: { total: 500 } });
+    const replayedRef = await createInternalRefund({
+      orderId: ordNoInv._id.toString(),
+      operationId: "OP-CN-RETRY-1",
+      amount: 250,
+      reason: "CN retry test",
+      actorId: user._id.toString(),
+      actorRole: "SUPER_ADMIN",
+      offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "RETRYREF001" },
+    });
+    assert.strictEqual(replayedRef.accountingSettlementStatus, "COMPLETED", "Replay must retry CN and mark COMPLETED");
+    assert.strictEqual(await CreditNote.countDocuments({ refundId: retryRef._id }), 1);
 
     // 3. M-08: Wrong-amount captured payment does NOT reconcile order to PAID
     const ord3 = await Order.create({
@@ -349,6 +484,56 @@ async function runBatchFTests() {
     assert.strictEqual(whAfter?.status, "FAILED", "WebhookEvent must be marked FAILED");
     const ord3After = await Order.findById(ord3._id).lean();
     assert.strictEqual(ord3After?.paymentStatus, "PENDING", "Wrong-amount captured payment must NEVER mark order PAID");
+
+    // 3b. M-08 orphan path: missing livePayment.order_id / missing currency -> 409 RECONCILIATION_REQUIRED
+    const whOrphan = await WebhookEvent.create({
+      eventId: "evt_orphan_no_order_id",
+      eventType: "payment.captured",
+      status: "FAILED",
+      processingAttempts: 1,
+      payload: {
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_orphan_no_order_1",
+              order_id: "order_rzp_orphan_1",
+              status: "captured",
+              amount: 100000,
+              currency: "INR",
+            },
+          },
+        },
+      },
+      expiresAt: new Date(Date.now() + 86400000),
+    });
+    let orphanStatus = 0;
+    let orphanBody: any = null;
+    (razorpayProvider as any).fetchPayment = async () => ({
+      id: "pay_orphan_no_order_1",
+      // order_id intentionally missing!
+      status: "captured",
+      amount: 100000,
+      currency: "INR",
+    });
+    try {
+      await retryAdminWebhook(
+        { params: { id: whOrphan._id.toString() }, user: { id: user._id.toString(), role: "SUPER_ADMIN" } } as any,
+        {
+          status: (s: number) => {
+            orphanStatus = s;
+            return { json: (b: any) => { orphanBody = b; } };
+          },
+        } as any,
+        (err: any) => {
+          orphanStatus = err?.statusCode || 500;
+          orphanBody = { code: err?.code, message: err?.message };
+        }
+      );
+    } finally {
+      (razorpayProvider as any).fetchPayment = origFetch;
+    }
+    assert.strictEqual(orphanStatus, 409, "Orphan webhook missing livePayment.order_id must return 409");
+    assert.strictEqual(orphanBody?.code, "RECONCILIATION_REQUIRED");
 
     console.log("BATCH_F_RUNTIME_TESTS_PASSED");
   } finally {

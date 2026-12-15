@@ -1948,35 +1948,54 @@ export async function tryIssueCreditNotePostCommit(
   refund: IRefund,
   reason?: string
 ): Promise<string | undefined> {
-  if (refund.returnId) {
+  if (refund.returnId || refund.status !== 'PROCESSED') {
     return undefined;
   }
   try {
     const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
-    await issueCreditNoteForProcessedRefund(refund, reason || refund.reason || `Refund ${refund._id}`);
-    await Refund.updateOne(
-      { _id: refund._id },
-      { $set: { accountingSettlementStatus: 'COMPLETED' }, $unset: { accountingSettlementError: 1 } }
-    ).catch(() => {});
-    refund.accountingSettlementStatus = 'COMPLETED';
-    refund.accountingSettlementError = undefined;
+    const cn = await issueCreditNoteForProcessedRefund(refund, reason || refund.reason || `Refund ${refund._id}`);
+    if (!cn) {
+      return undefined;
+    }
+    try {
+      await Refund.updateOne(
+        { _id: refund._id, accountingSettlementStatus: { $ne: 'RECONCILIATION_REQUIRED' } },
+        { $set: { accountingSettlementStatus: 'COMPLETED' }, $unset: { accountingSettlementError: 1 } }
+      );
+      if (refund.accountingSettlementStatus !== 'RECONCILIATION_REQUIRED') {
+        refund.accountingSettlementStatus = 'COMPLETED';
+      }
+      refund.accountingSettlementError = undefined;
+    } catch (updErr: unknown) {
+      console.error(`[CN-POST-COMMIT] Failed to update COMPLETED status for refund ${refund._id}:`, updErr);
+    }
     return undefined;
   } catch (cnErr: unknown) {
     const errMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
-    await Refund.updateOne(
-      { _id: refund._id },
-      { $set: { accountingSettlementStatus: 'FAILED', accountingSettlementError: errMsg } }
-    ).catch(() => {});
-    refund.accountingSettlementStatus = 'FAILED';
-    refund.accountingSettlementError = errMsg;
-    await AuditLog.create({
-      actorId: refund.initiatedBy || refund.userId,
-      actorRole: refund.initiatedByRole || 'SYSTEM',
-      action: 'CREDIT_NOTE_ISSUANCE_FAILED',
-      entityType: 'ORDER',
-      entityId: refund.orderId,
-      metadata: { refundId: refund._id, error: errMsg },
-    }).catch(() => {});
+    try {
+      await Refund.updateOne(
+        { _id: refund._id, accountingSettlementStatus: { $ne: 'RECONCILIATION_REQUIRED' } },
+        { $set: { accountingSettlementStatus: 'FAILED', accountingSettlementError: errMsg } }
+      );
+      if (refund.accountingSettlementStatus !== 'RECONCILIATION_REQUIRED') {
+        refund.accountingSettlementStatus = 'FAILED';
+      }
+      refund.accountingSettlementError = errMsg;
+    } catch (updErr: unknown) {
+      console.error(`[CN-POST-COMMIT] Failed to record FAILED status for refund ${refund._id}:`, updErr);
+    }
+    try {
+      await AuditLog.create({
+        actorId: refund.initiatedBy || refund.userId,
+        actorRole: refund.initiatedByRole || 'SYSTEM',
+        action: 'CREDIT_NOTE_ISSUANCE_FAILED',
+        entityType: 'ORDER',
+        entityId: refund.orderId,
+        metadata: { refundId: refund._id, error: errMsg },
+      });
+    } catch (auditErr: unknown) {
+      console.error(`[CN-POST-COMMIT] Failed to write CREDIT_NOTE_ISSUANCE_FAILED audit log for refund ${refund._id}:`, auditErr);
+    }
     return errMsg;
   }
 }
@@ -2825,19 +2844,44 @@ export const createInternalRefund = async ({
           typeof amount === 'number' && Number.isFinite(amount) && amount > 0
             ? Math.round(amount * 100) / 100
             : undefined;
+        const assertOfflineReplayMatches = (existingDoc: IRefund) => {
+          if (requestedRounded !== undefined && Math.abs(existingDoc.amount - requestedRounded) >= 0.01) {
+            throw new AppError(
+              'Idempotency key already used with a different refund amount.',
+              409,
+              'IDEMPOTENCY_KEY_MISMATCH'
+            );
+          }
+          const reqMode =
+            typeof offlineRefundDetails?.mode === 'string'
+              ? offlineRefundDetails.mode.trim().toUpperCase()
+              : undefined;
+          if (reqMode && existingDoc.manualPaymentMode && reqMode !== existingDoc.manualPaymentMode.toUpperCase()) {
+            throw new AppError(
+              'Idempotency key already used with a different refund payment mode.',
+              409,
+              'IDEMPOTENCY_KEY_MISMATCH'
+            );
+          }
+          const reqRef =
+            typeof offlineRefundDetails?.referenceId === 'string' && offlineRefundDetails.referenceId.trim()
+              ? offlineRefundDetails.referenceId.trim()
+              : undefined;
+          if (reqRef && existingDoc.manualReferenceId && reqRef !== existingDoc.manualReferenceId) {
+            throw new AppError(
+              'Idempotency key already used with a different refund reference ID.',
+              409,
+              'IDEMPOTENCY_KEY_MISMATCH'
+            );
+          }
+        };
         if (operationId) {
           const existingOfflineByOp = await Refund.findOne({
             orderId: order._id,
             idempotencyKey: operationId,
           });
           if (existingOfflineByOp) {
-            if (requestedRounded !== undefined && Math.abs(existingOfflineByOp.amount - requestedRounded) >= 0.01) {
-              throw new AppError(
-                'Idempotency key already used with a different refund amount.',
-                409,
-                'IDEMPOTENCY_KEY_MISMATCH'
-              );
-            }
+            assertOfflineReplayMatches(existingOfflineByOp);
             if (
               existingOfflineByOp.status === 'PROCESSED' &&
               existingOfflineByOp.accountingSettlementStatus !== 'COMPLETED' &&
@@ -2927,20 +2971,14 @@ export const createInternalRefund = async ({
         );
         if (!atomicPaymentUpdate) {
           if (operationId) {
-            for (let poll = 0; poll < 5; poll++) {
-              await new Promise((resolve) => setTimeout(resolve, 50));
+            for (let poll = 0; poll < 8; poll++) {
+              await new Promise((resolve) => setTimeout(resolve, 75));
               const winner = await Refund.findOne({
                 orderId: order._id,
                 idempotencyKey: operationId,
               });
               if (winner) {
-                if (requestedRounded !== undefined && Math.abs(winner.amount - requestedRounded) >= 0.01) {
-                  throw new AppError(
-                    'Idempotency key already used with a different refund amount.',
-                    409,
-                    'IDEMPOTENCY_KEY_MISMATCH'
-                  );
-                }
+                assertOfflineReplayMatches(winner);
                 if (
                   winner.status === 'PROCESSED' &&
                   winner.accountingSettlementStatus !== 'COMPLETED' &&
@@ -3041,6 +3079,10 @@ export const createInternalRefund = async ({
             reason,
           },
         });
+
+        if (alreadyPaid && !returnId) {
+          await tryIssueCreditNotePostCommit(offlineRefund);
+        }
 
         return { offlineRefund };
       }
@@ -4382,7 +4424,9 @@ export async function reconcileUnknownRefund(
             !paymentDoc.reconciliationRequired &&
             returnSyncSuccess;
 
-          freshRefund.accountingSettlementStatus = isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED';
+          freshRefund.accountingSettlementStatus = isSettled
+            ? (!freshRefund.returnId ? 'PENDING' : 'COMPLETED')
+            : 'RECONCILIATION_REQUIRED';
           await freshRefund.save({ session: session || undefined });
           return freshRefund;
 
@@ -4469,7 +4513,8 @@ export async function reconcileUnknownRefund(
       });
       if (
         reconciledRefund.status === 'PROCESSED' &&
-        reconciledRefund.accountingSettlementStatus === 'COMPLETED' &&
+        (reconciledRefund.accountingSettlementStatus === 'PENDING' ||
+          reconciledRefund.accountingSettlementStatus === 'FAILED') &&
         !reconciledRefund.returnId
       ) {
         await tryIssueCreditNotePostCommit(reconciledRefund);
@@ -5000,11 +5045,17 @@ export async function reconcileIncompleteRefundOperations(options: {
 
       await Refund.updateOne(
         { _id: freshURef._id },
-        { $set: { accountingSettlementStatus: isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED' } },
+        {
+          $set: {
+            accountingSettlementStatus: isSettled
+              ? (!freshURef.returnId ? 'PENDING' : 'COMPLETED')
+              : 'RECONCILIATION_REQUIRED',
+          },
+        },
         { session: session || undefined }
       );
       recoveredCount++;
-      return isSettled && !freshURef.returnId ? freshURef : null;
+      return freshURef.status === 'PROCESSED' && isSettled && !freshURef.returnId ? freshURef : null;
     };
 
     let postCommitCnRefund: IRefund | null = null;
@@ -5018,6 +5069,14 @@ export async function reconcileIncompleteRefundOperations(options: {
     if (postCommitCnRefund) {
       await tryIssueCreditNotePostCommit(postCommitCnRefund);
     }
+    }
+    const pendingCnRefunds = await Refund.find({
+      status: 'PROCESSED',
+      returnId: { $exists: false },
+      accountingSettlementStatus: { $in: ['PENDING', 'FAILED'] },
+    }).limit(20);
+    for (const pendingCnRef of pendingCnRefunds) {
+      await tryIssueCreditNotePostCommit(pendingCnRef);
     }
   });
 
