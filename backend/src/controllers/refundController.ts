@@ -75,7 +75,8 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
     });
 
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -93,7 +94,8 @@ export const getOrderRefunds = async (req: AuthRequest, res: Response) => {
       data: refunds
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -165,7 +167,8 @@ export const syncOrderRefunds = async (req: AuthRequest, res: Response) => {
       },
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -192,6 +195,7 @@ export const settleOfflineOrderRefund = async (req: AuthRequest, res: Response) 
       data: updated,
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };

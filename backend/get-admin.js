@@ -11,6 +11,11 @@ const path = require('path');
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 async function findAdmins() {
+  if ((process.env.NODE_ENV || '').toLowerCase() === 'production') {
+    console.error('Refusing to run get-admin.js in production.');
+    process.exit(1);
+  }
+
   const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/samrat_fashion';
   await mongoose.connect(mongoUri);
   
@@ -21,7 +26,7 @@ async function findAdmins() {
     console.log("No admins found.");
   } else {
     users.forEach(u => {
-      console.log(`Email: ${u.email}, Role: ${u.role}, Password (hashed): ${u.passwordHash || u.password}`);
+      console.log(`Email: ${u.email}, Role: ${u.role}, HasPassword: ${Boolean(u.passwordHash || u.password)}`);
     });
   }
   

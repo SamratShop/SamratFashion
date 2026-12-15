@@ -184,15 +184,7 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
-        hostname: "*.netlify.app",
-      },
-      {
-        protocol: "https",
         hostname: "samrat-fashion.vercel.app",
-      },
-      {
-        protocol: "https",
-        hostname: "*.vercel.app",
       },
     ],
   },
