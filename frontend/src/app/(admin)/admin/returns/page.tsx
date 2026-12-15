@@ -46,6 +46,7 @@ export default function AdminReturnsPage() {
     try {
       const params = new URLSearchParams({ page: String(page), limit: "20" });
       if (statusFilter) params.set("status", statusFilter);
+      if (search.trim()) params.set("search", search.trim());
       const res = await api.get(`/admin/returns?${params.toString()}`);
       setReturns(res.data.data || []);
       setTotalPages(Math.max(1, res.data?.pagination?.pages || 1));
@@ -56,7 +57,7 @@ export default function AdminReturnsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter]);
+  }, [page, statusFilter, search]);
 
   useEffect(() => {
     fetchReturns();
@@ -152,7 +153,10 @@ export default function AdminReturnsPage() {
             placeholder="Search return ID, order, or customer..."
             className="w-full pl-10 pr-4 py-2.5 bg-surface-container-low border border-outline-variant/30 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body-sm text-body-sm text-on-surface transition-all placeholder:text-outline"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
           />
         </div>
 

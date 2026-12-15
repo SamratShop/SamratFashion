@@ -436,8 +436,7 @@ export function getProductJsonLd(product: ProductJsonLdParams) {
       const variantInStock =
         product.isAvailable !== false &&
         v.isAvailable !== false &&
-        typeof v.stock === "number" &&
-        v.stock > 0;
+        (typeof v.stock !== "number" || v.stock > 0);
       const variantImages =
         Array.isArray(v.images) && v.images.length > 0
           ? v.images.map((img) => translateCloudinaryUrlToR2(img))
@@ -529,8 +528,7 @@ export function getProductJsonLd(product: ProductJsonLdParams) {
     product.isAvailable !== false &&
     (!singleVariant ||
       (singleVariant.isAvailable !== false &&
-        typeof singleVariant.stock === "number" &&
-        singleVariant.stock > 0));
+        (typeof singleVariant.stock !== "number" || singleVariant.stock > 0)));
   const singleSku = singleVariant?.sku?.trim() || product.sku?.trim();
 
   const schema: Record<string, unknown> = {

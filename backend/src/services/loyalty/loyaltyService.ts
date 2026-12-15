@@ -580,61 +580,51 @@ export async function clawbackEarnedLoyaltyForOrder(
  */
 export async function reconcilePendingLoyaltyBatch(limit = 25): Promise<number> {
   const cutoff = new Date(Date.now() - getReturnWindowDays() * DAY_MS);
-  const scanBatchSize = Math.max(limit * 2, 50);
-  const maxScans = 10;
+  const candidates = await Order.aggregate<{ _id: mongoose.Types.ObjectId }>([
+    {
+      $match: {
+        status: "DELIVERED",
+        paymentStatus: "PAID",
+        deliveredAt: { $lte: cutoff },
+      },
+    },
+    { $sort: { deliveredAt: 1, _id: 1 } },
+    {
+      $lookup: {
+        from: LoyaltyTransaction.collection.name,
+        let: { oid: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$orderId", "$$oid"] },
+                  { $eq: ["$type", LoyaltyTransactionType.EARN] },
+                  { $eq: ["$source", LoyaltyTransactionSource.ORDER_PURCHASE] },
+                ],
+              },
+            },
+          },
+          { $limit: 1 },
+          { $project: { _id: 1 } },
+        ],
+        as: "existingEarns",
+      },
+    },
+    { $match: { existingEarns: { $size: 0 } } },
+    { $limit: limit },
+    { $project: { _id: 1 } },
+  ]);
+
   let creditedOrders = 0;
-  let lastDeliveredAt: Date | null = null;
-  let lastId: mongoose.Types.ObjectId | null = null;
-
-  for (let pass = 0; pass < maxScans && creditedOrders < limit; pass++) {
-    const cursorFilter: Record<string, unknown> =
-      lastDeliveredAt && lastId
-        ? {
-            $or: [
-              { deliveredAt: { $gt: lastDeliveredAt, $lte: cutoff } },
-              { deliveredAt: lastDeliveredAt, _id: { $gt: lastId } },
-            ],
-          }
-        : { deliveredAt: { $lte: cutoff } };
-
-    const batch = await Order.find({
-      status: "DELIVERED",
-      paymentStatus: "PAID",
-      ...cursorFilter,
-    } as any)
-      .select("_id deliveredAt")
-      .sort({ deliveredAt: 1, _id: 1 })
-      .limit(scanBatchSize)
-      .lean();
-
-    if (batch.length === 0) break;
-
-    lastDeliveredAt = batch[batch.length - 1].deliveredAt || null;
-    lastId = batch[batch.length - 1]._id as mongoose.Types.ObjectId;
-
-    const batchIds = batch.map((o) => o._id);
-    const existingEarns = await LoyaltyTransaction.find({
-      orderId: { $in: batchIds },
-      type: LoyaltyTransactionType.EARN,
-      source: LoyaltyTransactionSource.ORDER_PURCHASE,
-    })
-      .select("orderId")
-      .lean();
-    const creditedSet = new Set(existingEarns.map((r) => r.orderId?.toString()).filter(Boolean));
-
-    for (const ord of batch) {
-      if (creditedSet.has(ord._id.toString())) continue;
-      const res = await creditLoyaltyForOrder(ord._id).catch((err) => {
-        console.error(`[LOYALTY] Batch reconcile failed for order ${ord._id}:`, err);
-        return { customerCredited: 0, influencerCredited: 0 };
-      });
-      if (res.customerCredited > 0 || res.influencerCredited > 0) {
-        creditedOrders++;
-        if (creditedOrders >= limit) break;
-      }
+  for (const ord of candidates) {
+    const res = await creditLoyaltyForOrder(ord._id).catch((err) => {
+      console.error(`[LOYALTY] Batch reconcile failed for order ${ord._id}:`, err);
+      return { customerCredited: 0, influencerCredited: 0 };
+    });
+    if (res.customerCredited > 0 || res.influencerCredited > 0) {
+      creditedOrders++;
     }
-
-    if (batch.length < scanBatchSize) break;
   }
   return creditedOrders;
 }
@@ -757,7 +747,7 @@ export async function getCustomerLoyaltySummary(userId: mongoose.Types.ObjectId 
       type: row.type,
       source: row.source,
       points: row.points,
-      balanceAfter: row.balanceAfter,
+      balanceAfter: clampDisplayBalance(row.balanceAfter),
       status: row.status,
       reason: row.reason,
       orderNumber: orderObj?.orderNumber,
@@ -817,7 +807,7 @@ export async function getInfluencerDashboard(userId: mongoose.Types.ObjectId | s
       paymentStatus: "PAID",
       status: { $ne: "CANCELLED" },
     })
-      .select("_id couponId userId total status deliveredAt createdAt")
+      .select("_id couponId userId total subtotal discount loyaltyPointsUsed initialSubtotal initialDiscount initialLoyaltyPointsUsed items influencerRewardType influencerRewardValue status deliveredAt createdAt")
       .sort({ createdAt: -1 })
       .limit(200)
       .lean(),

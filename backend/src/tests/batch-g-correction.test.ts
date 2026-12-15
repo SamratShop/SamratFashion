@@ -5,12 +5,15 @@ import { User, UserRole, UserStatus } from "../models/User";
 import { Category, CategoryStatus } from "../models/Category";
 import { Product, ProductStatus } from "../models/Product";
 import { Order } from "../models/Order";
+import { Coupon, CouponStatus, DiscountType } from "../models/Coupon";
 import { ReturnRequest } from "../models/ReturnRequest";
+import { LoyaltyTransaction, LoyaltyTransactionSource, LoyaltyTransactionStatus, LoyaltyTransactionType } from "../models/LoyaltyTransaction";
 import { getProductBySlug, getProducts } from "../controllers/catalogController";
 import { getAdminReturns } from "../controllers/returnController";
 import {
   clawbackEarnedLoyaltyForOrder,
   creditLoyaltyForOrder,
+  getInfluencerDashboard,
   getLedgerBalance,
   reconcilePendingLoyaltyBatch,
   reserveLoyaltyPointsForOrder,
@@ -180,6 +183,94 @@ async function runBatchGTests() {
     assert.strictEqual(retPage2.counts.total, 25);
     assert.strictEqual(retPage2.counts.pending, 5);
     assert.strictEqual(retPage2.counts.completed, 20);
+
+    // 4. M-34: Influencer dashboard pendingPoints > 0 using snapshot + earnBase
+    const infUser = await User.create({
+      name: "BatchG Influencer",
+      email: "batchg-inf@example.com",
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+      emailVerified: true,
+    });
+    const infCoupon = await Coupon.create({
+      code: "INFG10",
+      discountType: DiscountType.PERCENTAGE,
+      discountValue: 10,
+      status: CouponStatus.ACTIVE,
+      influencerUserId: infUser._id,
+      influencerRewardType: DiscountType.PERCENTAGE,
+      influencerRewardValue: 5,
+    });
+    await Order.create({
+      userId: user._id,
+      orderNumber: "ORD-BG-INF-PENDING",
+      items: [{ productId: prod._id, variantId: prod.variants[0]._id, productName: "Jacket", productImage: "/j.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 2000, lineTotal: 2000, sku: "RMJ-BLK-M" }],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+      subtotal: 2000,
+      initialSubtotal: 2000,
+      discount: 200,
+      initialDiscount: 200,
+      shipping: 100,
+      tax: 0,
+      total: 1900,
+      initialTotal: 1900,
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      deliveredAt: new Date(), // in-window -> pending!
+      couponId: infCoupon._id,
+      couponCode: infCoupon.code,
+      influencerUserId: infUser._id,
+      influencerRewardType: DiscountType.PERCENTAGE,
+      influencerRewardValue: 5,
+    });
+    const infDash = await getInfluencerDashboard(infUser._id);
+    // earnBase = 2000 - 200 = 1800; 5% of 1800 = 90 pending points
+    assert.strictEqual(infDash.totals.pendingPoints, 90, `Expected 90 pending influencer pts, got ${infDash.totals.pendingPoints}`);
+
+    // 5. M-33: Sweep skips >20 older already-credited orders when limit=5 and reaches new uncredited order
+    for (let i = 0; i < 20; i++) {
+      const oldOrd = await Order.create({
+        userId: user._id,
+        orderNumber: `ORD-BG-OLD-${i}`,
+        items: [{ productId: prod._id, variantId: prod.variants[0]._id, productName: "Jacket", productImage: "/j.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 1000, lineTotal: 1000, sku: "RMJ-BLK-M" }],
+        shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+        subtotal: 1000,
+        discount: 0,
+        shipping: 0,
+        tax: 0,
+        total: 1000,
+        status: "DELIVERED",
+        paymentStatus: "PAID",
+        deliveredAt: new Date(Date.now() - (30 + i) * 24 * 60 * 60 * 1000),
+      });
+      await LoyaltyTransaction.create({
+        userId: user._id,
+        orderId: oldOrd._id,
+        type: LoyaltyTransactionType.EARN,
+        source: LoyaltyTransactionSource.ORDER_PURCHASE,
+        points: 30,
+        balanceAfter: 30,
+        status: LoyaltyTransactionStatus.CREDITED,
+        reason: "Already credited",
+      });
+    }
+    await Order.create({
+      userId: user._id,
+      orderNumber: "ORD-BG-NEW-UNCREDITED",
+      items: [{ productId: prod._id, variantId: prod.variants[0]._id, productName: "Jacket", productImage: "/j.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 1000, lineTotal: 1000, sku: "RMJ-BLK-M" }],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+      subtotal: 1000,
+      initialSubtotal: 1000,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 1000,
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      deliveredAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+    });
+    const sweepWithLimit5 = await reconcilePendingLoyaltyBatch(5);
+    assert.strictEqual(sweepWithLimit5, 1, "Sweep with limit=5 must skip 20 credited orders and credit the uncredited order");
 
     console.log("BATCH_G_RUNTIME_TESTS_PASSED");
   } finally {

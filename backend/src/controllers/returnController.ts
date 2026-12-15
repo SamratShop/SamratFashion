@@ -319,6 +319,32 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
   if (rawStatus) {
     filter.status = rawStatus;
   }
+  const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  if (rawSearch) {
+    const safeRegex = new RegExp(rawSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const matchingUsers = await mongoose.model('User').find({ $or: [{ name: safeRegex }, { email: safeRegex }] })
+      .select('_id')
+      .limit(100)
+      .lean();
+    const userIds = matchingUsers.map((u: any) => u._id);
+    const matchingOrders = await Order.find({ orderNumber: safeRegex })
+      .select('_id')
+      .limit(100)
+      .lean();
+    const orderIds = matchingOrders.map((o) => o._id);
+    const orClauses: any[] = [];
+    if (mongoose.Types.ObjectId.isValid(rawSearch)) {
+      orClauses.push({ _id: new mongoose.Types.ObjectId(rawSearch) });
+      orClauses.push({ orderId: new mongoose.Types.ObjectId(rawSearch) });
+    }
+    if (userIds.length > 0) orClauses.push({ userId: { $in: userIds } });
+    if (orderIds.length > 0) orClauses.push({ orderId: { $in: orderIds } });
+    if (orClauses.length > 0) {
+      filter.$or = orClauses;
+    } else {
+      filter._id = new mongoose.Types.ObjectId('000000000000000000000000');
+    }
+  }
 
   const [returns, total, statusAgg] = await Promise.all([
     ReturnRequest.find(filter)
