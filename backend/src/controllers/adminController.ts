@@ -476,7 +476,8 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       returnStatsRaw,
       requestedReturnsRaw,
       inProgressReturnsRaw,
-      unreadState
+      unreadState,
+      todayOrdersListRaw
     ] = await Promise.all([
       Order.aggregate([
         {
@@ -499,6 +500,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         {
           $match: {
             createdAt: { $gte: istMidnightUtc },
+            isArchived: { $ne: true },
           },
         },
         {
@@ -707,7 +709,16 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
             .populate("userId", "name email")
             .lean()
         : Promise.resolve([]),
-      computeAdminUnreadState(access)
+      computeAdminUnreadState(access),
+      Order.find({
+        createdAt: { $gte: istMidnightUtc },
+        isArchived: { $ne: true },
+      })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .populate("userId", "name")
+        .select("orderNumber userId total status paymentStatus createdAt")
+        .lean(),
     ]);
 
     const m = orderMetrics[0] || {
@@ -815,6 +826,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       data: {
         todayOrders: todayMetrics[0]?.todayOrders || 0,
         todayRevenue: todayMetrics[0]?.todayRevenue || 0,
+        todayOrdersList: todayOrdersListRaw || [],
         periods: {
           today: {
             orders: periodAgg.todayOrders,

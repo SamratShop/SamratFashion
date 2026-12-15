@@ -417,9 +417,49 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
     });
   }
 
-  // Advance order, send notification, and update fulfillment for both MANUAL and PROVIDER modes
+  // Advance order atomically ONLY from still-shippable + PAID state (prevents cancel-vs-book race)
+  const transitionedOrder = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      status: { $in: ['CONFIRMED', 'PROCESSING'] },
+      paymentStatus: 'PAID',
+    },
+    { $set: { status: 'SHIPPED' } },
+    { returnDocument: 'after' }
+  );
+
+  if (!transitionedOrder) {
+    let voided = false;
+    if (shipment.provider !== 'manual') {
+      try {
+        const prov = logisticsService.getProvider(shipment.provider);
+        await prov.cancelShipment(shipment.providerShipmentId || '', shipment.awbNumber);
+        voided = true;
+      } catch (voidErr) {
+        console.error(
+          `[SHIPMENT] Failed to void AWB ${shipment.awbNumber} after concurrent order cancellation:`,
+          voidErr
+        );
+      }
+    }
+    await Shipment.updateOne(
+      { _id: shipment._id },
+      {
+        $set: {
+          status: voided || shipment.provider === 'manual' ? 'CANCELLED' : shipment.status,
+          needsReconciliation: !voided && shipment.provider !== 'manual',
+          reconciliationReason:
+            'Order was cancelled or refunded concurrently while shipment was being booked.',
+        },
+      }
+    );
+    throw new AppError(
+      'Order was cancelled or refunded while booking this shipment. The shipment has been aborted/voided.',
+      409,
+      'ORDER_CANCELLED_DURING_BOOKING'
+    );
+  }
   order.status = 'SHIPPED';
-  await order.save();
 
   try {
     const customer = await User.findById(order.userId).select('name email');

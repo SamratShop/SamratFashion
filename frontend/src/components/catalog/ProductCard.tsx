@@ -408,7 +408,7 @@ export function ProductCard({
                   <span className="text-on-surface-variant text-xs line-through">₹{displayMrp.toLocaleString('en-IN')}</span>
                   {discountPct > 0 && (
                     <span className="text-on-surface text-xs font-medium">
-                      Save {discountPct}%
+                      {"Save "}{discountPct}%
                     </span>
                   )}
                 </>

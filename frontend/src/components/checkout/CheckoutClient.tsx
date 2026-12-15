@@ -622,9 +622,11 @@ export function CheckoutClient() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-6 sm:py-8 md:py-12 pb-28 lg:pb-12 grid grid-cols-1 lg:grid-cols-12 gap-gutter outline-none"
+        className="flex-grow w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop pt-4 sm:pt-6 md:pt-8 pb-28 lg:pb-12 grid grid-cols-1 lg:grid-cols-12 gap-gutter outline-none"
       >
-        <h1 className="sr-only">Checkout</h1>
+        <h1 className="lg:col-span-12 font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface tracking-[-0.02em] leading-tight">
+          Checkout
+        </h1>
         <div className="lg:hidden -mb-4">
           <MobileBackButton fallbackHref="/cart" label="Back to Bag" />
         </div>

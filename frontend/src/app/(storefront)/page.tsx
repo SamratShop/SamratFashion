@@ -321,7 +321,7 @@ export default async function Homepage() {
                     <div className="absolute inset-0 bg-gradient-to-t from-on-surface via-on-surface/30 to-transparent"></div>
                     <div className="relative z-10 space-y-1">
                       <span className="font-sans text-xs tracking-[0.08em] uppercase text-brand-border font-bold">
-                        {typeof cat.productCount === "number" && cat.productCount > 0 ? `${cat.productCount} DROPS` : "CAPSULE"}
+                        {typeof cat.productCount === "number" && cat.productCount > 0 ? `${cat.productCount} ${cat.productCount === 1 ? "DROP" : "DROPS"}` : "CAPSULE"}
                       </span>
                       <h3 className="font-headline-sm text-lg md:text-xl font-bold text-white uppercase tracking-tight">
                         {cat.name}

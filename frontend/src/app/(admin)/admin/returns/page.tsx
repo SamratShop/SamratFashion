@@ -8,6 +8,13 @@ import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 
 const STATUS_OPTIONS = ["", "REQUESTED", "INSPECTING", "APPROVED", "RECEIVED", "ACCEPTED", "REJECTED", "COMPLETED"];
 
+function formatReturnDate(rawDate?: string): string {
+  if (!rawDate) return "—";
+  const d = new Date(rawDate);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
 function isReturnRowUnread(
   ret: { status?: string; createdAt?: string; requestedAt?: string },
   unreadCutoff: string | null | undefined
@@ -76,7 +83,8 @@ export default function AdminReturnsPage() {
     const matchesSearch =
       !search ||
       r._id?.toLowerCase().includes(search.toLowerCase()) ||
-      r.orderId?.toLowerCase().includes(search.toLowerCase()) ||
+      (r.orderNumber || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(r.orderId || "").toLowerCase().includes(search.toLowerCase()) ||
       (r.userId?.name || "").toLowerCase().includes(search.toLowerCase()) ||
       (r.userId?.email || "").toLowerCase().includes(search.toLowerCase());
 
@@ -259,7 +267,7 @@ export default function AdminReturnsPage() {
                 )}
 
                 <div className="flex items-center justify-between pt-1 border-t border-outline-variant/15 text-[11px] font-mono text-neutral-500">
-                  <span>{new Date(ret.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                  <span>{formatReturnDate(ret.createdAt || ret.requestedAt)}</span>
                   <span className="text-primary font-bold inline-flex items-center gap-1">
                     <span>Review</span>
                     <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
@@ -382,11 +390,7 @@ export default function AdminReturnsPage() {
                       <AdminStatusBadge status={ret.status} />
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-on-surface-variant">
-                      {new Date(ret.createdAt).toLocaleDateString("en-GB", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {formatReturnDate(ret.createdAt || ret.requestedAt)}
                     </td>
                     <td className="py-3 px-4">
                       <button className="p-1.5 text-outline hover:text-on-surface hover:bg-surface-container-high rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
