@@ -1,8 +1,8 @@
 # Virasat Club
 
-**India's Premium Destination for Oversized & Custom Graphic Tees**
+**Tailored Indian Menswear — Full-Stack E-Commerce Platform**
 
-A full-stack e-commerce platform for premium clothing, custom T-shirt printing, and bulk orders. Features a customer-facing storefront and a complete admin dashboard for managing catalog, orders, inventory, returns, refunds, and shipments.
+A full-stack e-commerce platform for tailored Indian menswear (Nehru jackets, Safari-style Modi vests, coti, and festive apparel) and bulk orders. Features a customer-facing storefront and a complete admin dashboard for managing catalog, orders, inventory, returns, refunds, GST invoicing, and shipments.
 
 ---
 
@@ -15,7 +15,7 @@ A full-stack e-commerce platform for premium clothing, custom T-shirt printing, 
 | **Database** | MongoDB (Mongoose ODM v9.9) |
 | **Auth** | JWT (access + refresh tokens), bcryptjs |
 | **Payments** | Razorpay (INR) |
-| **Shipping / Logistics** | Delhivery (with a mock provider for development) |
+| **Shipping / Logistics** | NimbusPost V2 (with a mock provider for local development) |
 | **State Management** | Zustand |
 | **Forms** | React Hook Form + Zod |
 | **Animations** | Framer Motion |
@@ -27,7 +27,7 @@ A full-stack e-commerce platform for premium clothing, custom T-shirt printing, 
 
 ### Prerequisites
 
-- Node.js v18+
+- Node.js v20+ (v22 recommended)
 - MongoDB running on `localhost:27017`
 - Razorpay test account (for payments)
 
@@ -57,14 +57,14 @@ RAZORPAY_KEY_ID=rzp_test_xxxxx
 RAZORPAY_KEY_SECRET=your_razorpay_secret
 RAZORPAY_WEBHOOK_SECRET=your_webhook_secret
 
-# Logistics / Delhivery (placeholders only — see DEVELOPMENT.md)
-LOGISTICS_PROVIDER=delhivery      # or 'mock' for development
-DELHIVERY_ENV=sandbox             # application label → maps to Delhivery staging
-DELHIVERY_API_TOKEN=<your-delhivery-token>
-DELHIVERY_CLIENT_NAME=<registered-client-name>
-DELHIVERY_PICKUP_LOCATION=<registered-pickup-location>
+# Logistics / NimbusPost V2 (placeholders only)
+LOGISTICS_PROVIDER=nimbuspost      # or 'mock' for local development
+NIMBUSPOST_API_KEY=<your-nimbuspost-api-key>
+NIMBUSPOST_API_SECRET=<your-nimbuspost-api-secret>
+NIMBUSPOST_BASE_URL=https://api-v2.nimbuspost.com
+NIMBUSPOST_WAREHOUSE_ID=<your-warehouse-id>
 ORIGIN_POSTAL_CODE=<warehouse-pincode>
-DELHIVERY_WEBHOOK_SECRET=<app-level-webhook-secret>
+NIMBUSPOST_WEBHOOK_SECRET=<app-level-webhook-secret>
 
 # CAPTCHA (optional in development; required in production)
 TURNSTILE_ENABLED=false
@@ -73,7 +73,7 @@ TURNSTILE_SECRET_KEY=<cloudflare-turnstile-secret>
 
 > **CAPTCHA:** Production requires `TURNSTILE_ENABLED=true` plus a Cloudflare Turnstile secret. See [SECURITY.md](./SECURITY.md#captcha-cloudflare-turnstile).
 
-> **Delhivery credentials:** Never commit a real Delhivery API token or webhook secret. Staging (`DELHIVERY_ENV=sandbox`, maps to Delhivery's staging) and production tokens are distinct and kept separate. Obtain staging credentials through your Delhivery Business Account / POC — they are not generated from the normal API Setup page.
+> **NimbusPost credentials:** Never commit real NimbusPost API keys or webhook secrets. Keep sandbox/staging and production credentials separate.
 
 Frontend reads `frontend/.env.local`:
 
@@ -114,7 +114,7 @@ samratFashion/
 │       ├── models/          # 34 Mongoose models
 │       ├── controllers/     # 36 controllers
 │       ├── routes/          # 28 route files (~177 route handlers)
-│       ├── services/        # payments (Razorpay), logistics (Delhivery/Mock), notifications (Brevo), image (Cloudinary/Local)
+│       ├── services/        # payments (Razorpay), logistics (NimbusPost/Mock), notifications (Brevo/SMTP), image (R2/Cloudinary/Local)
 │       └── utils/           # AppError, catchAsync, Zod validation schemas
 │
 └── frontend/
@@ -156,7 +156,7 @@ samratFashion/
 - **Category Management** — Hierarchical categories with status, SEO, display ordering
 - **Theme Management** — Graphic themes with featured flag, status, SEO
 - **Order Management** — Status updates (PENDING → CONFIRMED → PROCESSING → SHIPPED → DELIVERED), cancellations
-- **Shipment Management** — Create/update shipments with courier provider (Delhivery / Mock), AWB assignment, HTTPS-validated tracking URL, 11 shipment statuses
+- **Shipment Management** — Create/update shipments with courier provider (NimbusPost V2 / Manual / Mock), AWB assignment, HTTPS-validated tracking URL, 11 shipment statuses
 - **Customer Management** — View customers, suspend/disable accounts
 - **Returns Workflow** — Full lifecycle: Requested → Approved → Received → Inspecting → Accepted/Rejected After Inspection → Completed; also supports customer cancellation
 - **Refund Management** — Partial/full refunds via Razorpay with audit trail
@@ -164,7 +164,7 @@ samratFashion/
 
 ### Automated Shipping
 
-- **Delhivery integration** — backend-controlled courier integration with a `mock` provider for development
+- **NimbusPost V2 integration** — backend-controlled multi-courier integration with quote locking, plus a `mock` provider for local development
 - **Automatic shipment creation** — AWB/Waybill assignment on shipment creation (admin-triggered today; auto-trigger on payment is planned/in-progress)
 - **AWB / Waybill management** — stored on the `Shipment` record linked to the order
 - **Shipping label generation** — secure 4x6 PDF label endpoint
@@ -182,7 +182,7 @@ samratFashion/
 ### High-Level Order → Delivery Flow
 
 ```
-Customer → Checkout → Payment → Order Confirmation → Delhivery Shipment → AWB → Label → Pickup → Tracking → Delivery
+Customer → Checkout → Payment → Order Confirmation → NimbusPost Shipment → AWB → Label → Pickup → Tracking → Delivery
 ```
 
 ---
@@ -195,16 +195,14 @@ All API endpoints are prefixed with `/api`. See [API.md](./API.md) for full docu
 |-------|-----------|------|
 | Health | `/api/health` | Public |
 | Catalog + CMS | `/api/catalog/*` | Public |
-| Custom Print Catalog | `/api/custom-print-catalog/*` | Public |
 | Auth | `/api/auth/*` | Rate-limited |
 | Cart / Wishlist / Addresses | `/api/cart/*`, `/api/wishlist/*`, `/api/addresses/*` | Customer |
 | Orders / Payments | `/api/orders/*`, `/api/payments/*` | Customer |
 | Returns / Cancellations | `/api/orders/:id/*` | Customer |
 | Reviews / Support / Bulk | `/api/reviews/*`, `/api/support/*`, `/api/bulk-orders/*` | Mixed |
-| Designs (custom + printing requests) | `/api/designs/*` | Customer |
 | Shipping / Tracking | `/api/shipping/*` | Public / Customer |
 | Uploads | `/api/upload/*` | RBAC (admin / customer) |
-| Admin | `/api/admin/*` (catalog, orders, shipments, fulfillment, returns, refunds, customers, coupons, reviews, support, CMS, bulk, custom orders, production) | Admin/Super Admin |
+| Admin | `/api/admin/*` (catalog, orders, shipments, fulfillment, returns, refunds, customers, coupons, reviews, support, CMS, bulk) | Admin/Super Admin |
 | Webhooks | `/api/webhooks/*` | Signature-verified (Razorpay + logistics) |
 
 **Total: ~177 route handlers across 28 route files** — [API.md](./API.md) is the authoritative endpoint reference.
@@ -232,7 +230,7 @@ Built on Material Design 3 (Material You) tokens:
 | [DESIGN.md](./DESIGN.md) | Design system, color tokens, typography, and component styling |
 | [DEVELOPMENT.md](./DEVELOPMENT.md) | Setup guide, coding conventions, and dev workflow |
 | [CI_CD.md](./docs/CI_CD.md) | GitHub Actions CI/CD pipeline, required secrets, and branch protection |
-| [API.md](./API.md) | Complete API endpoint reference (~177 route handlers), including the Delhivery shipping integration |
+| [API.md](./API.md) | Complete API endpoint reference |
 | [DATABASE.md](./DATABASE.md) | Mongoose schemas with fields, types, and indexes (incl. Shipment & LogisticsEventLog) |
 | [SECURITY.md](./SECURITY.md) | Authentication, authorization, rate limiting, webhook/credential security, and security measures |
 | [OPERATIONS_RUNBOOK.md](./OPERATIONS_RUNBOOK.md) | Daily admin/warehouse operational workflows |
