@@ -217,7 +217,9 @@ export const exportOrdersPDF = async (
         entityType: 'ORDER_EXPORT',
         entityId: (req as any).user.id,
         metadata: { count: rows.length, truncated, rangeLabel: dateRange.label },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_ORDERS_PDF_EXPORTED', err);
+      });
     }
 
     doc.pipe(res);

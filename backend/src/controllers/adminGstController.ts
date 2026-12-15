@@ -608,7 +608,9 @@ export const downloadCaWorkbookXlsx = async (req: Request, res: Response, next: 
         entityType: 'GST_EXPORT',
         entityId: actor.id,
         metadata: { periodLabel: dataset.summary.periodLabel },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_CA_WORKBOOK_EXPORTED', err);
+      });
     }
     res.send(buffer);
   } catch (err) {
@@ -639,11 +641,13 @@ export const downloadFocusedXlsx = async (req: Request, res: Response, next: Nex
       await AuditLog.create({
         actorId: actor.id,
         actorRole: actor.role || 'ADMIN',
-        action: 'ADMIN_GST_CA_WORKBOOK_EXPORTED',
+        action: 'ADMIN_GST_FOCUSED_XLSX_EXPORTED',
         entityType: 'GST_EXPORT',
         entityId: actor.id,
-        metadata: { periodLabel: dataset.summary.periodLabel },
-      }).catch(() => {});
+        metadata: { kind, periodLabel: dataset.summary.periodLabel },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_FOCUSED_XLSX_EXPORTED', err);
+      });
     }
     res.send(buffer);
   } catch (err) {
@@ -704,7 +708,9 @@ export const downloadAccountingCsv = async (req: Request, res: Response, next: N
         entityType: 'GST_EXPORT',
         entityId: actor.id,
         metadata: { periodLabel: dataset.summary.periodLabel },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_SALES_REGISTER_CSV_EXPORTED', err);
+      });
     }
     res.send(lines.join('\r\n'));
   } catch (err) {
@@ -733,7 +739,9 @@ export const downloadAccountingSummaryPdf = async (req: Request, res: Response, 
         entityType: 'GST_EXPORT',
         entityId: actor.id,
         metadata: { periodLabel: s.periodLabel },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_ACCOUNTING_SUMMARY_PDF_EXPORTED', err);
+      });
     }
     doc.pipe(res);
 
@@ -814,7 +822,9 @@ export const downloadBulkInvoicesZip = async (req: Request, res: Response, next:
         entityType: 'GST_EXPORT',
         entityId: actor.id,
         metadata: { periodLabel: dataset.summary.periodLabel, count: docsToZip.length },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_BULK_INVOICES_ZIP_EXPORTED', err);
+      });
     }
     res.send(zipBuffer);
   } catch (err) {

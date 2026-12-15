@@ -274,7 +274,9 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
         entityType: 'INVOICE_EXPORT',
         entityId: (req as any).user.id,
         metadata: { count: invoices.length },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_INVOICES_CSV_EXPORTED', err);
+      });
     }
 
     const refundedByInvoice = await getRefundedAmountsByInvoice(

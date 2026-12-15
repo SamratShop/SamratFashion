@@ -193,7 +193,9 @@ export const exportCustomersCSV = async (req: AuthRequest, res: Response) => {
         entityType: 'USER',
         entityId: req.user.id,
         metadata: { totalCustomers },
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_CUSTOMERS_CSV_EXPORTED', err);
+      });
     }
 
     const filename = `customers-export-${new Date().toISOString().split('T')[0]}.csv`;
