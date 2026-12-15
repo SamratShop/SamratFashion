@@ -180,7 +180,7 @@ export async function reserveLoyaltyPointsForOrder(params: {
 export async function restoreLoyaltyPointsForOrder(
   orderId: mongoose.Types.ObjectId | string,
   reason = "Order cancelled / reversed",
-  options?: { proportionalFraction?: number }
+  options?: { proportionalFraction?: number; operationKey?: string }
 ): Promise<{ restored: number }> {
   const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
 
@@ -218,6 +218,14 @@ export async function restoreLoyaltyPointsForOrder(
     }).session(session || null);
 
     if (existingReversal) {
+      if (
+        options?.operationKey &&
+        Array.isArray(existingReversal.appliedOperationKeys) &&
+        existingReversal.appliedOperationKeys.includes(options.operationKey)
+      ) {
+        return { restored: 0 };
+      }
+
       const alreadyRestored = Math.max(0, existingReversal.points);
       const remainingToRestore = Math.max(0, totalRedeemed - alreadyRestored);
       const delta = fraction >= 1 ? remainingToRestore : Math.min(remainingToRestore, requestedPoints);
@@ -233,6 +241,7 @@ export async function restoreLoyaltyPointsForOrder(
         {
           $inc: { points: delta },
           $set: { balanceAfter, reason },
+          ...(options?.operationKey ? { $addToSet: { appliedOperationKeys: options.operationKey } } : {}),
         },
         { session: session || undefined, returnDocument: "after" }
       );
@@ -265,6 +274,7 @@ export async function restoreLoyaltyPointsForOrder(
             balanceAfter,
             status: LoyaltyTransactionStatus.CREDITED,
             reason,
+            ...(options?.operationKey ? { appliedOperationKeys: [options.operationKey] } : {}),
           },
         ],
         { session: session || undefined }
@@ -358,8 +368,8 @@ async function grantEarnTransaction(params: {
 async function hasBlockingReturnRequest(orderId: mongoose.Types.ObjectId): Promise<boolean> {
   const existing = await ReturnRequest.exists({
     orderId,
-    status: { $nin: ["REJECTED", "REJECTED_AFTER_INSPECTION", "CANCELLED"] },
-    $nor: [{ type: "EXCHANGE", status: "COMPLETED" }],
+    status: { $in: ["REQUESTED", "APPROVED", "RECEIVED", "INSPECTING", "ACCEPTED"] },
+    $nor: [{ requestType: "EXCHANGE", status: "COMPLETED" }],
   });
   return Boolean(existing);
 }
@@ -410,7 +420,29 @@ export async function creditLoyaltyForOrder(
       ? order.initialLoyaltyPointsUsed
       : (order.loyaltyPointsUsed || 0);
   const cancelledVal = (order.items || []).reduce((s, it) => s + (it.cancelledValue || 0), 0);
-  const earnBase = Math.max(0, effSubtotal - effDiscount - effPoints - cancelledVal);
+  const completedReturns = await ReturnRequest.find({
+    orderId: orderObjId,
+    status: "COMPLETED",
+    requestType: { $ne: "EXCHANGE" },
+  })
+    .select("items")
+    .lean();
+  let returnedPaise = 0;
+  for (const ret of completedReturns) {
+    for (const retItem of ret.items || []) {
+      const ordItem =
+        (order.items || []).find((oi: any) => (retItem as any).orderItemId && oi._id?.toString() === (retItem as any).orderItemId.toString()) ||
+        (order.items || []).find((oi: any) => oi.variantId?.toString() === (retItem as any).variantId?.toString());
+      if (ordItem) {
+        const unitPaise = Math.round(((ordItem.lineTotal ?? (ordItem.unitPrice * (ordItem.quantity || 1))) * 100) / (ordItem.quantity || 1));
+        returnedPaise += unitPaise * (retItem.quantity || 0);
+      }
+    }
+  }
+  const returnedVal = returnedPaise / 100;
+  const netOrderPaid = Math.max(0, effSubtotal - effDiscount - effPoints);
+  const proportionalReturned = effSubtotal > 0 ? (returnedVal * netOrderPaid) / effSubtotal : 0;
+  const earnBase = Math.max(0, Math.round((netOrderPaid - cancelledVal - proportionalReturned) * 100) / 100);
   const customerPoints = Math.floor(earnBase * earnRate);
 
   let customerCredited = 0;
@@ -445,9 +477,11 @@ export async function creditLoyaltyForOrder(
 
       if (rewardType && rewardValue > 0) {
         const influencerPoints =
-          rewardType === DiscountType.PERCENTAGE
-            ? Math.floor(earnBase * (rewardValue / 100))
-            : Math.floor(rewardValue);
+          earnBase <= 0
+            ? 0
+            : rewardType === DiscountType.PERCENTAGE
+              ? Math.floor(earnBase * (rewardValue / 100))
+              : Math.floor(rewardValue);
 
         if (influencerPoints > 0) {
           const granted = await grantEarnTransaction({
@@ -474,7 +508,7 @@ export async function creditLoyaltyForOrder(
 export async function clawbackEarnedLoyaltyForOrder(
   orderId: mongoose.Types.ObjectId | string,
   reason = "Order returned / refunded",
-  options?: { proportionalFraction?: number }
+  options?: { proportionalFraction?: number; operationKey?: string }
 ): Promise<{ customerClawedBack: number; influencerClawedBack: number }> {
   const orderObjId = new mongoose.Types.ObjectId(orderId.toString());
   const fraction =
@@ -510,6 +544,15 @@ export async function clawbackEarnedLoyaltyForOrder(
         source: LoyaltyTransactionSource.RETURN_CLAWBACK,
       }).session(session || null);
 
+      if (
+        options?.operationKey &&
+        existingClawback &&
+        Array.isArray(existingClawback.appliedOperationKeys) &&
+        existingClawback.appliedOperationKeys.includes(options.operationKey)
+      ) {
+        continue;
+      }
+
       const alreadyClawed = existingClawback ? Math.abs(existingClawback.points) : 0;
       const remainingToClaw = Math.max(0, earnRow.points - alreadyClawed);
       const delta = fraction >= 1 ? remainingToClaw : Math.min(remainingToClaw, targetClawback);
@@ -524,6 +567,7 @@ export async function clawbackEarnedLoyaltyForOrder(
           {
             $inc: { points: -delta },
             $set: { balanceAfter, reason },
+            ...(options?.operationKey ? { $addToSet: { appliedOperationKeys: options.operationKey } } : {}),
           },
           { session: session || undefined, returnDocument: "after" }
         );
@@ -544,6 +588,7 @@ export async function clawbackEarnedLoyaltyForOrder(
                 balanceAfter,
                 status: LoyaltyTransactionStatus.CREDITED,
                 reason,
+                ...(options?.operationKey ? { appliedOperationKeys: [options.operationKey] } : {}),
               },
             ],
             { session: session || undefined }
