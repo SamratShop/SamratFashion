@@ -10,7 +10,7 @@ import { DuplicateCaptureRefund, IDuplicateCaptureRefund } from '../models/Dupli
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
 import { processPaymentSuccess, clearPaymentReconciliationIfSettled } from '../services/payment/paymentProcessor';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
-import { transitionPaymentReservation, applyProviderRefundSettlement, resolveSettlementPolicy, resolveRefundReservationId, syncReturnRequestWithRefund } from '../services/payment/refundService';
+import { transitionPaymentReservation, applyProviderRefundSettlement, resolveSettlementPolicy, resolveRefundReservationId, syncReturnRequestWithRefund, tryIssueCreditNotePostCommit } from '../services/payment/refundService';
 import { AppError } from '../utils/AppError';
 export interface RefundEntity {
   id: string;
@@ -1130,6 +1130,10 @@ async function handleRefundProcessedEntity(
     { session: session || undefined }
   );
 
+  if (isSettled && !existingRefund.returnId && !session) {
+    await tryIssueCreditNotePostCommit(existingRefund);
+  }
+
   if (orderDoc) {
     try {
       const User = mongoose.model('User');
@@ -1394,6 +1398,10 @@ async function handleRefundFailedEntity(
     { $set: { accountingSettlementStatus: isSettled ? 'COMPLETED' : 'RECONCILIATION_REQUIRED' } },
     { session: session || undefined }
   );
+
+  if (isSettled && !existingRefund.returnId && !session) {
+    await tryIssueCreditNotePostCommit(existingRefund);
+  }
 
   if (orderDoc) {
     try {

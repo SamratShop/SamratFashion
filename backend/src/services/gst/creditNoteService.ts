@@ -347,7 +347,12 @@ export async function createIdempotentCreditNoteFromInvoice(params: {
   session?: mongoose.ClientSession;
 }): Promise<ICreditNote> {
   const issue = async (session?: mongoose.ClientSession): Promise<ICreditNote> => {
-    const existing = await CreditNote.findOne({ operationId: params.operationId }).session(session || null);
+    const existing = await CreditNote.findOne({
+      $or: [
+        { operationId: params.operationId },
+        ...(params.refundId ? [{ refundId: params.refundId }] : []),
+      ],
+    }).session(session || null);
     if (existing) return existing;
 
     const invoice = await Invoice.findById(params.invoice._id).session(session || null);
@@ -481,45 +486,69 @@ export async function issueCreditNoteForProcessedRefund(
     status: 'ISSUED',
   }).lean();
 
-  const priorLineRefundPaise = (invoiceLineId: string) =>
+  const priorLineStats = (invoiceLineId: string) =>
     previous.reduce(
-      (sum, note) =>
-        sum +
-        (note.items || []).reduce(
-          (ls, it) => ls + (it.invoiceLineId === invoiceLineId ? toPaise(it.refundAmount) : 0),
-          0
-        ),
-      0
+      (acc, note) => {
+        for (const it of note.items || []) {
+          if (it.invoiceLineId === invoiceLineId) {
+            acc.paise += toPaise(it.refundAmount);
+            acc.qty += it.quantity || 0;
+          }
+        }
+        return acc;
+      },
+      { paise: 0, qty: 0 }
     );
 
   const lineCapacities = (invoice.itemsSnapshot || []).map((ii) => {
     const origPaise = toPaise(ii.supplyValue || ii.lineTotal);
-    const priorPaise = ii.invoiceLineId ? priorLineRefundPaise(ii.invoiceLineId) : 0;
+    const prior = ii.invoiceLineId ? priorLineStats(ii.invoiceLineId) : { paise: 0, qty: 0 };
     return {
       ii,
-      remainingPaise: Math.max(0, origPaise - priorPaise),
+      origPaise,
+      remainingPaise: Math.max(0, origPaise - prior.paise),
+      remainingQty: Math.max(0, (ii.quantity || 0) - prior.qty),
     };
   });
 
+  const priorShippingPaise = previous.reduce((sum, note) => sum + toPaise(note.shippingRefundAmount), 0);
+  const remainingShippingPaise = Math.max(0, toPaise(invoice.shipping) - priorShippingPaise);
   const totalLineRemainingPaise = lineCapacities.reduce((s, c) => s + c.remainingPaise, 0);
+  const totalRemainingCapacity = totalLineRemainingPaise + remainingShippingPaise;
+
   const refundPaise = toPaise(refund.amount);
-  const lineBudgetPaise = Math.min(totalLineRemainingPaise, refundPaise);
+  const shippingBudgetPaise =
+    remainingShippingPaise > 0 && totalRemainingCapacity > 0
+      ? Math.min(remainingShippingPaise, Math.round((refundPaise * remainingShippingPaise) / totalRemainingCapacity))
+      : 0;
+  const lineBudgetPaise = Math.min(totalLineRemainingPaise, Math.max(0, refundPaise - shippingBudgetPaise));
 
   const lineInputs: CreditNoteLineInput[] = [];
   if (lineBudgetPaise > 0 && totalLineRemainingPaise > 0) {
-    let allocatedSoFar = 0;
     const nonZero = lineCapacities.filter((c) => c.remainingPaise > 0);
+    const allocations = nonZero.map((cap) =>
+      Math.min(cap.remainingPaise, Math.floor((lineBudgetPaise * cap.remainingPaise) / totalLineRemainingPaise))
+    );
+    let remainder = lineBudgetPaise - allocations.reduce((s, a) => s + a, 0);
+    for (let idx = 0; idx < nonZero.length && remainder > 0; idx++) {
+      const spare = nonZero[idx].remainingPaise - allocations[idx];
+      if (spare > 0) {
+        const add = Math.min(spare, remainder);
+        allocations[idx] += add;
+        remainder -= add;
+      }
+    }
     for (let idx = 0; idx < nonZero.length; idx++) {
       const cap = nonZero[idx];
-      const allocPaise =
-        idx === nonZero.length - 1
-          ? Math.max(0, lineBudgetPaise - allocatedSoFar)
-          : Math.min(
-              cap.remainingPaise,
-              Math.floor((lineBudgetPaise * cap.remainingPaise) / totalLineRemainingPaise)
-            );
-      allocatedSoFar += allocPaise;
+      const allocPaise = allocations[idx];
       if (allocPaise > 0) {
+        const qty =
+          allocPaise >= cap.remainingPaise
+            ? cap.remainingQty
+            : Math.min(
+                cap.remainingQty,
+                Math.floor(((cap.ii.quantity || 0) * allocPaise) / Math.max(1, cap.origPaise))
+              );
         lineInputs.push({
           invoiceLineId: cap.ii.invoiceLineId,
           productId: cap.ii.productId,
@@ -527,7 +556,7 @@ export async function issueCreditNoteForProcessedRefund(
           sku: cap.ii.sku,
           selectedSize: cap.ii.selectedSize,
           selectedColor: cap.ii.selectedColor,
-          quantity: cap.ii.quantity,
+          quantity: qty,
           unitPrice: cap.ii.unitPrice,
           lineTotal: cap.ii.lineTotal,
           refundAmount: fromPaise(allocPaise),

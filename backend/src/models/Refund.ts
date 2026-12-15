@@ -25,7 +25,8 @@ export interface IRefund extends Document {
   submittedAt?: Date;
   responseReceivedAt?: Date;
   processedAt?: Date;
-  accountingSettlementStatus?: 'PENDING' | 'COMPLETED' | 'RECONCILIATION_REQUIRED';
+  accountingSettlementStatus?: 'PENDING' | 'COMPLETED' | 'FAILED' | 'RECONCILIATION_REQUIRED';
+  accountingSettlementError?: string;
   submissionClaimToken?: string;
   submissionClaimExpiresAt?: Date;
   nextReconcileAt?: Date;
@@ -72,9 +73,10 @@ const refundSchema = new Schema<IRefund>({
   processedAt: { type: Date },
   accountingSettlementStatus: {
     type: String,
-    enum: ['PENDING', 'COMPLETED', 'RECONCILIATION_REQUIRED'],
+    enum: ['PENDING', 'COMPLETED', 'FAILED', 'RECONCILIATION_REQUIRED'],
     default: 'PENDING'
   },
+  accountingSettlementError: { type: String },
   submissionClaimToken: { type: String },
   submissionClaimExpiresAt: { type: Date },
   nextReconcileAt: { type: Date },

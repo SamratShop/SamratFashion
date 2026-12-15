@@ -1,0 +1,53 @@
+name: Deploy
+
+# Runs only after the CI workflow succeeds on a push to `main`.
+# Netlify and Render build in their own environments, so this workflow uses
+# their deploy/build hooks instead of rebuilding here.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to production
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: Trigger backend deploy (Render)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "${RENDER_DEPLOY_HOOK_URL}" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_URL is not configured; skipping backend deploy."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --request POST "${RENDER_DEPLOY_HOOK_URL}"
+          echo "Render deploy triggered."
+
+      - name: Trigger frontend deploy (Netlify)
+        env:
+          NETLIFY_BUILD_HOOK_URL: ${{ secrets.NETLIFY_BUILD_HOOK_URL }}
+        run: |
+          if [ -z "${NETLIFY_BUILD_HOOK_URL}" ]; then
+            echo "::warning::NETLIFY_BUILD_HOOK_URL is not configured; skipping frontend deploy."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --request POST "${NETLIFY_BUILD_HOOK_URL}"
+          echo "Netlify build triggered."

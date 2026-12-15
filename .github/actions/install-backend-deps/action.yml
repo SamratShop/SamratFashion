@@ -1,0 +1,29 @@
+name: Install backend dependencies
+description: >-
+  Installs backend dependencies from prebuilt binaries and falls back to a
+  source build with system Cairo/Pango libraries if the canvas prebuild cannot
+  be downloaded.
+
+runs:
+  using: composite
+  steps:
+    - name: Install from prebuilt binaries
+      id: prebuilt
+      shell: bash
+      working-directory: backend
+      continue-on-error: true
+      run: npm ci --no-audit --no-fund
+
+    - name: Install native build dependencies
+      if: steps.prebuilt.outcome == 'failure'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
+
+    - name: Install from source
+      if: steps.prebuilt.outcome == 'failure'
+      shell: bash
+      working-directory: backend
+      run: npm ci --no-audit --no-fund --build-from-source

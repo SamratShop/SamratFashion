@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Refund } from '../models/Refund';
 import { AppError } from '../utils/AppError';
-import { createInternalRefund, reconcileUnknownRefund, settleOfflineRefund } from '../services/payment/refundService';
+import { createInternalRefund, reconcileUnknownRefund, settleOfflineRefund, tryIssueCreditNotePostCommit } from '../services/payment/refundService';
 
 interface AuthRequest extends Request {
   user?: {
@@ -63,16 +63,11 @@ export const initiateRefund = async (req: AuthRequest, res: Response) => {
 
     // M-09: Issue idempotent credit note when manual admin refund settles immediately
     let creditNoteError: string | undefined;
-    if (refund.status === 'PROCESSED') {
-      try {
-        const { issueCreditNoteForProcessedRefund } = await import('../services/gst/creditNoteService');
-        await issueCreditNoteForProcessedRefund(refund, reason || `Admin refund #${refund._id}`);
-      } catch (cnErr: unknown) {
-        creditNoteError = cnErr instanceof Error ? cnErr.message : String(cnErr);
-        await Refund.updateOne(
-          { _id: refund._id },
-          { $set: { accountingSettlementStatus: 'FAILED', accountingSettlementError: creditNoteError } }
-        ).catch(() => {});
+    if (refund.status === 'PROCESSED' && !refund.returnId) {
+      if (refund.accountingSettlementStatus === 'FAILED') {
+        creditNoteError = refund.accountingSettlementError;
+      } else {
+        creditNoteError = await tryIssueCreditNotePostCommit(refund, reason || `Admin refund #${refund._id}`);
       }
     }
 
@@ -204,10 +199,14 @@ export const settleOfflineOrderRefund = async (req: AuthRequest, res: Response) 
       actorRole: req.user.role,
     });
 
+    const creditNoteError = updated.accountingSettlementError;
     res.status(200).json({
       success: true,
-      message: 'Offline refund marked as paid.',
+      message: creditNoteError
+        ? `Offline refund marked as paid, but credit note issuance failed: ${creditNoteError}`
+        : 'Offline refund marked as paid.',
       data: updated,
+      ...(creditNoteError ? { creditNoteError } : {}),
     });
   } catch (error: any) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });

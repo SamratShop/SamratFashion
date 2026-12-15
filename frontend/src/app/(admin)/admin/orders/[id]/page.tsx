@@ -1141,12 +1141,16 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
       setOperationAction("refund");
       setStatusLoading(true);
       try {
-        await api.post(
+        const res = await api.post(
           `/admin/orders/${orderId}/refund`,
           { amount, reason: reason.trim() },
           { headers: { "Idempotency-Key": refundIdempotencyKey } }
         );
-        toast.success(`Refund of ₹${amount} initiated successfully!`);
+        if (res.data?.creditNoteError) {
+          toast.error(res.data?.message || `Refund processed, but credit note failed: ${res.data.creditNoteError}`);
+        } else {
+          toast.success(res.data?.message || `Refund of ₹${amount} initiated successfully!`);
+        }
         await fetchOrder();
       } catch (err: unknown) {
         const e = err as { response?: { data?: { message?: string } } };

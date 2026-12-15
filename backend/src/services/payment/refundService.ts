@@ -1944,6 +1944,43 @@ async function settleLoyaltyOnRefundSettlement(
   }
 }
 
+export async function tryIssueCreditNotePostCommit(
+  refund: IRefund,
+  reason?: string
+): Promise<string | undefined> {
+  if (refund.returnId) {
+    return undefined;
+  }
+  try {
+    const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
+    await issueCreditNoteForProcessedRefund(refund, reason || refund.reason || `Refund ${refund._id}`);
+    await Refund.updateOne(
+      { _id: refund._id },
+      { $set: { accountingSettlementStatus: 'COMPLETED' }, $unset: { accountingSettlementError: 1 } }
+    ).catch(() => {});
+    refund.accountingSettlementStatus = 'COMPLETED';
+    refund.accountingSettlementError = undefined;
+    return undefined;
+  } catch (cnErr: unknown) {
+    const errMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
+    await Refund.updateOne(
+      { _id: refund._id },
+      { $set: { accountingSettlementStatus: 'FAILED', accountingSettlementError: errMsg } }
+    ).catch(() => {});
+    refund.accountingSettlementStatus = 'FAILED';
+    refund.accountingSettlementError = errMsg;
+    await AuditLog.create({
+      actorId: refund.initiatedBy || refund.userId,
+      actorRole: refund.initiatedByRole || 'SYSTEM',
+      action: 'CREDIT_NOTE_ISSUANCE_FAILED',
+      entityType: 'ORDER',
+      entityId: refund.orderId,
+      metadata: { refundId: refund._id, error: errMsg },
+    }).catch(() => {});
+    return errMsg;
+  }
+}
+
 export async function applyProviderRefundSettlement({
   paymentId,
   refundId,
@@ -2379,12 +2416,6 @@ export async function applyProviderRefundSettlement({
       refund.reason || `Refund ${rId}`,
       session
     );
-    if (!refund.returnId) {
-      const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
-      await issueCreditNoteForProcessedRefund(refund, refund.reason || `Refund ${rId}`).catch((cnErr: unknown) => {
-        console.error(`[REFUND-SETTLEMENT] Credit note failed for refund ${rId}:`, cnErr);
-      });
-    }
     return {
       success: true,
       outcome: 'SETTLED',
@@ -2790,12 +2821,30 @@ export const createInternalRefund = async ({
         if (!isCallerOwnedSession) {
           await session.endSession().catch(() => {});
         }
+        const requestedRounded =
+          typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+            ? Math.round(amount * 100) / 100
+            : undefined;
         if (operationId) {
           const existingOfflineByOp = await Refund.findOne({
             orderId: order._id,
             idempotencyKey: operationId,
           });
           if (existingOfflineByOp) {
+            if (requestedRounded !== undefined && Math.abs(existingOfflineByOp.amount - requestedRounded) >= 0.01) {
+              throw new AppError(
+                'Idempotency key already used with a different refund amount.',
+                409,
+                'IDEMPOTENCY_KEY_MISMATCH'
+              );
+            }
+            if (
+              existingOfflineByOp.status === 'PROCESSED' &&
+              existingOfflineByOp.accountingSettlementStatus !== 'COMPLETED' &&
+              !existingOfflineByOp.returnId
+            ) {
+              await tryIssueCreditNotePostCommit(existingOfflineByOp);
+            }
             return { offlineRefund: existingOfflineByOp };
           }
         }
@@ -2877,6 +2926,32 @@ export const createInternalRefund = async ({
           { returnDocument: 'after' }
         );
         if (!atomicPaymentUpdate) {
+          if (operationId) {
+            for (let poll = 0; poll < 5; poll++) {
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              const winner = await Refund.findOne({
+                orderId: order._id,
+                idempotencyKey: operationId,
+              });
+              if (winner) {
+                if (requestedRounded !== undefined && Math.abs(winner.amount - requestedRounded) >= 0.01) {
+                  throw new AppError(
+                    'Idempotency key already used with a different refund amount.',
+                    409,
+                    'IDEMPOTENCY_KEY_MISMATCH'
+                  );
+                }
+                if (
+                  winner.status === 'PROCESSED' &&
+                  winner.accountingSettlementStatus !== 'COMPLETED' &&
+                  !winner.returnId
+                ) {
+                  await tryIssueCreditNotePostCommit(winner);
+                }
+                return { offlineRefund: winner };
+              }
+            }
+          }
           throw new AppError('Concurrent offline refund exceeded remaining refundable balance.', 409, 'REFUND_EXCEEDS_REMAINING');
         }
 
@@ -2911,7 +2986,7 @@ export const createInternalRefund = async ({
                 : order.userId,
             initiatedByRole: actorRole || 'ADMIN',
             submissionState: alreadyPaid ? 'CONFIRMED' : 'INTENT_CREATED',
-            accountingSettlementStatus: alreadyPaid ? 'COMPLETED' : 'PENDING',
+            accountingSettlementStatus: 'PENDING',
             ...(alreadyPaid ? { processedAt: new Date() } : {}),
           }).save();
         } catch (saveErr: any) {
@@ -3778,6 +3853,10 @@ export async function submitRefundToGateway(refundId: string): Promise<IRefund> 
       refund.processedAt = new Date();
       await refund.save();
 
+      if (isSettled && !refund.returnId) {
+        await tryIssueCreditNotePostCommit(refund);
+      }
+
       try {
         const User = mongoose.model('User');
         const customer = await User.findById(order.userId).select('name email');
@@ -4144,7 +4223,7 @@ export async function reconcileUnknownRefund(
     }
 
     if (matched) {
-      return await runWithFence(async (session) => {
+      const reconciledRefund = await runWithFence(async (session) => {
         const freshRefund = await Refund.findById(refund._id).session(session || null);
         if (!freshRefund || (freshRefund.status !== 'UNKNOWN' && freshRefund.status !== 'PROCESSING' && freshRefund.status !== 'PENDING')) {
           return freshRefund || refund;
@@ -4388,6 +4467,14 @@ export async function reconcileUnknownRefund(
           return freshRefund;
         }
       });
+      if (
+        reconciledRefund.status === 'PROCESSED' &&
+        reconciledRefund.accountingSettlementStatus === 'COMPLETED' &&
+        !reconciledRefund.returnId
+      ) {
+        await tryIssueCreditNotePostCommit(reconciledRefund);
+      }
+      return reconciledRefund;
     } else if (options.forceAdministrativeFailure) {
       return await runWithFence(async (session) => {
         const freshRefund = await Refund.findById(refund._id).session(session || null);
@@ -4917,12 +5004,19 @@ export async function reconcileIncompleteRefundOperations(options: {
         { session: session || undefined }
       );
       recoveredCount++;
+      return isSettled && !freshURef.returnId ? freshURef : null;
     };
 
+    let postCommitCnRefund: IRefund | null = null;
     if (options.withFence) {
-      await options.withFence(async (session) => runUnsettledRecovery(session));
+      await options.withFence(async (session) => {
+        postCommitCnRefund = (await runUnsettledRecovery(session)) ?? null;
+      });
     } else {
-      await runUnsettledRecovery();
+      postCommitCnRefund = (await runUnsettledRecovery()) ?? null;
+    }
+    if (postCommitCnRefund) {
+      await tryIssueCreditNotePostCommit(postCommitCnRefund);
     }
     }
   });
@@ -5613,31 +5707,28 @@ export async function settleOfflineRefund(params: {
       { session: txSession || undefined }
     );
 
-    if (!refund.returnId) {
-      const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
-      await issueCreditNoteForProcessedRefund(refund, refund.reason || `Offline refund ${refund._id}`).catch((cnErr: unknown) => {
-        console.error(`[OFFLINE-REFUND-SETTLED] Credit note failed for refund ${refund!._id}:`, cnErr);
-      });
-    }
-
     return refund;
   };
 
   if (isTransactionSupported()) {
     const session = await mongoose.startSession();
+    let settled!: IRefund;
     try {
-      let settled!: IRefund;
       await session.withTransaction(async () => {
         settled = await executeSettleCore(session);
       });
-      return settled;
     } finally {
       await session.endSession().catch(() => {});
     }
+    if (!settled.returnId) {
+      await tryIssueCreditNotePostCommit(settled, settled.reason || `Offline refund ${settled._id}`);
+    }
+    return settled;
   }
 
+  let settledNonTx!: IRefund;
   try {
-    return await executeSettleCore(undefined);
+    settledNonTx = await executeSettleCore(undefined);
   } catch (err) {
     if (returnStatusUpdated && existing.returnId) {
       const returnSet: Record<string, any> = {
@@ -5718,6 +5809,10 @@ export async function settleOfflineRefund(params: {
     }
     throw err;
   }
+  if (!settledNonTx.returnId) {
+    await tryIssueCreditNotePostCommit(settledNonTx, settledNonTx.reason || `Offline refund ${settledNonTx._id}`);
+  }
+  return settledNonTx;
 }
 
 /**

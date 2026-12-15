@@ -1,0 +1,39 @@
+name: Start MongoDB replica set
+description: >-
+  Starts a single-node MongoDB replica set on localhost:27017 for the backend
+  test suites and raises the transaction lock timeout so concurrency tests do
+  not fail on MongoDB's 5ms default.
+
+runs:
+  using: composite
+  steps:
+    - name: Start mongod and wait for a writable primary
+      shell: bash
+      run: |
+        docker run -d --name mongo-ci -p 27017:27017 mongo:8.0 \
+          --replSet rsTest --bind_ip_all
+
+        for _ in $(seq 1 60); do
+          if docker exec mongo-ci mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' >/dev/null 2>&1; then
+            break
+          fi
+          sleep 2
+        done
+
+        docker exec mongo-ci mongosh --quiet --eval \
+          'rs.initiate({ _id: "rsTest", members: [{ _id: 0, host: "127.0.0.1:27017" }] })' >/dev/null 2>&1 || true
+
+        for _ in $(seq 1 60); do
+          primary="$(docker exec mongo-ci mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null || true)"
+          if [ "${primary}" = "true" ]; then
+            docker exec mongo-ci mongosh --quiet --eval \
+              'db.adminCommand({ setParameter: 1, maxTransactionLockRequestTimeoutMillis: 10000 })' >/dev/null
+            echo "MongoDB replica set is ready."
+            exit 0
+          fi
+          sleep 2
+        done
+
+        echo "MongoDB replica set did not become primary." >&2
+        docker logs mongo-ci >&2
+        exit 1

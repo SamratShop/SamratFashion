@@ -123,6 +123,16 @@ async function runBatchFTests() {
     assert.strictEqual(cn1Retry!._id.toString(), cn1!._id.toString());
     assert.strictEqual(await CreditNote.countDocuments({ refundId: ref1Id }), 1);
 
+    // 1a-ii. Second partial refund on the same qty-1 line must succeed (no qty-1 cap crash)
+    const ref1bId = new mongoose.Types.ObjectId();
+    const cn1b = await issueCreditNoteForProcessedRefund(
+      { _id: ref1bId, orderId: ord1._id, userId: user._id, amount: 200, reason: "Second partial refund" },
+      "Second partial refund"
+    );
+    assert(cn1b, "Second partial CN on qty-1 line must succeed");
+    assert.strictEqual(cn1b!.totalRefundAmount, 200);
+    assert.strictEqual(await CreditNote.countDocuments({ orderId: ord1._id }), 2);
+
     // 1b. M-09: ₹500 refund / ₹79 shipping on ₹450 line -> ₹450 on line + ₹50 on shipping
     const ord2 = await Order.create({
       userId: user._id,
@@ -199,7 +209,9 @@ async function runBatchFTests() {
       "Refund incl shipping"
     );
     assert(cn2, "CN2 must be created");
-    assert.strictEqual(cn2!.shippingRefundAmount, 50, "Remaining ₹50 after ₹450 line must go to shipping");
+    const expectedPropShip = Math.round((50000 * 7900) / 52900) / 100;
+    assert.strictEqual(cn2!.shippingRefundAmount, expectedPropShip, "Proportional shipping share must match");
+    assert.strictEqual(cn2!.items[0].refundAmount, Math.round((500 - expectedPropShip) * 100) / 100, "Line gets remaining proportional share");
 
     // 2. M-05: Concurrent same-key offline refunds -> 1 Refund doc, both resolve to same ID
     await Payment.create({
@@ -236,6 +248,30 @@ async function runBatchFTests() {
     ]);
     assert.strictEqual(rA._id.toString(), rB._id.toString(), "Concurrent same-key requests must return the same Refund");
     assert.strictEqual(await Refund.countDocuments({ orderId: ord1._id, idempotencyKey: "CONC-OP-1" }), 1);
+
+    // 2b. M-05: Full-amount concurrent same-key offline refunds (remaining 850) -> loser polls & returns winner instead of 409
+    const [rFullA, rFullB] = await Promise.all([
+      createInternalRefund({
+        orderId: ord1._id.toString(),
+        operationId: "CONC-FULL-1",
+        amount: 850,
+        reason: "Full remaining concurrent test",
+        actorId: user._id.toString(),
+        actorRole: "SUPER_ADMIN",
+        offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "CONCFULLUTR1" },
+      }),
+      createInternalRefund({
+        orderId: ord1._id.toString(),
+        operationId: "CONC-FULL-1",
+        amount: 850,
+        reason: "Full remaining concurrent test",
+        actorId: user._id.toString(),
+        actorRole: "SUPER_ADMIN",
+        offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "CONCFULLUTR1" },
+      }),
+    ]);
+    assert.strictEqual(rFullA._id.toString(), rFullB._id.toString(), "Full-amount concurrent same-key must return same Refund");
+    assert.strictEqual(await Refund.countDocuments({ orderId: ord1._id, idempotencyKey: "CONC-FULL-1" }), 1);
 
     // 3. M-08: Wrong-amount captured payment does NOT reconcile order to PAID
     const ord3 = await Order.create({
@@ -288,15 +324,29 @@ async function runBatchFTests() {
       amount: 10000, // ₹100 instead of ₹1000!
       currency: "INR",
     });
+    let retryStatus = 0;
+    let retryBody: any = null;
     try {
       await retryAdminWebhook(
         { params: { id: wh._id.toString() }, user: { id: user._id.toString(), role: "SUPER_ADMIN" } } as any,
-        { status: () => ({ json: () => {} }) } as any,
-        () => {}
+        {
+          status: (s: number) => {
+            retryStatus = s;
+            return { json: (b: any) => { retryBody = b; } };
+          },
+        } as any,
+        (err: any) => {
+          retryStatus = err?.statusCode || 500;
+          retryBody = { code: err?.code, message: err?.message };
+        }
       );
     } finally {
       (razorpayProvider as any).fetchPayment = origFetch;
     }
+    assert.strictEqual(retryStatus, 409, "Wrong-amount webhook retry must return 409");
+    assert.strictEqual(retryBody?.code, "LIVE_PAYMENT_MISMATCH");
+    const whAfter = await WebhookEvent.findById(wh._id).lean();
+    assert.strictEqual(whAfter?.status, "FAILED", "WebhookEvent must be marked FAILED");
     const ord3After = await Order.findById(ord3._id).lean();
     assert.strictEqual(ord3After?.paymentStatus, "PENDING", "Wrong-amount captured payment must NEVER mark order PAID");
 
