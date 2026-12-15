@@ -577,7 +577,13 @@ export default function ProductForm({ productId }: { productId?: string }) {
         (v) => (v.size || "").toUpperCase() === gen.size.toUpperCase() && (v.color || "").toLowerCase() === gen.color.toLowerCase()
       );
       if (existIdx !== -1) {
-        existing[existIdx] = { ...existing[existIdx], ...gen, images: existing[existIdx].images || [] };
+        const isExistingDbVariant = Boolean((existing[existIdx] as { _id?: string })._id);
+        existing[existIdx] = {
+          ...existing[existIdx],
+          ...gen,
+          stock: isExistingDbVariant ? existing[existIdx].stock : gen.stock,
+          images: existing[existIdx].images || [],
+        };
         replacedCount++;
       } else {
         existing.push(gen);
@@ -2512,7 +2518,7 @@ export default function ProductForm({ productId }: { productId?: string }) {
                                 {/* Stock */}
                                 <div className="col-span-4 md:col-span-1 min-w-0">
                                   <span className="block md:hidden text-[10px] font-bold text-on-surface-variant uppercase mb-1">Stock</span>
-                                  {isEditing ? (
+                                  {isEditing && (v as { _id?: string })._id ? (
                                     <div
                                       title="Managed via Inventory Ledger. Use 'Adjust Stock' above to update quantities."
                                       className="w-full bg-surface-container-high text-on-surface-variant font-body-sm tabular-nums border border-outline-variant/50 rounded px-2.5 py-1.5 opacity-75 cursor-not-allowed flex items-center justify-between text-sm"
