@@ -79,7 +79,7 @@ export function normalizeOrderNotificationEmails(emails?: unknown): string[] {
 export const STORE_SETTINGS_DEFAULTS: StoreShippingSettings = {
   freeShippingThreshold: 999,
   standardShippingFee: 100,
-  customerLoyaltyEarnPercent: 5,
+  customerLoyaltyEarnPercent: 3,
   defaultInfluencerRewardType: 'PERCENTAGE',
   defaultInfluencerRewardValue: 5,
 };

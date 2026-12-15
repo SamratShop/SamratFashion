@@ -18,6 +18,7 @@ interface CacheEntry<T> {
 }
 
 const catalogMemoryCache = new Map<string, CacheEntry<unknown>>();
+const MAX_CATALOG_CACHE_ENTRIES = 500;
 
 export function invalidateCatalogCache(prefix?: string) {
   if (prefix) {
@@ -45,7 +46,45 @@ function getFromCache<T>(key: string): T | null {
 }
 
 function setInCache<T>(key: string, data: T, ttlMs = 60000): void {
-  catalogMemoryCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+  const now = Date.now();
+  if (catalogMemoryCache.size >= MAX_CATALOG_CACHE_ENTRIES) {
+    for (const [k, entry] of catalogMemoryCache.entries()) {
+      if (now > entry.expiresAt) {
+        catalogMemoryCache.delete(k);
+      }
+    }
+    while (catalogMemoryCache.size >= MAX_CATALOG_CACHE_ENTRIES) {
+      const oldestKey = catalogMemoryCache.keys().next().value;
+      if (!oldestKey) break;
+      catalogMemoryCache.delete(oldestKey);
+    }
+  }
+  catalogMemoryCache.set(key, { data, expiresAt: now + ttlMs });
+}
+
+function sanitizePublicProduct<T extends Record<string, any>>(product: T): T {
+  if (!product) return product;
+  const { gstTaxConfig: _g, primaryTaxCategoryId: _p, ...rawRest } = product;
+  const rest: Record<string, any> = { ...rawRest };
+  if (Array.isArray(rest.variants)) {
+    rest.variants = rest.variants.map((v: any) => {
+      const numericStock = typeof v.stock === "number" ? v.stock : 0;
+      const isAvailable = v.isAvailable !== false && numericStock > 0;
+      const isLowStock = isAvailable && numericStock < 10;
+      const {
+        stock: _s,
+        sku: _sku,
+        reorderThreshold: _rt,
+        warehouseLocation: _wl,
+        recentTxIds: _rtx,
+        pendingTxIds: _ptx,
+        gstTaxConfig: _vg,
+        ...cleanVariant
+      } = v;
+      return { ...cleanVariant, isAvailable, isLowStock };
+    });
+  }
+  return rest as T;
 }
 
 interface LeanCategoryItem {
@@ -94,6 +133,7 @@ export const getCategories = async (req: Request, res: Response, next: NextFunct
 
     const [categories, productCounts] = await Promise.all([
       Category.find({ status: CategoryStatus.ACTIVE })
+        .select("-gstTaxConfig")
         .populate("parentCategory", "name slug status")
         .sort({ displayOrder: 1 })
         .lean<LeanCategoryItem[]>(),
@@ -156,6 +196,7 @@ export const getCategoryBySlug = async (req: Request, res: Response, next: NextF
     const rawSlug = typeof req.params.slug === "string" ? req.params.slug : Array.isArray(req.params.slug) ? req.params.slug[0] : "";
     const slugParam = (rawSlug || "").toLowerCase().trim();
     const category = await Category.findOne({ slug: slugParam, status: CategoryStatus.ACTIVE })
+      .select("-gstTaxConfig")
       .populate("parentCategory", "name slug status");
     if (!category || isInactiveStatus(category.parentCategory)) {
       return next(new AppError("Category not found", 404, "NOT_FOUND"));
@@ -317,7 +358,7 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
 
     const [products, total] = await Promise.all([
       Product.find(filter)
-        .select("-variants.sku -variants.stock") // hide inventory details
+        .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
         .sort(sortOption)
         .skip(skip)
         .limit(limit)
@@ -329,7 +370,7 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
     setCacheHeaders(res, "public, max-age=30, s-maxage=30, stale-while-revalidate=120");
 
     const responseData = {
-      items: products,
+      items: products.map((p) => sanitizePublicProduct(p as Record<string, any>)),
       page,
       limit,
       total,
@@ -355,6 +396,7 @@ export const getProductBySlug = async (req: Request, res: Response, next: NextFu
       : { slug: rawParam, status: ProductStatus.ACTIVE };
 
     const product = await Product.findOne(filter)
+      .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
       .populate({
         path: "categoryId",
         select: "name slug status parentCategory googleProductCategory defaultGender defaultAgeGroup",
@@ -375,7 +417,7 @@ export const getProductBySlug = async (req: Request, res: Response, next: NextFu
       return next(new AppError("Product not found", 404, "NOT_FOUND"));
     }
 
-    res.status(200).json({ success: true, data: product });
+    res.status(200).json({ success: true, data: sanitizePublicProduct(product as Record<string, any>) });
   } catch (error) { next(error); }
 };
 
@@ -413,6 +455,7 @@ export const getRecommendedProducts = async (req: Request, res: Response, next: 
         categoryId: complementaryCat._id,
         status: ProductStatus.ACTIVE
       })
+      .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
       .limit(4)
       .sort({ isBestSeller: -1, averageRating: -1 })
       .lean();
@@ -424,6 +467,7 @@ export const getRecommendedProducts = async (req: Request, res: Response, next: 
       categoryId: currentCatId,
       status: ProductStatus.ACTIVE
     })
+    .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
     .limit(4)
     .sort({ isBestSeller: -1, createdAt: -1 })
     .lean();
@@ -440,12 +484,15 @@ export const getRecommendedProducts = async (req: Request, res: Response, next: 
         _id: { $nin: existingIds },
         status: ProductStatus.ACTIVE
       })
+      .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
       .limit(4)
       .sort({ averageRating: -1 })
       .lean();
     }
 
-    const allRecommended = [...complementaryProducts, ...sameCategoryProducts, ...otherProducts].slice(0, 8);
+    const allRecommended = [...complementaryProducts, ...sameCategoryProducts, ...otherProducts]
+      .slice(0, 8)
+      .map((p) => sanitizePublicProduct(p as Record<string, any>));
 
     setCacheHeaders(res, "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
     res.status(200).json({
@@ -470,7 +517,7 @@ export const getHomepageCatalog = async (req: Request, res: Response, next: Next
     const validActiveCategoryIds = await getCachedValidActiveCategoryIds();
 
     const homepageProductSelect =
-      "name slug images basePrice mrp discount isNewArrival isBestSeller freeDelivery averageRating reviewCount tags variants.color variants.hexCode variants.size variants.images variants.isAvailable";
+      "name slug images basePrice mrp discount isNewArrival isBestSeller freeDelivery averageRating reviewCount tags variants.color variants.hexCode variants.size variants.images variants.isAvailable variants.stock";
 
     const [trending, newArrivals, featuredThemes, categories, activeProductCounts] = await Promise.all([
       Product.find({ status: ProductStatus.ACTIVE, isBestSeller: true, categoryId: { $in: validActiveCategoryIds } })
@@ -523,8 +570,8 @@ export const getHomepageCatalog = async (req: Request, res: Response, next: Next
       .filter((c) => c.productCount > 0);
 
     const data = {
-      trending,
-      newArrivals,
+      trending: trending.map((p) => sanitizePublicProduct(p as Record<string, any>)),
+      newArrivals: newArrivals.map((p) => sanitizePublicProduct(p as Record<string, any>)),
       featuredThemes,
       categories: safeCategories
     };
@@ -541,6 +588,7 @@ export const getCustomizableProducts = async (req: Request, res: Response, next:
       status: ProductStatus.ACTIVE,
       isCustomizable: true,
     })
+      .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
       .sort({ isFeatured: -1, createdAt: -1 })
       .limit(100)
       .lean();
@@ -548,7 +596,7 @@ export const getCustomizableProducts = async (req: Request, res: Response, next:
 
     res.status(200).json({
       success: true,
-      data: products,
+      data: products.map((p) => sanitizePublicProduct(p as Record<string, any>)),
     });
   } catch (error) {
     next(error);

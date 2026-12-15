@@ -8,6 +8,6 @@ export function getReturnWindowDays(): number {
 }
 
 /**
- * Flat customer loyalty earn rate: 5% of final paid amount (1 point = ₹1).
+ * Flat customer loyalty earn rate: 3% of final paid amount (1 point = ₹1).
  */
-export const CUSTOMER_LOYALTY_EARN_RATE = 0.05;
+export const CUSTOMER_LOYALTY_EARN_RATE = 0.03;

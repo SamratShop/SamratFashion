@@ -310,10 +310,75 @@ export const cancelReturn = catchAsync(async (req: AuthRequest, res: Response) =
 // ADMIN APIs
 
 export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response) => {
-  const returns = await ReturnRequest.find()
-    .sort({ createdAt: -1 })
-    .populate('userId', 'name email');
-  res.status(200).json({ success: true, data: returns });
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
+  const skip = (page - 1) * limit;
+
+  const filter: Record<string, unknown> = {};
+  const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+  if (rawStatus) {
+    filter.status = rawStatus;
+  }
+  const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  if (rawSearch) {
+    const safeRegex = new RegExp(rawSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const matchingUsers = await mongoose.model('User').find({ $or: [{ name: safeRegex }, { email: safeRegex }] })
+      .select('_id')
+      .limit(100)
+      .lean();
+    const userIds = matchingUsers.map((u: any) => u._id);
+    const matchingOrders = await Order.find({ orderNumber: safeRegex })
+      .select('_id')
+      .limit(100)
+      .lean();
+    const orderIds = matchingOrders.map((o) => o._id);
+    const orClauses: any[] = [];
+    if (mongoose.Types.ObjectId.isValid(rawSearch)) {
+      orClauses.push({ _id: new mongoose.Types.ObjectId(rawSearch) });
+      orClauses.push({ orderId: new mongoose.Types.ObjectId(rawSearch) });
+    }
+    if (userIds.length > 0) orClauses.push({ userId: { $in: userIds } });
+    if (orderIds.length > 0) orClauses.push({ orderId: { $in: orderIds } });
+    if (orClauses.length > 0) {
+      filter.$or = orClauses;
+    } else {
+      filter._id = new mongoose.Types.ObjectId('000000000000000000000000');
+    }
+  }
+
+  const [returns, total, statusAgg] = await Promise.all([
+    ReturnRequest.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('userId', 'name email'),
+    ReturnRequest.countDocuments(filter),
+    ReturnRequest.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const byStatus = new Map<string, number>(statusAgg.map((row: any) => [String(row._id), Number(row.count)]));
+  const allTotal = Array.from(byStatus.values()).reduce((s, c) => s + c, 0);
+  const counts = {
+    total: allTotal,
+    pending: (byStatus.get('REQUESTED') || 0) + (byStatus.get('INSPECTING') || 0),
+    approved: (byStatus.get('APPROVED') || 0) + (byStatus.get('RECEIVED') || 0),
+    completed: byStatus.get('COMPLETED') || 0,
+    rejected: byStatus.get('REJECTED') || 0,
+  };
+
+  res.status(200).json({
+    success: true,
+    data: returns,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    },
+    counts,
+  });
 });
 
 export const getAdminReturnById = catchAsync(async (req: AuthRequest, res: Response) => {
