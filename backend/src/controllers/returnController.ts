@@ -1152,7 +1152,7 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     if (existingReverse.status !== 'PENDING') {
       if (existingReverse.provider === 'manual') {
         throw new AppError(
-          'A manual return shipment is already recorded for this return. Cannot book NimbusPost reverse pickup.',
+          'A manual return shipment is already recorded for this return. Manual reverse shipments cannot be replaced by NimbusPost automatic pickup; update or resolve the manual shipment record instead.',
           409,
           'MANUAL_SHIPMENT_ALREADY_RECORDED'
         );
@@ -1284,6 +1284,13 @@ export const bookReversePickup = catchAsync(async (req: AuthRequest, res: Respon
     if ((claimErr as { code?: number })?.code === 11000) {
       const concurrent = await ReverseShipment.findOne({ returnRequestId: returnRequest._id });
       if (concurrent && concurrent.status !== 'PENDING') {
+        if (concurrent.provider === 'manual') {
+          throw new AppError(
+            'A manual return shipment is already recorded for this return. Manual reverse shipments cannot be replaced by NimbusPost automatic pickup; update or resolve the manual shipment record instead.',
+            409,
+            'MANUAL_SHIPMENT_ALREADY_RECORDED'
+          );
+        }
         return res.status(200).json({
           success: true,
           data: concurrent,

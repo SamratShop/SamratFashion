@@ -155,6 +155,63 @@ async function runBatchDTests() {
     assert.strictEqual(resNet.customerCredited, 27, `Expected 27 pts (5% of net ₹540), got ${resNet.customerCredited}`);
     assert.strictEqual(resNet.influencerCredited, 27, `Expected 27 influencer pts (5% of net ₹540), got ${resNet.influencerCredited}`);
 
+    // 1c. M-20 points-redeemed earn base: ₹1000, ₹100 coupon, 100 pts, ₹400 return -> netOrderPaid ₹800, earnBase ₹480 -> 24 pts
+    const ordPts = await Order.create({
+      userId: customer._id,
+      orderNumber: "ORD-BD-PTS",
+      items: [
+        { productId: prodId, variantId: var1, productName: "Item A", productImage: "/a.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 600, lineTotal: 600, sku: "SKU-AP" },
+        { productId: prodId, variantId: var2, productName: "Item B", productImage: "/b.jpg", selectedColor: "Navy", selectedSize: "L", quantity: 1, unitPrice: 400, lineTotal: 400, sku: "SKU-BP" },
+      ],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+      subtotal: 1000,
+      initialSubtotal: 1000,
+      discount: 100,
+      initialDiscount: 100,
+      loyaltyPointsUsed: 100,
+      initialLoyaltyPointsUsed: 100,
+      shipping: 0,
+      tax: 0,
+      total: 800,
+      initialTotal: 800,
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      deliveredAt: pastDelivery,
+    });
+    await ReturnRequest.create({
+      orderId: ordPts._id,
+      userId: customer._id,
+      requestType: "RETURN",
+      status: "COMPLETED",
+      items: [{ productId: prodId, variantId: var2, quantity: 1, reason: "WRONG_SIZE" }],
+    });
+    const resPts = await creditLoyaltyForOrder(ordPts._id);
+    assert.strictEqual(resPts.customerCredited, 24, `Expected 24 pts (5% of net ₹480), got ${resPts.customerCredited}`);
+
+    // 1d. M-20 cancelledVal earn base: ₹1000, ₹100 coupon, ₹400 item cancelled (net cancelledValue ₹360), no return -> earnBase ₹540 -> 27 pts
+    const ordCancel = await Order.create({
+      userId: customer._id,
+      orderNumber: "ORD-BD-CANCEL",
+      items: [
+        { productId: prodId, variantId: var1, productName: "Item A", productImage: "/a.jpg", selectedColor: "Black", selectedSize: "M", quantity: 1, unitPrice: 600, lineTotal: 600, sku: "SKU-AC" },
+        { productId: prodId, variantId: var2, productName: "Item B", productImage: "/b.jpg", selectedColor: "Navy", selectedSize: "L", quantity: 1, unitPrice: 400, lineTotal: 400, sku: "SKU-BC", cancelledQuantity: 1, cancelledValue: 360 },
+      ],
+      shippingAddress: { fullName: "Test", phone: "9876543210", addressLine1: "123 St", city: "Lucknow", state: "UP", postalCode: "226001" },
+      subtotal: 1000,
+      initialSubtotal: 1000,
+      discount: 100,
+      initialDiscount: 100,
+      shipping: 0,
+      tax: 0,
+      total: 540,
+      initialTotal: 900,
+      status: "DELIVERED",
+      paymentStatus: "PAID",
+      deliveredAt: pastDelivery,
+    });
+    const resCancel = await creditLoyaltyForOrder(ordCancel._id);
+    assert.strictEqual(resCancel.customerCredited, 27, `Expected 27 pts (5% of ₹540, not ₹576), got ${resCancel.customerCredited}`);
+
     // Full return with FIXED influencer reward -> 0 pts
     const ordFixedFull = await Order.create({
       userId: customer._id,
@@ -219,7 +276,7 @@ async function runBatchDTests() {
     });
     await User.updateOne({ _id: customer._id }, { $inc: { loyaltyPointsBalance: 100 } });
     await reserveLoyaltyPointsForOrder({ userId: customer._id, orderId: ordOffline._id, points: 100 });
-    assert.strictEqual(await getLedgerBalance(customer._id), 57);
+    assert.strictEqual(await getLedgerBalance(customer._id), 108);
 
     await Payment.create({
       orderId: ordOffline._id,
@@ -243,7 +300,7 @@ async function runBatchDTests() {
       offlineRefundDetails: { alreadyPaid: true, mode: "UPI", referenceId: "REFUTR123456" },
     });
     assert.strictEqual(offRef.status, "PROCESSED");
-    assert.strictEqual(await getLedgerBalance(customer._id), 107, "Proportional 50 pts must be restored on 450/900 offline refund");
+    assert.strictEqual(await getLedgerBalance(customer._id), 158, "Proportional 50 pts must be restored on 450/900 offline refund");
 
     // Replay with same operationKey directly -> must NOT double-restore
     const opKeyReplay = await restoreLoyaltyPointsForOrder(
@@ -252,7 +309,7 @@ async function runBatchDTests() {
       { proportionalFraction: 0.5, operationKey: `REFUND-${offRef._id}` }
     );
     assert.strictEqual(opKeyReplay.restored, 0, "Operation-key replay must restore 0 pts");
-    assert.strictEqual(await getLedgerBalance(customer._id), 107, "Replay must not double-restore points");
+    assert.strictEqual(await getLedgerBalance(customer._id), 158, "Replay must not double-restore points");
 
     // 2b. settleOfflineRefund path restores remaining redeemed points
     const pendingOffRef = await createInternalRefund({
@@ -272,7 +329,15 @@ async function runBatchDTests() {
       actorId: customer._id.toString(),
       actorRole: "SUPER_ADMIN",
     });
-    assert.strictEqual(await getLedgerBalance(customer._id), 157, "settleOfflineRefund must restore remaining 50 pts");
+    assert.strictEqual(await getLedgerBalance(customer._id), 208, "settleOfflineRefund must restore remaining 50 pts");
+    // Replay settleOfflineRefund restore key -> must NOT double-restore
+    const settleOpReplay = await restoreLoyaltyPointsForOrder(
+      ordOffline._id,
+      "Settle replay check",
+      { proportionalFraction: 0.5, operationKey: `REFUND-${pendingOffRef._id}` }
+    );
+    assert.strictEqual(settleOpReplay.restored, 0, "settleOfflineRefund operationKey replay must restore 0 pts");
+    assert.strictEqual(await getLedgerBalance(customer._id), 208, "settleOfflineRefund replay must not double-restore");
 
     // 3. H-11: Fresh PENDING blocks retry with 409; stale PENDING (>10m) is replaced; H-10 blocks manual over active nimbuspost
     const retForShip = await ReturnRequest.create({
@@ -311,6 +376,9 @@ async function runBatchDTests() {
       );
     });
     assert.strictEqual(freshBlocked, true, "Fresh PENDING ReverseShipment must return 409, never 200 already booked");
+    assert.strictEqual(await ReverseShipment.countDocuments({ returnRequestId: retForShip._id }), 1, "Fresh PENDING retry must not create a second ReverseShipment");
+    const freshCheckDoc = await ReverseShipment.findOne({ returnRequestId: retForShip._id }).lean();
+    assert.strictEqual(freshCheckDoc?.status, "PENDING");
 
     // H-10: Active nimbuspost ReverseShipment blocks manualReturnShipping atomically with 409
     await ReverseShipment.updateOne(

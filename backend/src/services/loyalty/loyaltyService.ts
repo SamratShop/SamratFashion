@@ -441,11 +441,8 @@ export async function creditLoyaltyForOrder(
   }
   const returnedVal = returnedPaise / 100;
   const netOrderPaid = Math.max(0, effSubtotal - effDiscount - effPoints);
-  const keptGross = Math.max(0, effSubtotal - cancelledVal - returnedVal);
-  const earnBase =
-    effSubtotal > 0
-      ? Math.max(0, Math.round((netOrderPaid * keptGross * 100) / effSubtotal) / 100)
-      : 0;
+  const proportionalReturned = effSubtotal > 0 ? (returnedVal * netOrderPaid) / effSubtotal : 0;
+  const earnBase = Math.max(0, Math.round((netOrderPaid - cancelledVal - proportionalReturned) * 100) / 100);
   const customerPoints = Math.floor(earnBase * earnRate);
 
   let customerCredited = 0;
