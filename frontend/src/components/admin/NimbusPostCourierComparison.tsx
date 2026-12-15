@@ -256,11 +256,13 @@ export function NimbusPostCourierComparison({
     setBookingError(null);
 
     try {
+      const chosenCourier = quote?.availableCouriers.find((c) => c.courierId === selectedCourierId);
       await api.post(`/admin/orders/${orderId}/shipment`, {
         mode: "PROVIDER",
         provider: "nimbuspost",
         quoteId: quote?.quoteId,
         courierId: selectedCourierId,
+        quotedRatePaise: chosenCourier?.totalRatePaise,
         weightGrams: Number(fulfillment?.packageDetails?.weightGrams) || 500,
         lengthCm: Number(fulfillment?.packageDetails?.lengthCm) || 30,
         widthCm: Number(fulfillment?.packageDetails?.widthCm) || 25,

@@ -201,6 +201,7 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
         trackingNumber: trimmedAwb,
         awbNumber: trimmedAwb,
         provider: resolvedProvider,
+        isManualDispatch: true,
         status: 'LABEL_CREATED',
         idempotencyKey: rawIdempotencyKey,
         trackingHistory: [
@@ -280,12 +281,14 @@ export const createShipment = catchAsync(async (req: AuthRequest, res: Response)
           'COURIER_NOT_IN_QUOTE'
         );
       }
+      const incomingRatePaise = Number(req.body.quotedRatePaise);
       if (
-        req.body.quotedRatePaise !== undefined &&
-        Number(req.body.quotedRatePaise) !== matchedCourier.totalRatePaise
+        !Number.isFinite(incomingRatePaise) ||
+        incomingRatePaise <= 0 ||
+        incomingRatePaise !== matchedCourier.totalRatePaise
       ) {
         throw new AppError(
-          'Quoted courier rate has changed or does not match the selected quote. Please re-quote.',
+          'Quoted courier rate is missing, changed, or does not match the selected quote. Please re-quote.',
           400,
           'COURIER_RATE_MISMATCH'
         );
@@ -793,7 +796,7 @@ export const cancelShipment = catchAsync(async (req: AuthRequest, res: Response)
     );
   };
 
-  if (existing.status === 'CANCELLED' && rawIdempotencyKey && existing.cancelIdempotencyKey === rawIdempotencyKey) {
+  if (existing.status === 'CANCELLED') {
     await revertOrderAndFulfillment(existing.orderId);
     return res.status(200).json({ success: true, data: existing });
   }
@@ -924,7 +927,7 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
     if (!SHIPMENT_STATUS_WHITELIST.includes(status)) {
       throw new AppError(`Invalid or restricted manual shipment status: ${status}`, 400);
     }
-    if (shipment.provider === 'manual' && hasStatusMutation) {
+    if ((shipment.provider === 'manual' || shipment.isManualDispatch) && hasStatusMutation) {
       const MANUAL_NEXT_STATUS: Record<string, string[]> = {
         PENDING: ['LABEL_CREATED'],
         LABEL_CREATED: ['PICKUP_REQUESTED', 'PICKED_UP', 'SHIPPED', 'DELIVERED'],
@@ -993,9 +996,11 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
           await order.save();
 
           const { creditLoyaltyForOrder } = await import('../services/loyalty/loyaltyService');
-          await creditLoyaltyForOrder(order._id).catch(() => {});
+          await creditLoyaltyForOrder(order._id).catch((err: unknown) => {
+            console.error('[Shipment] creditLoyaltyForOrder failed after manual DELIVERED:', err);
+          });
 
-          if (shipment.provider === 'manual') {
+          if (shipment.provider === 'manual' || shipment.isManualDispatch) {
             await AuditLog.create({
               actorId: req.user!.id,
               actorRole: req.user!.role,
@@ -1003,7 +1008,9 @@ export const updateShipment = catchAsync(async (req: AuthRequest, res: Response)
               entityType: 'ORDER',
               entityId: order._id,
               metadata: { shipmentId: shipment._id, awbNumber: shipment.awbNumber },
-            }).catch(() => {});
+            }).catch((err: unknown) => {
+              console.error('[AUDIT] ADMIN_MANUAL_SHIPMENT_DELIVERED write failed:', err);
+            });
           }
 
           try {
