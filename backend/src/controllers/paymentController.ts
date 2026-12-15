@@ -8,6 +8,7 @@ import { isStrictProductionOrStaging } from '../config/env';
 import { processPaymentSuccess, clearPaymentReconciliationIfSettled } from '../services/payment/paymentProcessor';
 import { InventoryAllocationService } from '../services/inventory/inventoryAllocationService';
 import { AppError } from '../utils/AppError';
+import { isVerified } from '../middleware/auth';
 
 interface AuthRequest extends Request {
   user?: any;
@@ -16,8 +17,8 @@ interface AuthRequest extends Request {
 export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user) throw new AppError('Unauthorized', 401);
-    if (req.user.emailVerified === false) {
-      throw new AppError('Please verify your email address before initiating payment.', 403, 'EMAIL_NOT_VERIFIED');
+    if (!isVerified(req.user)) {
+      throw new AppError('Please verify your email address or mobile number before initiating payment.', 403, 'EMAIL_NOT_VERIFIED');
     }
 
     const { orderId } = req.body;
