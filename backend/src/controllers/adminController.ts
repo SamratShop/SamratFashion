@@ -2368,12 +2368,20 @@ export const syncOrderPaymentFromRazorpay = async (req: AuthRequest, res: Respon
     let matchedRzpOrderId: string | undefined;
     const observedStatuses: string[] = [];
 
+    const expectedPaise = Math.round(order.total * 100);
+    const expectedCurrency = (order.currency || 'INR').toUpperCase();
     for (const rzpOrderId of rzpOrderIds) {
       const list = await razorpayProvider.fetchOrderPayments(rzpOrderId);
       const items = Array.isArray(list?.items) ? list.items : [];
       for (const item of items) {
         if (item.status) observedStatuses.push(item.status);
-        if (item.status === 'captured' && item.id) {
+        const itemCurrency = (item.currency || 'INR').toUpperCase();
+        if (
+          item.status === 'captured' &&
+          item.id &&
+          itemCurrency === expectedCurrency &&
+          Number(item.amount) === expectedPaise
+        ) {
           capturedPaymentId = item.id;
           matchedRzpOrderId = rzpOrderId;
           break;

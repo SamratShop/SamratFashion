@@ -76,7 +76,7 @@ const CreditNoteItemSnapshotSchema = new Schema<ICreditNoteItemSnapshot>(
     sku: { type: String, trim: true, uppercase: true },
     selectedSize: { type: String, required: true },
     selectedColor: { type: String, required: true },
-    quantity: { type: Number, required: true, min: 1 },
+    quantity: { type: Number, required: true, min: 0 },
     unitPrice: { type: Number, required: true, min: 0 },
     lineTotal: { type: Number, required: true, min: 0 },
     refundAmount: { type: Number, required: true, min: 0 },

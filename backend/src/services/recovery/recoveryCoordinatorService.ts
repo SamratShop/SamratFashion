@@ -6,7 +6,7 @@ import { RecoveryStatus } from '../../models/RecoveryStatus';
 import { WebhookEvent, startEventLeaseHeartbeat } from '../../models/WebhookEvent';
 import { InventoryTransaction } from '../../models/InventoryTransaction';
 import { ReturnRequest } from '../../models/ReturnRequest';
-import { Refund } from '../../models/Refund';
+import { Refund, IRefund } from '../../models/Refund';
 import { Payment } from '../../models/Payment';
 import { Order } from '../../models/Order';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
@@ -14,7 +14,7 @@ import {
   recoverStaleWebhookEvents,
   processSupportedWebhookEvent,
 } from '../../controllers/webhookController';
-import { reconcileIncompleteRefundOperations } from '../payment/refundService';
+import { reconcileIncompleteRefundOperations, tryIssueCreditNotePostCommit } from '../payment/refundService';
 import { reconcilePendingCancellationOperations } from '../orderCancellationService';
 import { expireStalePendingOrders, reconcilePendingExpiryCleanups } from '../orderExpiryService';
 import { isStrictProductionOrStaging } from '../../config/env';
@@ -717,6 +717,7 @@ export class RecoveryCoordinatorService {
         }
       };
 
+      let postCommitRefund: IRefund | undefined;
       const runEventProcessing = async (session?: mongoose.ClientSession) => {
         const payload = claimed.payload;
         if (!payload || typeof payload !== 'object') {
@@ -728,6 +729,9 @@ export class RecoveryCoordinatorService {
           payload as Record<string, unknown>,
           { session }
         );
+        if (result.outcome === 'PROCESSED' && result.postCommitRefund) {
+          postCommitRefund = result.postCommitRefund;
+        }
 
         if (heartbeat.hasLostLease()) {
           console.warn(`[RECOVERY_COORDINATOR] Worker lost lease ownership for webhook ${claimed.eventId}; update fenced out.`);
@@ -848,6 +852,9 @@ export class RecoveryCoordinatorService {
           });
         } else {
           await runEventProcessing();
+        }
+        if (postCommitRefund) {
+          await tryIssueCreditNotePostCommit(postCommitRefund);
         }
       } catch (procErr: unknown) {
         countFailureOnce();
