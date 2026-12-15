@@ -1901,7 +1901,8 @@ async function settleLoyaltyOnRefundSettlement(
   refundAmount: number,
   refundedAfterThisSettlement: number,
   reason: string,
-  session: mongoose.ClientSession | null
+  session: mongoose.ClientSession | null,
+  operationKey?: string
 ): Promise<void> {
   try {
     const order = await Order.findById(orderId)
@@ -1929,6 +1930,7 @@ async function settleLoyaltyOnRefundSettlement(
     if (usedPoints > 0) {
       await restoreLoyaltyPointsForOrder(order._id, reason, {
         proportionalFraction: restoreFraction,
+        operationKey,
       }).catch((err: unknown) => {
         console.error(`[REFUND-SETTLEMENT] Failed to restore loyalty points for order ${order._id}:`, err);
       });
@@ -1936,6 +1938,7 @@ async function settleLoyaltyOnRefundSettlement(
 
     await clawbackEarnedLoyaltyForOrder(order._id, reason, {
       proportionalFraction: clawbackFraction,
+      operationKey,
     }).catch((err: unknown) => {
       console.error(`[REFUND-SETTLEMENT] Failed to claw back earned loyalty points for order ${order._id}:`, err);
     });
@@ -2377,7 +2380,8 @@ export async function applyProviderRefundSettlement({
       amount,
       updatedPayment.refundedAmount || amount,
       refund.reason || `Refund ${rId}`,
-      session
+      session,
+      refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${rId}`
     );
     return {
       success: true,
@@ -2474,7 +2478,8 @@ export async function applyProviderRefundSettlement({
             amount,
             linkedUpdate.refundedAmount || amount,
             refund.reason || `Refund ${rId}`,
-            session
+            session,
+            refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${rId}`
           );
           return {
             success: true,
@@ -2528,7 +2533,8 @@ export async function applyProviderRefundSettlement({
             amount,
             linkedConflictUpdate.refundedAmount || amount,
             refund.reason || `Refund ${rId}`,
-            session
+            session,
+            refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${rId}`
           );
           return {
             success: true,
@@ -2903,6 +2909,17 @@ export const createInternalRefund = async ({
             reason,
           },
         });
+
+        if (alreadyPaid) {
+          await settleLoyaltyOnRefundSettlement(
+            order._id,
+            offlineRefundAmount,
+            payment.refundedAmount || offlineRefundAmount,
+            offlineRefund.reason || `Offline refund ${offlineRefund._id}`,
+            null,
+            offlineRefund.returnId ? `RETURN-${offlineRefund.returnId}` : `REFUND-${offlineRefund._id}`
+          );
+        }
 
         return { offlineRefund };
       }
@@ -5548,6 +5565,15 @@ export async function settleOfflineRefund(params: {
         },
       ],
       { session: txSession || undefined }
+    );
+
+    await settleLoyaltyOnRefundSettlement(
+      order._id,
+      refund.amount,
+      (payment.refundedAmount || 0) + refund.amount,
+      refund.reason || `Offline refund settled ${refund._id}`,
+      txSession || null,
+      refund.returnId ? `RETURN-${refund.returnId}` : `REFUND-${refund._id}`
     );
 
     return refund;
