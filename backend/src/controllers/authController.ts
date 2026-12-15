@@ -284,18 +284,8 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
         ? "Registration successful. Please verify your email with the code sent to your inbox."
         : "Registration successful. Please verify your mobile number via WhatsApp OTP.",
       data: {
-        user: {
-          id: newUser._id,
-          name: newUser.name,
-          email: newUser.email || "",
-          phone: newUser.phone || "",
-          role: newUser.role,
-          emailVerified: false,
-          phoneVerified: false,
-          hasPassword: Boolean(newUser.passwordHash),
-        },
         requiresVerification: Boolean(normalizedEmail),
-        requiresPhoneVerification: Boolean(normalizedPhone),
+        requiresPhoneVerification: Boolean(!normalizedEmail && normalizedPhone),
       },
     });
   } catch (error) {
@@ -358,14 +348,14 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
       }
     }
 
-    // N-H3: Check persistent account lockout before attempting password comparison
+    // N-H3: Check persistent account lockout without leaking account existence
     if (user && user.lockedUntil) {
       if (new Date(user.lockedUntil) > new Date()) {
         return next(
           new AppError(
-            "Account is temporarily locked due to multiple failed login attempts. Please try again later.",
-            423,
-            "ACCOUNT_LOCKED"
+            "Invalid email/phone or password",
+            401,
+            "INVALID_CREDENTIALS"
           )
         );
       }
@@ -679,11 +669,7 @@ export const logout = async (req: Request, res: Response, next: NextFunction) =>
       }
     }
 
-    // A-H1: Bump tokenVersion so existing access tokens are invalidated immediately
-    if (targetUserId && mongoose.Types.ObjectId.isValid(targetUserId)) {
-      await User.updateOne({ _id: targetUserId }, { $inc: { tokenVersion: 1 } });
-    }
-
+    // M-14: Revoke only the presented session (multi-device sessions stay active).
     res.clearCookie("accessToken", clearCookieOptions);
     res.clearCookie("refreshToken", clearCookieOptions);
     res.status(200).json({ success: true, message: "Logged out successfully" });
@@ -1816,9 +1802,6 @@ export const sendPhoneOtp = async (req: Request, res: Response, next: NextFuncti
     const canonicalPhone = normalizeIndianPhone(validatedData.phone)!;
     const purpose = validatedData.purpose;
 
-    // Atomic concurrency-safe 60-second resend cooldown per (phone, purpose)
-    await acquireOtpCooldown(canonicalPhone, purpose);
-
     const genericMessage =
       "If an account is associated with this number, a WhatsApp OTP has been sent.";
 
@@ -1836,11 +1819,16 @@ export const sendPhoneOtp = async (req: Request, res: Response, next: NextFuncti
       if (existingUser) {
         return res.status(200).json({ success: true, message: genericMessage });
       }
-      await issueAndSendPhoneOtp({
-        phone: canonicalPhone,
-        purpose: "register",
-        challengeId,
-      });
+      await acquireOtpCooldown(canonicalPhone, purpose);
+      try {
+        await issueAndSendPhoneOtp({
+          phone: canonicalPhone,
+          purpose: "register",
+          challengeId,
+        });
+      } catch (sendErr) {
+        console.warn("[OTP] Register send error suppressed for generic response:", sendErr);
+      }
       return res.status(200).json({ success: true, message: genericMessage });
     }
 
@@ -1859,13 +1847,20 @@ export const sendPhoneOtp = async (req: Request, res: Response, next: NextFuncti
       return res.status(200).json({ success: true, message: genericMessage });
     }
 
-    await issueAndSendPhoneOtp({
-      phone: canonicalPhone,
-      purpose,
-      challengeId: crypto.randomBytes(16).toString("hex"),
-      userId: user._id as mongoose.Types.ObjectId,
-      expectedAccountState: getAccountStateSnapshot(user),
-    });
+    // Acquire cooldown only after confirming eligibility so attackers cannot DoS arbitrary numbers
+    await acquireOtpCooldown(canonicalPhone, purpose);
+
+    try {
+      await issueAndSendPhoneOtp({
+        phone: canonicalPhone,
+        purpose,
+        challengeId: crypto.randomBytes(16).toString("hex"),
+        userId: user._id as mongoose.Types.ObjectId,
+        expectedAccountState: getAccountStateSnapshot(user),
+      });
+    } catch (sendErr) {
+      console.warn("[OTP] Login/reset send error suppressed for generic response:", sendErr);
+    }
 
     res.status(200).json({
       success: true,
@@ -2150,9 +2145,9 @@ export const loginWithOtp = async (req: Request, res: Response, next: NextFuncti
     if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
       return next(
         new AppError(
-          "Account is temporarily locked due to multiple failed login attempts. Please try again later.",
-          423,
-          "ACCOUNT_LOCKED"
+          "Invalid or expired OTP.",
+          401,
+          "INVALID_CREDENTIALS"
         )
       );
     }
