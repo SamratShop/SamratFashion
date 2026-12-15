@@ -243,7 +243,8 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
     }
   } catch (error: any) {
     console.error("[PAYMENT ERROR] createPaymentOrder failed:", error);
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -463,7 +464,8 @@ export const verifyPayment = async (req: AuthRequest, res: Response) => {
       message: 'Payment verified and order confirmed successfully.'
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };
 
@@ -491,6 +493,7 @@ export const getPaymentStatus = async (req: AuthRequest, res: Response) => {
       }
     });
   } catch (error: any) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const status = error.statusCode || 500;
+    res.status(status).json({ success: false, message: status >= 500 ? 'Internal server error' : error.message });
   }
 };

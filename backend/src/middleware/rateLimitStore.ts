@@ -78,7 +78,7 @@ export class UpstashRedisStore implements Store {
 
       return { totalHits, resetTime: new Date(bucketEnd) };
     } catch (err) {
-      console.warn(`[RateLimitStore] Upstash unavailable (${bucketKey}). Handling rate limiter fallback:`, err);
+      console.warn(`[RateLimitStore] Upstash unavailable (${this.prefix}). Handling rate limiter fallback:`, err);
       // N-H4: Fail-closed by default. An outage blocks requests (429/503) rather than silently bypassing limits.
       // An explicit opt-out via RATE_LIMIT_FAIL_CLOSED="false" enables in-memory fallback for local development only.
       const isExplicitOptOut = process.env.RATE_LIMIT_FAIL_CLOSED?.trim().toLowerCase() === "false";

@@ -13,6 +13,10 @@
 .env.*
 !.env.example
 !.env.*.example
+*.pem
+*.key
+*.p12
+credentials*.json
 
 # Build output and framework caches
 **/dist/
