@@ -388,13 +388,15 @@ async function runTests(): Promise<void> {
         "4.2 User lockedUntil timestamp is set in the future"
       );
 
-      // 6th attempt (even with correct password) must be rejected with 423
+      // 6th attempt (even with correct password) must be rejected with indistinguishable 401 INVALID_CREDENTIALS
       let lockError: any = null;
       await login(wrongReq(correctPassword) as any, createMockRes() as any, (e: any) => { lockError = e; });
       check(
-        lockError?.statusCode === 423 && lockError?.code === "ACCOUNT_LOCKED",
-        "4.3 Locked account rejects subsequent login with HTTP 423 ACCOUNT_LOCKED",
-        `status=${lockError?.statusCode} code=${lockError?.code}`
+        lockError?.statusCode === 401 &&
+          lockError?.code === "INVALID_CREDENTIALS" &&
+          lockError?.message === "Invalid email/phone or password",
+        "4.3 Locked account rejects subsequent login with indistinguishable HTTP 401 INVALID_CREDENTIALS",
+        `status=${lockError?.statusCode} code=${lockError?.code} message=${lockError?.message}`
       );
 
       // Clear lockout manually in DB to test unlock on success

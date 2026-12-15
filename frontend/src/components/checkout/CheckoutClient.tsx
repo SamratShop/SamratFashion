@@ -662,10 +662,19 @@ export function CheckoutClient() {
               {addresses.map(address => {
                 const isSelected = selectedAddressId === address._id;
                 return (
-                  <div 
-                    key={address._id} 
+                  <div
+                    key={address._id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedAddressId(address._id)}
-                    className={`rounded-lg p-5 cursor-pointer relative transition-colors ${isSelected ? 'border-2 border-primary bg-surface-container-low/30' : 'border border-outline-variant/50 hover:border-outline-variant group'}`}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedAddressId(address._id);
+                      }
+                    }}
+                    className={`rounded-lg p-5 cursor-pointer relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isSelected ? 'border-2 border-primary bg-surface-container-low/30' : 'border border-outline-variant/50 hover:border-outline-variant group'}`}
                   >
                     <div className="absolute top-4 right-4">
                       {isSelected ? (
@@ -806,8 +815,8 @@ export function CheckoutClient() {
                   : '';
 
                 const rawImg = item.isCustomized
-                  ? (item.customizationSnapshot?.previewImage || item.variantDetails?.image || item.productId?.images?.[0] || '/placeholder.png')
-                  : (item.variantDetails?.image || item.productId?.images?.[0] || '/placeholder.png');
+                  ? (item.customizationSnapshot?.previewImage || item.variantDetails?.image || item.productId?.images?.[0] || '/logo.png')
+                  : (item.variantDetails?.image || item.productId?.images?.[0] || '/logo.png');
                 const optimizedThumb = rawImg.startsWith("http") ? optimizeCloudinaryUrl(rawImg, 600) : rawImg;
 
                 return (
@@ -899,7 +908,7 @@ export function CheckoutClient() {
                         Use your reward points
                       </span>
                       <span className="block text-xs text-on-surface-variant tabular-nums">
-                        Available balance: {loyaltyBalance.toLocaleString("en-IN")} pts (₹{loyaltyBalance.toLocaleString("en-IN")})
+                        Available balance: {loyaltyBalance.toLocaleString("en-IN")} pts (₹{loyaltyBalance.toLocaleString("en-IN")}) · ₹1 minimum payable online
                       </span>
                     </div>
                   </label>

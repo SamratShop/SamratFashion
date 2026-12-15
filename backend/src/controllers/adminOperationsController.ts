@@ -266,6 +266,19 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
       .limit(5000)
       .lean();
 
+    if ((req as any).user?.id) {
+      await AuditLog.create({
+        actorId: (req as any).user.id,
+        actorRole: (req as any).user.role || 'ADMIN',
+        action: 'ADMIN_INVOICES_CSV_EXPORTED',
+        entityType: 'INVOICE_EXPORT',
+        entityId: (req as any).user.id,
+        metadata: { count: invoices.length },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_INVOICES_CSV_EXPORTED', err);
+      });
+    }
+
     const refundedByInvoice = await getRefundedAmountsByInvoice(
       invoices.map((invoice) => invoice._id)
     );

@@ -1,6 +1,10 @@
+import crypto from "crypto";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { getRateLimitStore } from "./rateLimitStore";
 import { normalizeIndianPhone } from "../utils/phone";
+
+const hashAccountKey = (value: string): string =>
+  crypto.createHash("sha256").update(value).digest("hex").slice(0, 32);
 
 const rateLimitResponse = (message: string) => ({
   success: false,
@@ -52,11 +56,11 @@ export const loginAccountLimiter = rateLimit({
     const body = req.body as Record<string, unknown> | undefined;
     const accountKey = normalizeLoginKey(body);
     if (accountKey) {
-      return `login:account:${accountKey}`;
+      return `login:account:${hashAccountKey(accountKey)}`;
     }
     const rawIdentifier = body?.identifier ?? body?.email ?? body?.phone;
     if (typeof rawIdentifier === "string" && rawIdentifier.trim()) {
-      return `login:account:${rawIdentifier.trim().replace(/\s+/g, "").toLowerCase()}`;
+      return `login:account:${hashAccountKey(rawIdentifier.trim().replace(/\s+/g, "").toLowerCase())}`;
     }
     return `login:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },
@@ -101,10 +105,10 @@ export const verifyAccountLimiter = rateLimit({
     const rawIdentifier = body?.identifier ?? body?.email;
     const email = normalizeEmailKey(rawIdentifier);
     if (email) {
-      return `verify:account:${email}`;
+      return `verify:account:${hashAccountKey(email)}`;
     }
     if (typeof rawIdentifier === "string" && rawIdentifier.trim()) {
-      return `verify:account:${rawIdentifier.trim().replace(/\s+/g, "").toLowerCase()}`;
+      return `verify:account:${hashAccountKey(rawIdentifier.trim().replace(/\s+/g, "").toLowerCase())}`;
     }
     return `verify:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },
@@ -155,7 +159,7 @@ export const phoneOtpSendAccountLimiter = rateLimit({
   keyGenerator: (req) => {
     const phone = normalizePhoneKey(req.body as Record<string, unknown> | undefined);
     if (phone) {
-      return `phone_otp_send:${phone}`;
+      return `phone_otp_send:${hashAccountKey(phone)}`;
     }
     return `phone_otp_send:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },
@@ -173,7 +177,7 @@ export const verifyPhoneAccountLimiter = rateLimit({
   keyGenerator: (req) => {
     const phone = normalizePhoneKey(req.body as Record<string, unknown> | undefined);
     if (phone) {
-      return `verify_phone:${phone}`;
+      return `verify_phone:${hashAccountKey(phone)}`;
     }
     return `verify_phone:ip:${ipKeyGenerator(req.ip ?? "")}`;
   },

@@ -68,9 +68,6 @@ export default async function ShippingReturnsPage() {
             <li>
               <strong>Direct Exchange or Refund:</strong> Choose <strong>Direct Exchange</strong> right from your Order Details page to swap for another size or color (replacement order ships automatically after reverse pickup &amp; check), or choose <strong>Return &amp; Refund</strong> to get your money back.
             </li>
-            <li>
-              <strong>Custom Apparel:</strong> Custom-printed or personalized garments are non-returnable and non-refundable unless delivered damaged, defective, or incorrect.
-            </li>
           </ul>
         </section>
 

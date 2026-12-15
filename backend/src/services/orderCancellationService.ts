@@ -110,11 +110,20 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
     throw new AppError(`Order in ${order.status} status cannot be cancelled`, 400);
   }
 
-  // An order must not be cancelled once the carrier has taken physical custody,
-  // even if the order-level status has not been advanced to SHIPPED yet.
-  const shipment = await Shipment.findOne({ orderId: order._id });
-  if (shipment && HANDED_OFF_SHIPMENT_STATUSES.includes(shipment.status)) {
-    throw new AppError('Order has already been shipped and cannot be cancelled', 400);
+  // An order must not be cancelled while an active (non-cancelled, non-failed) shipment exists.
+  const shipment = await Shipment.findOne({
+    orderId: order._id,
+    status: { $nin: ['CANCELLED', 'FAILED'] as any },
+  });
+  if (shipment) {
+    if (HANDED_OFF_SHIPMENT_STATUSES.includes(shipment.status)) {
+      throw new AppError('Order has already been shipped and cannot be cancelled', 400);
+    }
+    throw new AppError(
+      `Order has an active shipment (${shipment.status}). Cancel the shipment first before cancelling the order.`,
+      400,
+      'ACTIVE_SHIPMENT_EXISTS'
+    );
   }
 
   const now = new Date();
@@ -776,9 +785,19 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
       throw new AppError(`Order in ${order.status} status cannot be cancelled`, 400);
     }
 
-    const shipment = await Shipment.findOne({ orderId: order._id });
-    if (shipment && HANDED_OFF_SHIPMENT_STATUSES.includes(shipment.status)) {
-      throw new AppError('Order has already been shipped and cannot be cancelled', 400);
+    const shipment = await Shipment.findOne({
+      orderId: order._id,
+      status: { $nin: ['CANCELLED', 'FAILED'] as any },
+    });
+    if (shipment) {
+      if (HANDED_OFF_SHIPMENT_STATUSES.includes(shipment.status)) {
+        throw new AppError('Order has already been shipped and cannot be cancelled', 400);
+      }
+      throw new AppError(
+        `Order has an active shipment (${shipment.status}). Cancel the shipment first before cancelling the order.`,
+        400,
+        'ACTIVE_SHIPMENT_EXISTS'
+      );
     }
 
     // Check for idempotent replay
@@ -1466,7 +1485,7 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
       }
     }
 
-    if ((updatedOrder.loyaltyPointsUsed || 0) > 0) {
+    if ((updatedOrder.loyaltyPointsUsed || 0) > 0 && (updatedOrder.paymentStatus !== 'PAID' || calculatedRefundAmount <= 0)) {
       const cancelledSubtotal = cancellationPlans.reduce((sum, p) => sum + p.subtotalAmount, 0);
       const proportionalFraction = fullyCancelled
         ? 1

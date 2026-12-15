@@ -42,15 +42,20 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user) => set({ user, isAuthenticated: !!user }),
   setLoading: (isLoading) => set({ isLoading }),
   logout: async () => {
-    if (typeof window !== "undefined") {
-      try {
-        await api.post("/auth/logout");
-      } catch {
-        // Retry once on transient network failure before giving up
-        await api.post("/auth/logout");
+    try {
+      if (typeof window !== "undefined") {
+        try {
+          await api.post("/auth/logout");
+        } catch {
+          // Retry once on transient network failure before giving up
+          await api.post("/auth/logout").catch(() => {});
+        }
       }
-      window.dispatchEvent(new Event("auth-logged-out"));
+    } finally {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("auth-logged-out"));
+      }
+      clearAllUserState();
     }
-    clearAllUserState();
   },
 }));

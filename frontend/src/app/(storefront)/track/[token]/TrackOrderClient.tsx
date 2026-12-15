@@ -408,7 +408,7 @@ export function TrackOrderClient({ token }: TrackOrderClientProps) {
             <div key={idx} className="flex gap-4 sm:gap-6 items-center pt-3 first:pt-0">
               <div className="w-16 h-20 sm:w-20 sm:h-24 bg-surface-container-high rounded-lg overflow-hidden shrink-0 relative border border-outline-variant/40">
                 <Image
-                  src={item.productImage || "/placeholder.png"}
+                  src={item.productImage || "/logo.png"}
                   alt={item.productName}
                   fill
                   className="object-cover"

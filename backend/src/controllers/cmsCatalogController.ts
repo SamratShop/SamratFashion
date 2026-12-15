@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
-import { ContentBanner, BannerStatus } from "../models/ContentBanner";
+import { ContentBanner, BannerStatus, BannerPosition, BannerAudience } from "../models/ContentBanner";
 import { Campaign, CampaignStatus } from "../models/Campaign";
 
 interface CacheEntry<T> {
@@ -9,6 +9,7 @@ interface CacheEntry<T> {
 }
 
 const cmsMemoryCache = new Map<string, CacheEntry<unknown>>();
+const MAX_CMS_CACHE_ENTRIES = 500;
 
 export function invalidateCmsCache(prefix?: string) {
   if (prefix) {
@@ -36,14 +37,31 @@ function getCmsFromCache<T>(key: string): T | null {
 }
 
 function setCmsInCache<T>(key: string, data: T, ttlMs = 60000): void {
-  cmsMemoryCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+  const now = Date.now();
+  if (cmsMemoryCache.size >= MAX_CMS_CACHE_ENTRIES) {
+    for (const [k, entry] of cmsMemoryCache.entries()) {
+      if (now > entry.expiresAt) {
+        cmsMemoryCache.delete(k);
+      }
+    }
+    while (cmsMemoryCache.size >= MAX_CMS_CACHE_ENTRIES) {
+      const oldestKey = cmsMemoryCache.keys().next().value;
+      if (!oldestKey) break;
+      cmsMemoryCache.delete(oldestKey);
+    }
+  }
+  cmsMemoryCache.set(key, { data, expiresAt: now + ttlMs });
 }
 
 // 1. Get Public Banners (ACTIVE & Valid Date Range Only)
 export const getPublicBanners = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const position = req.query.position as string | undefined;
-    const audience = req.query.audience as string | undefined;
+    const rawPosition = typeof req.query.position === "string" ? req.query.position.trim() : undefined;
+    const rawAudience = typeof req.query.audience === "string" ? req.query.audience.trim() : undefined;
+    const allowedPositions = new Set<string>(Object.values(BannerPosition));
+    const allowedAudiences = new Set<string>(Object.values(BannerAudience));
+    const position = rawPosition && allowedPositions.has(rawPosition) ? rawPosition : undefined;
+    const audience = rawAudience && allowedAudiences.has(rawAudience) ? rawAudience : undefined;
     const cacheKey = `banners_${position || "ALL"}_${audience || "ALL"}`;
     const cached = getCmsFromCache<unknown[]>(cacheKey);
     if (cached) {

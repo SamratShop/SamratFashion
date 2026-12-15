@@ -473,7 +473,28 @@ export class NimbusPostLogisticsProvider implements IMultiCourierProvider, ILogi
 
     const payload = buildReverseShipmentPayload(params, { warehouseId });
 
-    const res = await nimbusPostClient.createShipment(payload);
+    let res: NimbusPostCreateShipmentResponse;
+    try {
+      res = await nimbusPostClient.createShipment(payload);
+    } catch (err: any) {
+      if (this.isDuplicateOrderNumberError(err)) {
+        const existing = await this.findExistingNimbusOrder(reverseOrderNumber);
+        if (existing?.shipment?.awb) {
+          const existingAwb = existing.shipment.awb;
+          const carrierName = existing.shipment.courier_name || 'NimbusPost Reverse Express';
+          return {
+            providerOrderId: existing.order_id || reverseOrderNumber,
+            awbNumber: existingAwb,
+            carrier: carrierName,
+            courierId: existing.shipment.courier_id,
+            trackingUrl: `https://track.nimbuspost.com/${existingAwb}`,
+            labelUrl: existing.shipment.label_url,
+            status: 'REVERSE_REQUESTED',
+          };
+        }
+      }
+      throw err;
+    }
     const booking = res.data?.booking;
     const orderData = res.data?.order;
     const awb = booking?.awb;

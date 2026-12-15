@@ -121,7 +121,7 @@ interface Product {
 const isVariantAvailable = (v?: Variant | null): boolean => {
   if (!v) return false;
   if (v.isAvailable === false) return false;
-  if (typeof v.stock !== "number" || v.stock <= 0) return false;
+  if (typeof v.stock === "number" && v.stock <= 0) return false;
   return true;
 };
 
@@ -202,12 +202,25 @@ export function PDPClient({
     async function fetchRecs() {
       try {
         const res = await api.get(`/catalog/products/${product.slug}/recommendations`);
-        if (res.data?.success && res.data?.data) {
-          setRecommendations(res.data.data.recommendations || []);
+        const recs = res.data?.success && res.data?.data ? (res.data.data.recommendations || []) : [];
+        if (recs.length > 0) {
+          setRecommendations(recs);
           if (res.data.data.pairingTitle) setRecommendationTitle(res.data.data.pairingTitle);
+          return;
         }
       } catch (err) {
         console.error("Failed to load recommendations", err);
+      }
+      // Fallback to active catalog products if recommendations are empty or failed
+      try {
+        const fallbackRes = await api.get(`/catalog/products?limit=4`);
+        const fallbackItems = (fallbackRes.data?.data || []).filter((p: any) => p.slug !== product.slug).slice(0, 4);
+        if (fallbackItems.length > 0) {
+          setRecommendations(fallbackItems);
+          setRecommendationTitle("You Might Also Like");
+        }
+      } catch {
+        // Keep silent if catalog fallback also fails
       }
     }
     fetchRecs();
@@ -1195,9 +1208,9 @@ export function PDPClient({
               );
             })}
           </div>
-          {selectedVariant && selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10 && (
+          {selectedVariant && isVariantAvailable(selectedVariant) && ((selectedVariant as Variant & { isLowStock?: boolean }).isLowStock || (selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10)) && (
             <p className="text-amber-700 font-sans text-xs font-semibold">
-              ONLY {selectedVariant.stock} UNITS LEFT IN STOCK
+              ONLY A FEW LEFT IN STOCK
             </p>
           )}
           {selectedVariant && !isSelectedVariantAvailable && (
@@ -1251,7 +1264,7 @@ export function PDPClient({
                   <ShoppingBag className="w-4 h-4" />
                 )}
                 <span>
-                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}
+                  {isCartLoading ? "ADDING..." : !isSelectedVariantAvailable ? "UNAVAILABLE" : isGuest ? "SIGN IN TO ADD TO CART" : "ADD TO CART"}
                 </span>
               </button>
             )}
@@ -1270,11 +1283,13 @@ export function PDPClient({
                 ? "PROCESSING..."
                 : !isSelectedVariantAvailable
                   ? "CURRENTLY UNAVAILABLE"
-                  : "BUY NOW · EXPRESS CHECKOUT →"}
+                  : isGuest
+                    ? "SIGN IN TO BUY NOW"
+                    : "BUY NOW · EXPRESS CHECKOUT →"}
             </span>
           </button>
           <p className="text-center font-sans text-xs text-on-surface-variant pt-2 leading-relaxed">
-            No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
+            {isGuest ? "Sign in required to order · " : ""}No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
           </p>
         </div>
 
@@ -1348,7 +1363,6 @@ export function PDPClient({
                 if (product.specifications?.occasion?.trim()) specRows.push({ label: "Occasion", value: product.specifications.occasion.trim() });
                 if (product.specifications?.modelInfo?.trim()) specRows.push({ label: "Model", value: product.specifications.modelInfo.trim() });
                 if (product.countryOfOrigin?.trim()) specRows.push({ label: "Origin", value: product.countryOfOrigin.trim() });
-                if (selectedVariant?.sku) specRows.push({ label: "SKU", value: selectedVariant.sku });
 
                 if (specRows.length === 0) {
                   return (
@@ -1604,7 +1618,7 @@ export function PDPClient({
               className="h-11 px-3 sm:px-4 bg-on-surface border border-on-surface text-surface font-sans text-xs uppercase tracking-wider font-bold rounded-lg hover:bg-on-surface/90 active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:border-outline-variant disabled:bg-surface-container-low disabled:text-on-surface-variant cursor-pointer"
             >
               {isCartLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShoppingBag className="w-3.5 h-3.5" />}
-              <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "ADD TO CART"}</span>
+              <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : isGuest ? "SIGN IN TO ADD" : "ADD TO CART"}</span>
             </button>
           )}
 
@@ -1615,7 +1629,7 @@ export function PDPClient({
             className="h-11 px-4 sm:px-5 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-[background-color,transform,opacity] flex items-center justify-center gap-1.5 disabled:bg-outline-variant disabled:text-on-surface-variant cursor-pointer"
           >
             {isBuyNowLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : "BUY NOW"}</span>
+            <span>{!isSelectedVariantAvailable ? "UNAVAILABLE" : isGuest ? "SIGN IN TO BUY" : "BUY NOW"}</span>
           </button>
         </div>
       </div>

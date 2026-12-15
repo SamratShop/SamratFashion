@@ -191,7 +191,7 @@ const storeSettingsSchema = new Schema<IStoreSettings>(
       required: true,
       min: 0,
       max: 100,
-      default: 5,
+      default: 3,
     },
     defaultInfluencerRewardType: {
       type: String,

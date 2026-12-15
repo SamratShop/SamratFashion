@@ -100,13 +100,15 @@ export default function ForgotPasswordPage() {
       if (response.data.success) {
         clearFormDraft("auth_forgot_password");
         setSuccessMessage(response.data.message);
-        const resetToken = response.data.data?.resetToken;
-        if (typeof resetToken === "string" && resetToken) {
-          const localResetUrl = new URL("/reset-password", window.location.origin);
-          localResetUrl.searchParams.set("token", resetToken);
-          setDevResetUrl(localResetUrl.toString());
-        } else if (typeof response.data.data?.resetUrl === "string") {
-          setDevResetUrl(response.data.data.resetUrl);
+        if (process.env.NODE_ENV !== "production") {
+          const resetToken = response.data.data?.resetToken;
+          if (typeof resetToken === "string" && resetToken) {
+            const localResetUrl = new URL("/reset-password", window.location.origin);
+            localResetUrl.searchParams.set("token", resetToken);
+            setDevResetUrl(localResetUrl.toString());
+          } else if (typeof response.data.data?.resetUrl === "string") {
+            setDevResetUrl(response.data.data.resetUrl);
+          }
         }
       }
     } catch (error: unknown) {
@@ -177,12 +179,11 @@ export default function ForgotPasswordPage() {
     }
     if (
       newPassword.length < 8 ||
-      !/[A-Z]/.test(newPassword) ||
       !/[a-z]/.test(newPassword) ||
       !/[0-9]/.test(newPassword)
     ) {
       setApiError(
-        "Password must be at least 8 characters with 1 uppercase letter, 1 lowercase letter, and 1 number."
+        "Password must be at least 8 characters with 1 lowercase letter and 1 number."
       );
       return;
     }
@@ -272,7 +273,7 @@ export default function ForgotPasswordPage() {
               <div className="p-4 bg-green-50 text-green-700 border border-green-200 rounded-md text-sm">
                 {successMessage}
               </div>
-              {devResetUrl && (
+              {devResetUrl && process.env.NODE_ENV !== "production" && (
                 <div className="p-4 bg-primary/10 border border-primary/20 rounded-lg text-left space-y-2">
                   <div className="text-xs font-sans font-bold text-primary uppercase flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
@@ -382,7 +383,7 @@ export default function ForgotPasswordPage() {
                       </button>
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      Must include 1 uppercase letter, 1 lowercase letter, and 1 number.
+                      Must include 1 lowercase letter and 1 number.
                     </p>
                   </div>
 

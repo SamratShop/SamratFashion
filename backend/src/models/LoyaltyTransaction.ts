@@ -30,6 +30,7 @@ export interface ILoyaltyTransaction extends Document {
   balanceAfter: number;
   status: LoyaltyTransactionStatus;
   reason: string;
+  appliedOperationKeys?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,7 +76,6 @@ const loyaltyTransactionSchema = new Schema<ILoyaltyTransaction>(
     balanceAfter: {
       type: Number,
       required: true,
-      min: 0,
       validate: {
         validator: Number.isInteger,
         message: "Balance after must be a whole number",
@@ -91,6 +91,10 @@ const loyaltyTransactionSchema = new Schema<ILoyaltyTransaction>(
       type: String,
       required: true,
       trim: true,
+    },
+    appliedOperationKeys: {
+      type: [String],
+      default: [],
     },
   },
   { timestamps: true }

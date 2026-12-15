@@ -9,7 +9,6 @@ import { isStrictProductionOrStaging } from '../../config/env';
 import {
   buildXmpWithDigitalSource,
   extractAllDigitalSourceUrisFromXmp,
-  extractDigitalSourceUriFromXmp,
   getDigitalSourceUri,
   ImageSourceType,
 } from '../../utils/contentProvenance';
@@ -103,22 +102,6 @@ export class ImageService {
       }
       return { buffer: file, metadataVerified: false };
     }
-  }
-
-  public static async verifyPublicImageMetadata(
-    imageUrl: string,
-    expectedSourceType?: ImageSourceType
-  ): Promise<{ verified: boolean; actualUri: string | null; expectedUri?: string; bytes: number }> {
-    const res = await fetch(imageUrl);
-    if (!res.ok) {
-      throw new Error(`Failed to fetch public image ${imageUrl}: HTTP ${res.status}`);
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    const meta = await sharp(buf).metadata();
-    const actualUri = extractDigitalSourceUriFromXmp(meta.xmp);
-    const expectedUri = getDigitalSourceUri(expectedSourceType);
-    const verified = expectedUri ? actualUri === expectedUri : Boolean(actualUri);
-    return { verified, actualUri, expectedUri, bytes: buf.length };
   }
 
   private static getAssetFolder(category: 'products' | 'banners' | 'reviews' | 'custom-designs'): string {

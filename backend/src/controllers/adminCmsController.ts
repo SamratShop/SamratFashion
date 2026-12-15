@@ -53,8 +53,8 @@ const bannerSchema = z.object({
 // 1. Get Admin Banners List
 export const getAdminBanners = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
     const skip = (page - 1) * limit;
 
     const position = req.query.position as string;
@@ -318,8 +318,8 @@ export const reorderAdminBanners = async (req: AuthRequest, res: Response, next:
 // 5. Get Admin Campaigns List
 export const getAdminCampaigns = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
     const skip = (page - 1) * limit;
 
     const status = req.query.status as string;

@@ -604,11 +604,15 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
       data.productAccuracyVerified = false;
     }
 
-    // Check if basePrice, mrp, or any variant additionalPrice is being changed without canChangePrices permission
+    // Check if basePrice, mrp, discount, freeDelivery, or any variant additionalPrice is being changed without canChangePrices permission
     const isBasePriceChanged =
       data.basePrice !== undefined && Number(data.basePrice) !== Number(existingProduct.basePrice);
     const isMrpChanged =
       data.mrp !== undefined && Number(data.mrp) !== Number(existingProduct.mrp);
+    const isDiscountChanged =
+      data.discount !== undefined && Number(data.discount) !== Number(existingProduct.discount || 0);
+    const isFreeDeliveryChanged =
+      data.freeDelivery !== undefined && Boolean(data.freeDelivery) !== Boolean(existingProduct.freeDelivery);
 
     let isVariantPriceChanged = false;
     if (Array.isArray(data.variants)) {
@@ -630,12 +634,21 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
         const nextPrice = Number(incoming.additionalPrice || 0);
         if (nextPrice !== prevPrice) {
           isVariantPriceChanged = true;
-          break;
+        }
+        if (matched) {
+          // Preserve live DB stock for existing variants (race-proof against concurrent sales; Inventory owns stock)
+          incoming.stock = Number(matched.stock || 0);
+        } else {
+          const parsedNewStock = Number(incoming.stock ?? 0);
+          if (!Number.isFinite(parsedNewStock) || parsedNewStock < 0) {
+            return next(new AppError("New variant stock must be a non-negative number.", 400, "INVALID_STOCK"));
+          }
+          incoming.stock = Math.floor(parsedNewStock);
         }
       }
     }
 
-    if (isBasePriceChanged || isMrpChanged || isVariantPriceChanged) {
+    if (isBasePriceChanged || isMrpChanged || isDiscountChanged || isFreeDeliveryChanged || isVariantPriceChanged) {
       if (req.user) {
         const allowedToChange = await canUserChangePrices(req.user);
         if (!allowedToChange) {

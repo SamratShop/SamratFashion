@@ -16,6 +16,7 @@ export interface IShipment extends Document {
   awbNumber: string;
   providerShipmentId?: string;
   provider: string;
+  isManualDispatch?: boolean;
   trackingUrl?: string;
   labelUrl?: string;
   pickupId?: string;
@@ -58,6 +59,7 @@ const shipmentSchema = new Schema<IShipment>({
   awbNumber: { type: String, required: true, index: true },
   providerShipmentId: { type: String },
   provider: { type: String, default: 'mock', required: true },
+  isManualDispatch: { type: Boolean, default: false },
   trackingUrl: { 
     type: String, 
     validate: {
