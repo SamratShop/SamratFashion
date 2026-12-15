@@ -121,7 +121,7 @@ interface Product {
 const isVariantAvailable = (v?: Variant | null): boolean => {
   if (!v) return false;
   if (v.isAvailable === false) return false;
-  if (typeof v.stock !== "number" || v.stock <= 0) return false;
+  if (typeof v.stock === "number" && v.stock <= 0) return false;
   return true;
 };
 
@@ -1208,9 +1208,9 @@ export function PDPClient({
               );
             })}
           </div>
-          {selectedVariant && selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10 && (
+          {selectedVariant && isVariantAvailable(selectedVariant) && ((selectedVariant as Variant & { isLowStock?: boolean }).isLowStock || (selectedVariant.stock !== undefined && selectedVariant.stock > 0 && selectedVariant.stock < 10)) && (
             <p className="text-amber-700 font-sans text-xs font-semibold">
-              ONLY {selectedVariant.stock} UNITS LEFT IN STOCK
+              ONLY A FEW LEFT IN STOCK
             </p>
           )}
           {selectedVariant && !isSelectedVariantAvailable && (
@@ -1363,7 +1363,6 @@ export function PDPClient({
                 if (product.specifications?.occasion?.trim()) specRows.push({ label: "Occasion", value: product.specifications.occasion.trim() });
                 if (product.specifications?.modelInfo?.trim()) specRows.push({ label: "Model", value: product.specifications.modelInfo.trim() });
                 if (product.countryOfOrigin?.trim()) specRows.push({ label: "Origin", value: product.countryOfOrigin.trim() });
-                if (selectedVariant?.sku) specRows.push({ label: "SKU", value: selectedVariant.sku });
 
                 if (specRows.length === 0) {
                   return (
