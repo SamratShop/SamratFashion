@@ -9,6 +9,7 @@ import { CreditNote } from '../models/CreditNote';
 import { Invoice } from '../models/Invoice';
 import { HsnMaster } from '../models/HsnMaster';
 import { AuditLog } from '../models/AuditLog';
+import { UserRole } from '../models/User';
 import { AppError } from '../utils/AppError';
 import {
   INDIAN_GST_STATES,
@@ -408,7 +409,11 @@ export const updateCategoryTaxConfig = async (req: AuthRequest, res: Response, n
       }
     }
 
+    if (body.confirmationStatus === 'CONFIRMED' && req.user?.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError('Only Super Admin can confirm GST tax configuration.', 403, 'FORBIDDEN');
+    }
     const prevVersion = cat.gstTaxConfig?.configVersion || 0;
+    const canConfirm = req.user?.role === UserRole.SUPER_ADMIN && body.confirmationStatus === 'CONFIRMED';
     const nextConfig: any = {
       inheritanceMode,
       hsnCode: body.hsnCode ? String(body.hsnCode).trim() : undefined,
@@ -420,9 +425,9 @@ export const updateCategoryTaxConfig = async (req: AuthRequest, res: Response, n
       uqc: body.uqc ? String(body.uqc).trim().toUpperCase() : 'PCS',
       effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : undefined,
       effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null,
-      confirmationStatus: body.confirmationStatus === 'CONFIRMED' ? 'CONFIRMED' : 'UNCONFIRMED',
-      confirmedBy: body.confirmationStatus === 'CONFIRMED' ? req.user?.id : undefined,
-      confirmedAt: body.confirmationStatus === 'CONFIRMED' ? new Date() : undefined,
+      confirmationStatus: canConfirm ? 'CONFIRMED' : 'UNCONFIRMED',
+      confirmedBy: canConfirm ? req.user?.id : undefined,
+      confirmedAt: canConfirm ? new Date() : undefined,
       configVersion: prevVersion + 1,
       sourceReference: body.sourceReference,
       notes: body.notes,
@@ -512,6 +517,10 @@ export const updateProductTaxConfig = async (req: AuthRequest, res: Response, ne
       if (body.hsnCode && !isValidHsnCodeFormat(body.hsnCode)) {
         throw new AppError('Invalid HSN code format', 400);
       }
+      if (body.confirmationStatus === 'CONFIRMED' && req.user?.role !== UserRole.SUPER_ADMIN) {
+        throw new AppError('Only Super Admin can confirm GST tax configuration.', 403, 'FORBIDDEN');
+      }
+      const canConfirm = req.user?.role === UserRole.SUPER_ADMIN && body.confirmationStatus === 'CONFIRMED';
       const prevVersion = product.gstTaxConfig?.configVersion || 0;
       product.gstTaxConfig = {
         inheritanceMode: body.inheritanceMode === 'OVERRIDE' ? 'OVERRIDE' : 'INHERIT',
@@ -522,9 +531,9 @@ export const updateProductTaxConfig = async (req: AuthRequest, res: Response, ne
         fixedGstRate: body.fixedGstRate !== undefined ? Number(body.fixedGstRate) : undefined,
         slabRules: Array.isArray(body.slabRules) ? body.slabRules : undefined,
         uqc: body.uqc ? String(body.uqc).trim().toUpperCase() : 'PCS',
-        confirmationStatus: body.confirmationStatus === 'CONFIRMED' ? 'CONFIRMED' : 'UNCONFIRMED',
-        confirmedBy: body.confirmationStatus === 'CONFIRMED' ? (req.user?.id as any) : undefined,
-        confirmedAt: body.confirmationStatus === 'CONFIRMED' ? new Date() : undefined,
+        confirmationStatus: canConfirm ? 'CONFIRMED' : 'UNCONFIRMED',
+        confirmedBy: canConfirm ? (req.user?.id as any) : undefined,
+        confirmedAt: canConfirm ? new Date() : undefined,
         configVersion: prevVersion + 1,
         sourceReference: body.sourceReference,
         notes: body.notes,
@@ -590,6 +599,19 @@ export const downloadCaWorkbookXlsx = async (req: Request, res: Response, next: 
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_CA_WORKBOOK_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: dataset.summary.periodLabel },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_CA_WORKBOOK_EXPORTED', err);
+      });
+    }
     res.send(buffer);
   } catch (err) {
     next(err);
@@ -614,6 +636,19 @@ export const downloadFocusedXlsx = async (req: Request, res: Response, next: Nex
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_FOCUSED_XLSX_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { kind, periodLabel: dataset.summary.periodLabel },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_FOCUSED_XLSX_EXPORTED', err);
+      });
+    }
     res.send(buffer);
   } catch (err) {
     next(err);
@@ -664,6 +699,19 @@ export const downloadAccountingCsv = async (req: Request, res: Response, next: N
       'Content-Disposition',
       `attachment; filename="Samrat-Fashion-Sales-Register-${dataset.summary.periodLabel}.csv"`
     );
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_SALES_REGISTER_CSV_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: dataset.summary.periodLabel },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_SALES_REGISTER_CSV_EXPORTED', err);
+      });
+    }
     res.send(lines.join('\r\n'));
   } catch (err) {
     next(err);
@@ -682,6 +730,19 @@ export const downloadAccountingSummaryPdf = async (req: Request, res: Response, 
       'Content-Disposition',
       `attachment; filename="Samrat-Fashion-Accounting-Summary-${s.periodLabel}.pdf"`
     );
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_ACCOUNTING_SUMMARY_PDF_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: s.periodLabel },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_ACCOUNTING_SUMMARY_PDF_EXPORTED', err);
+      });
+    }
     doc.pipe(res);
 
     doc.font('Inter-Bold').fontSize(15).fillColor('#0F172A').text('VIRASAT CLUB — GST ACCOUNTING SUMMARY');
@@ -752,6 +813,19 @@ export const downloadBulkInvoicesZip = async (req: Request, res: Response, next:
       'Content-Disposition',
       `attachment; filename="Samrat-Fashion-Invoices-${dataset.summary.periodLabel}.zip"`
     );
+    const actor = (req as any).user;
+    if (actor?.id) {
+      await AuditLog.create({
+        actorId: actor.id,
+        actorRole: actor.role || 'ADMIN',
+        action: 'ADMIN_GST_BULK_INVOICES_ZIP_EXPORTED',
+        entityType: 'GST_EXPORT',
+        entityId: actor.id,
+        metadata: { periodLabel: dataset.summary.periodLabel, count: docsToZip.length },
+      }).catch((err: unknown) => {
+        console.error('[AUDIT] export audit write failed: ADMIN_GST_BULK_INVOICES_ZIP_EXPORTED', err);
+      });
+    }
     res.send(zipBuffer);
   } catch (err) {
     next(err);

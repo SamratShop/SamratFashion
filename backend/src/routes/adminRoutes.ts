@@ -96,7 +96,7 @@ import { getCreditNotesByOrder } from '../controllers/invoiceController';
 
 // Orders
 router.get('/orders/poll', requirePermission('orders', 'view'), getLiveOrderPoll);
-router.get('/orders/export/pdf', requirePermission('orders', 'view'), exportOrdersPDF);
+router.get('/orders/export/pdf', requirePermission('orders', 'manage', 'canManageSettings'), exportOrdersPDF);
 router.get('/orders', requirePermission('orders', 'view'), getOrders);
 router.post('/orders', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminCreateOrderOnBehalf);
 router.post('/orders/validate-coupon', requirePermission('orders', 'manage', 'canPlaceAssistedOrders'), adminPreviewOrderCoupon);
@@ -108,7 +108,7 @@ router.get('/orders/:id', requirePermission('orders', 'view'), getOrderById);
 router.post('/orders/:id/staff-notes', requirePermission('orders', 'manage'), addOrderStaffNote);
 router.patch('/orders/:id/status', requirePermission('orders', 'manage'), updateOrderStatus);
 router.post('/orders/:id/sync-payment', requirePermission('orders', 'manage'), syncOrderPaymentFromRazorpay);
-router.post('/orders/:id/mark-paid', requirePermission('orders', 'manage'), markOrderManuallyPaid);
+router.post('/orders/:id/mark-paid', requirePermission('orders', 'manage', 'canRefund'), markOrderManuallyPaid);
 router.post('/orders/:id/cancel', requirePermission('orders', 'manage', 'canRefund'), adminCancelOrder);
 router.post('/orders/:id/cancel-items', requirePermission('orders', 'manage', 'canRefund'), adminCancelOrderItems);
 router.post('/orders/:id/refund', refundLimiter, requirePermission('orders', 'manage', 'canRefund'), initiateRefund);
@@ -141,14 +141,14 @@ router.post('/orders/:id/fulfillment/package-details', requirePermission('orders
 // Fulfillment / Shipments
 router.get('/orders/:id/shipment', requirePermission('orders', 'view'), getShipment);
 router.post('/orders/:id/shipment', requirePermission('orders', 'manage', 'canBookCouriers'), createShipment);
-router.patch('/orders/:id/shipment', requirePermission('orders', 'manage'), updateShipment);
+router.patch('/orders/:id/shipment', requirePermission('orders', 'manage', 'canBookCouriers'), updateShipment);
 router.get('/orders/:id/shipment/label', requirePermission('orders', 'view'), getShippingLabel);
 router.post('/orders/:id/shipment/pickup', requirePermission('orders', 'manage', 'canBookCouriers'), requestPickup);
 router.post('/orders/:id/shipment/tracking/refresh', requirePermission('orders', 'manage'), refreshTracking);
-router.post('/orders/:id/shipment/cancel', requirePermission('orders', 'manage'), cancelShipment);
+router.post('/orders/:id/shipment/cancel', requirePermission('orders', 'manage', 'canBookCouriers'), cancelShipment);
 
 // Multi-Courier Rate Comparison (NimbusPost)
-router.post('/orders/:id/courier-quotes', requirePermission('orders', 'manage'), createOrderCourierQuote);
+router.post('/orders/:id/courier-quotes', requirePermission('orders', 'manage', 'canBookCouriers'), createOrderCourierQuote);
 router.get('/orders/:id/courier-quotes/latest', requirePermission('orders', 'view'), getLatestOrderCourierQuote);
 router.get('/courier-quotes/:quoteId', requirePermission('orders', 'view'), getCourierQuoteById);
 
@@ -159,23 +159,23 @@ router.post('/returns/:id/approve', returnLimiter, requirePermission('returns', 
 router.post('/returns/:id/reject', returnLimiter, requirePermission('returns', 'manage'), rejectReturn);
 router.post('/returns/:id/receive', returnLimiter, requirePermission('returns', 'manage'), receiveReturn);
 router.post('/returns/:id/inspect', returnLimiter, requirePermission('returns', 'manage'), inspectReturn);
-router.post('/returns/:id/accept', returnLimiter, requirePermission('returns', 'manage'), acceptReturn);
-router.post('/returns/:id/reject-after-inspection', returnLimiter, requirePermission('returns', 'manage'), rejectReturnAfterInspection);
-router.post('/returns/:id/reopen', returnLimiter, requirePermission('returns', 'manage'), reopenReturn);
+router.post('/returns/:id/accept', returnLimiter, requirePermission('returns', 'manage', 'canRefund'), acceptReturn);
+router.post('/returns/:id/reject-after-inspection', returnLimiter, requirePermission('returns', 'manage', 'canRefund'), rejectReturnAfterInspection);
+router.post('/returns/:id/reopen', returnLimiter, requirePermission('returns', 'manage', 'canRefund'), reopenReturn);
 router.post('/returns/:id/reverse-quotes', requirePermission('returns', 'manage'), getReverseCourierQuotes);
 router.post('/returns/:id/book-reverse-pickup', requirePermission('returns', 'manage', 'canBookCouriers'), bookReversePickup);
-router.post('/returns/:id/manual-shipping', requirePermission('returns', 'manage'), manualReturnShipping);
+router.post('/returns/:id/manual-shipping', requirePermission('returns', 'manage', 'canBookCouriers'), manualReturnShipping);
 router.get('/returns/:id/reverse-shipment', requirePermission('returns', 'view'), getReturnReverseShipment);
 
 // Customers
-router.get('/customers/export', requirePermission('customers', 'view'), exportCustomersCSV);
+router.get('/customers/export', requirePermission('customers', 'manage', 'canSuspendUsers'), exportCustomersCSV);
 router.get('/customers', requirePermission('customers', 'view'), getCustomers);
 router.get('/customers/:id', requirePermission('customers', 'view'), getCustomerById);
 router.patch('/customers/:id/status', requirePermission('customers', 'manage', 'canSuspendUsers'), updateCustomerStatus);
 
 // Coupons (Admin)
 router.get('/coupons', requirePermission('coupons', 'view'), adminCouponController.getAdminCoupons);
-router.get('/coupons/lookup-influencer', requirePermission('coupons', 'manage'), adminCouponController.lookupInfluencerCandidates);
+router.get('/coupons/lookup-influencer', requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.lookupInfluencerCandidates);
 router.post('/coupons', refundLimiter, requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.createCoupon);
 router.get('/coupons/:id', requirePermission('coupons', 'view'), adminCouponController.getAdminCouponById);
 router.put('/coupons/:id', refundLimiter, requirePermission('coupons', 'manage', 'canManageCoupons'), adminCouponController.updateCoupon);
@@ -199,20 +199,20 @@ import {
   triggerLogCleanup
 } from '../controllers/adminOperationsController';
 
-router.get('/invoices/export', requirePermission('invoices', 'view'), exportAdminInvoicesCsv);
+router.get('/invoices/export', requirePermission('invoices', 'manage', 'canManageSettings'), exportAdminInvoicesCsv);
 router.get('/invoices', requirePermission('invoices', 'view'), getAdminInvoices);
 router.get('/inventory-ledger', requirePermission('inventoryLedger', 'view'), getAdminInventoryLedger);
 router.get('/audit-logs', requirePermission('auditLogs', 'view'), getAdminAuditLogs);
 router.get('/notifications', requirePermission('notifications', 'view'), getAdminNotifications);
-router.post('/notifications/:id/resend', refundLimiter, requirePermission('notifications', 'manage'), resendAdminNotification);
+router.post('/notifications/:id/resend', refundLimiter, requirePermission('notifications', 'manage', 'canManageSettings'), resendAdminNotification);
 router.get('/payment-attempts', requirePermission('paymentDiagnostics', 'view'), getAdminPaymentAttempts);
 router.get('/payment-reconciliation', requirePermission('paymentReconciliation', 'view'), getAdminPaymentReconciliationQueue);
-router.post('/payments/:id/clear-reconciliation', refundLimiter, requirePermission('paymentReconciliation', 'manage'), clearPaymentReconciliation);
-router.post('/payments/:paymentId/clear-reconciliation', refundLimiter, requirePermission('paymentReconciliation', 'manage'), clearPaymentReconciliation);
+router.post('/payments/:id/clear-reconciliation', refundLimiter, requirePermission('paymentReconciliation', 'manage', 'canRefund'), clearPaymentReconciliation);
+router.post('/payments/:paymentId/clear-reconciliation', refundLimiter, requirePermission('paymentReconciliation', 'manage', 'canRefund'), clearPaymentReconciliation);
 router.get('/webhooks', requirePermission('webhooks', 'view'), getAdminWebhooks);
 router.post('/webhooks/:id/retry', refundLimiter, requirePermission('webhooks', 'manage', 'canManageWebhooks'), retryAdminWebhook);
 router.post('/webhooks/:id/resolve', refundLimiter, requirePermission('webhooks', 'manage', 'canManageWebhooks'), resolveAdminWebhook);
-router.post('/maintenance/cleanup-logs', requirePermission('systemHealth', 'manage'), triggerLogCleanup);
+router.post('/maintenance/cleanup-logs', requirePermission('systemHealth', 'manage', 'canManageSettings'), triggerLogCleanup);
 
 import gstAdminRoutes from './gstAdminRoutes';
 router.use('/gst', gstAdminRoutes);

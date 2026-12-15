@@ -35,7 +35,7 @@ router.put(
 
 // HSN Master
 router.get('/hsn', requirePermission('gstAccounting', 'view'), searchHsn);
-router.post('/hsn', requirePermission('categories', 'manage'), createCustomHsn);
+router.post('/hsn', requirePermission('categories', 'manage', 'canManageSettings'), createCustomHsn);
 router.post('/hsn/suggest', requirePermission('categories', 'view'), suggestHsn);
 
 // Category & Product Tax Configuration + Inheritance
@@ -47,19 +47,19 @@ router.post(
 );
 router.put(
   '/categories/:id/tax-config',
-  requirePermission('categories', 'manage'),
+  requirePermission('categories', 'manage', 'canManageSettings'),
   updateCategoryTaxConfig
 );
 router.post(
   '/categories/:id/bulk-reset',
-  requirePermission('categories', 'manage'),
+  requirePermission('categories', 'manage', 'canManageSettings'),
   bulkResetCategoryProductsToInherited
 );
 
 router.get('/products/:id/resolved-tax', requirePermission('products', 'view'), getProductResolvedTax);
 router.put(
   '/products/:id/tax-config',
-  requirePermission('products', 'manage'),
+  requirePermission('products', 'manage', 'canManageSettings'),
   updateProductTaxConfig
 );
 
@@ -67,27 +67,27 @@ router.put(
 router.get('/dashboard', requirePermission('gstAccounting', 'view'), getAccountingDashboard);
 router.get(
   '/exports/ca-workbook.xlsx',
-  requirePermission('gstAccounting', 'view'),
+  requirePermission('gstAccounting', 'manage', 'canManageSettings'),
   downloadCaWorkbookXlsx
 );
 router.get(
   '/exports/focused/:kind.xlsx',
-  requirePermission('gstAccounting', 'view'),
+  requirePermission('gstAccounting', 'manage', 'canManageSettings'),
   downloadFocusedXlsx
 );
 router.get(
   '/exports/sales-register.csv',
-  requirePermission('gstAccounting', 'view'),
+  requirePermission('gstAccounting', 'manage', 'canManageSettings'),
   downloadAccountingCsv
 );
 router.get(
   '/exports/accounting-summary.pdf',
-  requirePermission('gstAccounting', 'view'),
+  requirePermission('gstAccounting', 'manage', 'canManageSettings'),
   downloadAccountingSummaryPdf
 );
 router.get(
   '/exports/bulk-invoices.zip',
-  requirePermission('gstAccounting', 'view'),
+  requirePermission('gstAccounting', 'manage', 'canManageSettings'),
   downloadBulkInvoicesZip
 );
 router.get('/credit-notes/:id/pdf', requirePermission('invoices', 'view'), downloadCreditNotePdf);
