@@ -357,18 +357,29 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
     const isOpComplete = !inventoryError && refundIsSettled;
     const opStatus: 'COMPLETED' | 'PENDING' | 'FAILED' = isOpComplete ? 'COMPLETED' : 'PENDING';
 
+    const opUpdateSet: Record<string, any> = {
+      'cancellationOperations.$.refundAmount': refund ? refund.amount : initialRefundAmount,
+      'cancellationOperations.$.status': opStatus,
+      'cancellationOperations.$.updatedAt': new Date(),
+    };
+    if (refund?._id) {
+      opUpdateSet['cancellationOperations.$.refundId'] = refund._id;
+    }
+    if (!inventoryError) {
+      opUpdateSet['cancellationOperations.$.inventoryRestored'] = true;
+    }
+    if (creditNoteCreated) {
+      opUpdateSet['cancellationOperations.$.creditNoteIssued'] = true;
+    }
+
     await Order.updateOne(
-      { _id: cancelledOrder._id, 'cancellationOperations.operationId': fullCancelOpId },
       {
-        $set: {
-          'cancellationOperations.$.refundAmount': refund ? refund.amount : (cancelledOrder.total || 0),
-          'cancellationOperations.$.refundId': refund?._id,
-          'cancellationOperations.$.status': opStatus,
-          'cancellationOperations.$.inventoryRestored': !inventoryError,
-          'cancellationOperations.$.creditNoteIssued': creditNoteCreated,
-          'cancellationOperations.$.updatedAt': new Date(),
+        _id: cancelledOrder._id,
+        cancellationOperations: {
+          $elemMatch: { operationId: fullCancelOpId, status: { $ne: 'COMPLETED' } },
         },
-      }
+      },
+      { $set: opUpdateSet }
     );
   } catch (opRecordErr) {
     console.error(`[CANCEL] Failed to record full cancellation operation for order ${cancelledOrder._id}:`, opRecordErr);
@@ -1923,7 +1934,12 @@ export async function reconcilePendingCancellationOperations(
 
         if (opFinalStatus !== 'PENDING') {
           await Order.updateOne(
-            { _id: order._id, 'cancellationOperations.operationId': op.operationId },
+            {
+              _id: order._id,
+              cancellationOperations: {
+                $elemMatch: { operationId: op.operationId, status: { $ne: 'COMPLETED' } },
+              },
+            },
             {
               $set: {
                 'cancellationOperations.$.status': opFinalStatus,

@@ -714,6 +714,265 @@ async function run() {
       `amt=${injRefund?.amount}, accounting=${injRefund?.accountingSettlementStatus}, count=${injRefundCount}`
     );
 
+    // T6.18: Refund amount overwrite protection when refund creation fails before persisting Refund
+    // 18a: ₹500 payment with ₹200 previously processed refund -> remaining ₹300 preserved & recovered
+    const partRefOrder: any = await Order.create({
+      orderNumber: `ORD-CN-PARTREF-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const partRefPay: any = await Payment.create({
+      orderId: partRefOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 200,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_partref_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: partRefPay._id,
+      orderId: partRefOrder._id,
+      razorpayOrderId: `order_partref_${batchATs}`,
+      razorpayPaymentId: `pay_partref_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    const origPayFind18 = Payment.findOne.bind(Payment);
+    let calls18 = 0;
+    (Payment as any).findOne = (filter: any, ...rest: any[]) => {
+      if (filter?.orderId?.toString() === partRefOrder._id.toString()) {
+        calls18++;
+        if (calls18 === 2) {
+          return Promise.reject(new Error('SIMULATED_FAILURE_BEFORE_REFUND_18A'));
+        }
+      }
+      return origPayFind18(filter, ...rest);
+    };
+    try {
+      await cancelOrderWithRefund({
+        orderId: partRefOrder._id.toString(),
+        reason: 'Partial prior refund fail check',
+        source: 'CUSTOMER',
+        actorId: batchAUserId.toString(),
+        actorRole: 'CUSTOMER',
+      });
+    } finally {
+      (Payment as any).findOne = origPayFind18;
+    }
+    const afterFailOrd18a = await Order.findById(partRefOrder._id);
+    const op18aBeforeRec = afterFailOrd18a?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${partRefOrder._id}`
+    );
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_partref_${batchATs}_${amountInPaise}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    await reconcilePendingCancellationOperations(partRefOrder._id.toString());
+    const recRefund18a = await Refund.findOne({ orderId: partRefOrder._id });
+    const finalPay18a = await Payment.findById(partRefPay._id);
+    check(
+      op18aBeforeRec?.refundAmount === 300 &&
+        recRefund18a?.amount === 300 &&
+        finalPay18a?.refundedAmount === 500,
+      'T6.18a: Processed partial refund ₹200 preserves ₹300 obligation across failed refund creation and recovery',
+      `opAmt=${op18aBeforeRec?.refundAmount}, recAmt=${recRefund18a?.amount}, totalRefunded=${finalPay18a?.refundedAmount}`
+    );
+
+    // 18b: ₹500 payment with ₹150 pendingRefundAmount -> remaining ₹350 preserved when refund creation fails
+    const pendRefOrder: any = await Order.create({
+      orderNumber: `ORD-CN-PENDREF-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    await Payment.create({
+      orderId: pendRefOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 0,
+      pendingRefundAmount: 150,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_pendref_${batchATs}`,
+    });
+    let calls18b = 0;
+    (Payment as any).findOne = (filter: any, ...rest: any[]) => {
+      if (filter?.orderId?.toString() === pendRefOrder._id.toString()) {
+        calls18b++;
+        if (calls18b === 2) {
+          return Promise.reject(new Error('SIMULATED_FAILURE_BEFORE_REFUND_18B'));
+        }
+      }
+      return origPayFind18(filter, ...rest);
+    };
+    try {
+      await cancelOrderWithRefund({
+        orderId: pendRefOrder._id.toString(),
+        reason: 'Pending reservation fail check',
+        source: 'CUSTOMER',
+        actorId: batchAUserId.toString(),
+        actorRole: 'CUSTOMER',
+      });
+    } finally {
+      (Payment as any).findOne = origPayFind18;
+    }
+    const afterFailOrd18b = await Order.findById(pendRefOrder._id);
+    const op18b = afterFailOrd18b?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${pendRefOrder._id}`
+    );
+    check(
+      op18b?.refundAmount === 350,
+      'T6.18b: Pending refund reservation ₹150 preserves ₹350 obligation on failed refund creation',
+      `opAmt=${op18b?.refundAmount}`
+    );
+
+    // T6.19: Actual concurrent cancellation and recovery with deterministic synchronization barrier
+    const concOrder: any = await Order.create({
+      orderNumber: `ORD-CN-CONC-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const concPay: any = await Payment.create({
+      orderId: concOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_conc_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: concPay._id,
+      orderId: concOrder._id,
+      razorpayOrderId: `order_conc_${batchATs}`,
+      razorpayPaymentId: `pay_conc_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    let gatewayCalls19 = 0;
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => {
+      gatewayCalls19++;
+      return {
+        id: `rfnd_conc_${batchATs}_${gatewayCalls19}`,
+        entity: 'refund',
+        amount: amountInPaise,
+        status: 'processed',
+      } as any;
+    };
+    let hitBarrier!: () => void;
+    const barrierReached = new Promise<void>((r) => { hitBarrier = r; });
+    let releaseBarrier!: () => void;
+    const barrierReleased = new Promise<void>((r) => { releaseBarrier = r; });
+    const origRestore19 = InventoryAllocationService.restoreCancelledOrderInventory;
+    const origPayFind19 = Payment.findOne.bind(Payment);
+    let concRestoreCalls = 0;
+    let concPayFindCalls = 0;
+    (InventoryAllocationService as any).restoreCancelledOrderInventory = async (oid: any, opts: any) => {
+      if (oid?.toString() === concOrder._id.toString()) {
+        concRestoreCalls++;
+        if (concRestoreCalls === 1) {
+          // Simulate transient inventory error on original cancel request so it would otherwise write status=PENDING
+          throw new Error('TRANSIENT_CANCEL_INVENTORY_ERROR_19');
+        }
+      }
+      return origRestore19.call(InventoryAllocationService, oid, opts);
+    };
+    (Payment as any).findOne = (filter: any, ...rest: any[]) => {
+      if (filter?.orderId?.toString() === concOrder._id.toString() && !rest[1]) {
+        concPayFindCalls++;
+        if (concPayFindCalls === 2) {
+          // Original cancel is now after Order=CANCELLED (PENDING op persisted) and before createInternalRefund()
+          return (async () => {
+            hitBarrier();
+            await barrierReleased;
+            return origPayFind19(filter, ...rest);
+          })();
+        }
+      }
+      return origPayFind19(filter, ...rest);
+    };
+    try {
+      const cancelPromise = cancelOrderWithRefund({
+        orderId: concOrder._id.toString(),
+        reason: 'Concurrent recovery race test',
+        source: 'CUSTOMER',
+        actorId: batchAUserId.toString(),
+        actorRole: 'CUSTOMER',
+      });
+      await barrierReached;
+      // Recovery worker runs concurrently while original cancel is paused before createInternalRefund()
+      await reconcilePendingCancellationOperations(concOrder._id.toString());
+      releaseBarrier();
+      await cancelPromise;
+    } finally {
+      (InventoryAllocationService as any).restoreCancelledOrderInventory = origRestore19;
+      (Payment as any).findOne = origPayFind19;
+    }
+    const concRefunds = await Refund.find({ orderId: concOrder._id });
+    const concOrderFinal = await Order.findById(concOrder._id);
+    const concOpFinal = concOrderFinal?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${concOrder._id}`
+    );
+    check(
+      concRefunds.length === 1 &&
+        gatewayCalls19 === 1 &&
+        concRefunds[0].amount === 500 &&
+        concRefunds[0].accountingSettlementStatus === 'FAILED' &&
+        Boolean(concRefunds[0].accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED')) &&
+        concOpFinal?.status === 'COMPLETED' &&
+        concOpFinal?.inventoryRestored === true,
+      'T6.19: Concurrent recovery and cancellation yield 1 refund, 1 gateway call, preserved FAILED accounting, and COMPLETED op',
+      `refunds=${concRefunds.length}, gw=${gatewayCalls19}, amt=${concRefunds[0]?.amount}, acct=${concRefunds[0]?.accountingSettlementStatus}, opStatus=${concOpFinal?.status}, invRestored=${concOpFinal?.inventoryRestored}`
+    );
+
   } finally {
     razorpayProvider.createRefund = origCreateRefund;
   }
