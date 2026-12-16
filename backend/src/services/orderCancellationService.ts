@@ -228,6 +228,7 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
 
   let refund: IRefund | null = null;
   let refundError: string | null = null;
+  let hasRemainingPaymentBalance = false;
 
   if (cancelledOrder.paymentStatus !== 'PAID') {
     await PaymentAttempt.updateMany(
@@ -285,8 +286,14 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
         refundError = 'A previous refund attempt is still pending and will be reconciled automatically.';
       }
 
+      const latestPayForBalance = refund ? await Payment.findOne({ orderId: cancelledOrder._id }) : payment;
+      if (latestPayForBalance) {
+        const targetRefundable = Math.min(cancelledOrder.total || 0, latestPayForBalance.amount);
+        hasRemainingPaymentBalance = (latestPayForBalance.refundedAmount || 0) < targetRefundable;
+      }
+
       if (refund) {
-        const paymentAfterRefund = await Payment.findOne({ orderId: cancelledOrder._id });
+        const paymentAfterRefund = latestPayForBalance;
         const isFullyRefunded =
           refund.status === 'PROCESSED' &&
           Boolean(paymentAfterRefund) &&
@@ -353,7 +360,10 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
 
   // Update the durable cancellationOperations entry recorded at status flip
   try {
-    const refundIsSettled = Boolean(refund?.status === 'PROCESSED' || cancelledOrder.paymentStatus !== 'PAID');
+    const refundIsSettled = Boolean(
+      cancelledOrder.paymentStatus !== 'PAID' ||
+      (refund?.status === 'PROCESSED' && !hasRemainingPaymentBalance)
+    );
     const isOpComplete = !inventoryError && refundIsSettled;
     const opStatus: 'COMPLETED' | 'PENDING' | 'FAILED' = isOpComplete ? 'COMPLETED' : 'PENDING';
 
@@ -1839,14 +1849,16 @@ export async function reconcilePendingCancellationOperations(
         // Automatic retry of FAILED cancel refund up to 3 attempts with audit trail
         let effectiveRefundAmount = op.refundAmount;
         let hasPendingPaymentReservation = false;
+        let currentRemainingRefundable = 0;
         if (order.paymentStatus === 'PAID') {
           const paymentDoc = await Payment.findOne({ orderId: order._id });
-          const currentRemainingRefundable = paymentDoc
-            ? Math.max(0, paymentDoc.amount - (paymentDoc.refundedAmount || 0) - (paymentDoc.pendingRefundAmount || 0))
+          const totalRefundableTarget = paymentDoc ? Math.min(order.total || 0, paymentDoc.amount) : 0;
+          currentRemainingRefundable = paymentDoc
+            ? Math.max(0, totalRefundableTarget - (paymentDoc.refundedAmount || 0) - (paymentDoc.pendingRefundAmount || 0))
             : 0;
           hasPendingPaymentReservation = Boolean(paymentDoc && (paymentDoc.pendingRefundAmount || 0) > 0);
           if (op.fullyCancelled && effectiveRefundAmount <= 0 && !refundDoc && currentRemainingRefundable > 0) {
-            effectiveRefundAmount = Math.min(order.total || 0, currentRemainingRefundable);
+            effectiveRefundAmount = currentRemainingRefundable;
             await Order.updateOne(
               { _id: order._id, 'cancellationOperations.operationId': op.operationId },
               { $set: { 'cancellationOperations.$.refundAmount': effectiveRefundAmount } }
@@ -1883,6 +1895,44 @@ export async function reconcilePendingCancellationOperations(
             });
           } catch (retryErr: unknown) {
             console.error(`[RECOVERY] Failed to retry refund for cancellation operation ${op.operationId}:`, retryErr);
+          }
+        } else if (
+          op.fullyCancelled &&
+          refundDoc?.status === 'PROCESSED' &&
+          order.paymentStatus === 'PAID' &&
+          currentRemainingRefundable > 0
+        ) {
+          // A prior independent pending refund failed/released its reservation after the initial
+          // cancellation refund settled. Issue a deterministic residual refund without reusing op.operationId.
+          try {
+            const payForResidual = await Payment.findOne({ orderId: order._id });
+            const settledPaise = Math.round((payForResidual?.refundedAmount || 0) * 100);
+            const residualPaise = Math.round(currentRemainingRefundable * 100);
+            const residualOpId = `${op.operationId}_res_${settledPaise}_${residualPaise}`;
+            const opMissingInvoice =
+              Boolean(op.reason?.includes('[INVOICE_OBLIGATION_REQUIRED]')) &&
+              !(await Invoice.exists({ orderId: order._id }));
+            const residualRefund = await createInternalRefund({
+              orderId: order._id.toString(),
+              operationId: residualOpId,
+              amount: currentRemainingRefundable,
+              reason: `Residual Cancellation Refund Recovery: ${op.reason || ''}`,
+              actorId: (op.actorId || order.userId).toString(),
+              actorRole: op.source || 'SYSTEM',
+              missingInvoiceObligation: opMissingInvoice,
+            });
+            if (residualRefund.status === 'PROCESSED') {
+              const payAfterResidual = await Payment.findOne({ orderId: order._id });
+              if (payAfterResidual && (payAfterResidual.refundedAmount || 0) >= payAfterResidual.amount) {
+                await Order.updateOne(
+                  { _id: order._id, paymentStatus: 'PAID' },
+                  { $set: { paymentStatus: 'REFUNDED' } }
+                );
+                order.paymentStatus = 'REFUNDED';
+              }
+            }
+          } catch (residualErr: unknown) {
+            console.error(`[RECOVERY] Failed residual refund for cancellation operation ${op.operationId}:`, residualErr);
           }
         }
         if (refundDoc) {
@@ -1939,10 +1989,19 @@ export async function reconcilePendingCancellationOperations(
           );
         }
 
-        const refundSettled =
-          order.paymentStatus !== 'PAID' ||
-          (effectiveRefundAmount <= 0 && !hasPendingPaymentReservation) ||
-          (refundDoc && refundDoc.status === 'PROCESSED');
+        let refundSettled: boolean;
+        if (op.fullyCancelled && order.paymentStatus === 'PAID') {
+          const latestPayFinal = await Payment.findOne({ orderId: order._id });
+          const remainingTargetFinal = latestPayFinal
+            ? Math.max(0, Math.min(order.total || 0, latestPayFinal.amount) - (latestPayFinal.refundedAmount || 0))
+            : 0;
+          refundSettled = remainingTargetFinal <= 0;
+        } else {
+          refundSettled =
+            order.paymentStatus !== 'PAID' ||
+            (effectiveRefundAmount <= 0 && !hasPendingPaymentReservation) ||
+            Boolean(refundDoc && refundDoc.status === 'PROCESSED');
+        }
         const refundExhausted = refundDoc && refundDoc.status === 'FAILED' && (refundDoc.attemptNumber || 1) >= 3;
         const opFinalStatus: 'COMPLETED' | 'FAILED' | 'PENDING' =
           refundSettled

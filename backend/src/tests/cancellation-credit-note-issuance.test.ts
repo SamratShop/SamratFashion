@@ -1051,6 +1051,299 @@ async function run() {
       `midOp=${midOp20?.status}, finalOp=${finalOp20?.status}, recAmt=${recRefund20?.amount}, acct=${recRefund20?.accountingSettlementStatus}`
     );
 
+    // T6.21a: Partial pending refund (₹150 of ₹500): cancel processes ₹350 -> op stays PENDING ->
+    // ₹150 pending refund fails/releases -> concurrent recovery creates 1 residual ₹150 refund,
+    // preserves INVOICE_OBLIGATION_REQUIRED, settles payment=500, order=REFUNDED, op=COMPLETED.
+    const p21aOrder: any = await Order.create({
+      orderNumber: `ORD-CN-P21A-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const p21aPay: any = await Payment.create({
+      orderId: p21aOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 0,
+      pendingRefundAmount: 150,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_p21a_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: p21aPay._id,
+      orderId: p21aOrder._id,
+      razorpayOrderId: `order_p21a_${batchATs}`,
+      razorpayPaymentId: `pay_p21a_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    let gwCalls21a = 0;
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => {
+      gwCalls21a++;
+      return {
+        id: `rfnd_p21a_${batchATs}_${gwCalls21a}_${amountInPaise}`,
+        entity: 'refund',
+        amount: amountInPaise,
+        status: 'processed',
+      } as any;
+    };
+    const cancelRes21a = await cancelOrderWithRefund({
+      orderId: p21aOrder._id.toString(),
+      reason: 'Cancel with ₹150 pending refund active',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    const midOp21a = cancelRes21a.order.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${p21aOrder._id}`
+    );
+    // While ₹150 is still pending/UNKNOWN, recovery must keep op PENDING and not over-refund
+    await reconcilePendingCancellationOperations(p21aOrder._id.toString());
+    const stillPendOrd21a = await Order.findById(p21aOrder._id);
+    const stillPendOp21a = stillPendOrd21a?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${p21aOrder._id}`
+    );
+    // Now ₹150 pending refund fails & releases its reservation
+    await Payment.updateOne({ _id: p21aPay._id }, { $set: { pendingRefundAmount: 0 } });
+    let gwResCalls21a = 0;
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => {
+      gwResCalls21a++;
+      return {
+        id: `rfnd_p21a_res_${batchATs}_${gwResCalls21a}_${amountInPaise}`,
+        entity: 'refund',
+        amount: amountInPaise,
+        status: 'processed',
+      } as any;
+    };
+    await Promise.all([
+      reconcilePendingCancellationOperations(p21aOrder._id.toString()),
+      reconcilePendingCancellationOperations(p21aOrder._id.toString()),
+    ]);
+    // Repeat recovery run must be a strict no-op
+    await reconcilePendingCancellationOperations(p21aOrder._id.toString());
+    const finalOrd21a = await Order.findById(p21aOrder._id);
+    const finalPay21a = await Payment.findById(p21aPay._id);
+    const finalOp21a = finalOrd21a?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${p21aOrder._id}`
+    );
+    const refunds21a = await Refund.find({ orderId: p21aOrder._id }).sort({ createdAt: 1 });
+    check(
+      midOp21a?.status === 'PENDING' &&
+        stillPendOp21a?.status === 'PENDING' &&
+        gwCalls21a === 1 &&
+        gwResCalls21a === 1 &&
+        refunds21a.length === 2 &&
+        refunds21a[0].amount === 350 &&
+        refunds21a[1].amount === 150 &&
+        refunds21a[1].accountingSettlementStatus === 'FAILED' &&
+        finalPay21a?.refundedAmount === 500 &&
+        finalOrd21a?.paymentStatus === 'REFUNDED' &&
+        finalOp21a?.status === 'COMPLETED',
+      'T6.21a: Partial pending refund (₹150/₹500) release recovers residual ₹150 once under concurrent recovery',
+      `mid=${midOp21a?.status}, still=${stillPendOp21a?.status}, gw=${gwCalls21a}/${gwResCalls21a}, refs=${refunds21a.map(r => r.amount)}, acct1=${refunds21a[1]?.accountingSettlementStatus}, payRef=${finalPay21a?.refundedAmount}, ordPay=${finalOrd21a?.paymentStatus}, op=${finalOp21a?.status}`
+    );
+
+    // T6.21b: Existing ₹150 pending refund succeeds -> op transitions to COMPLETED with zero extra refunds
+    const p21bOrder: any = await Order.create({
+      orderNumber: `ORD-CN-P21B-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const p21bPay: any = await Payment.create({
+      orderId: p21bOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 0,
+      pendingRefundAmount: 150,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_p21b_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: p21bPay._id,
+      orderId: p21bOrder._id,
+      razorpayOrderId: `order_p21b_${batchATs}`,
+      razorpayPaymentId: `pay_p21b_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_p21b_${batchATs}_${amountInPaise}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    await cancelOrderWithRefund({
+      orderId: p21bOrder._id.toString(),
+      reason: 'Cancel then existing pending succeeds',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    // Simulate existing ₹150 pending refund succeeding
+    await Payment.updateOne(
+      { _id: p21bPay._id },
+      { $set: { pendingRefundAmount: 0, refundedAmount: 500, status: 'REFUNDED' } }
+    );
+    let gwCalls21b = 0;
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => {
+      gwCalls21b++;
+      return { id: `rfnd_unexpected_${gwCalls21b}`, entity: 'refund', amount: amountInPaise, status: 'processed' } as any;
+    };
+    await reconcilePendingCancellationOperations(p21bOrder._id.toString());
+    const finalOrd21b = await Order.findById(p21bOrder._id);
+    const finalOp21b = finalOrd21b?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${p21bOrder._id}`
+    );
+    check(
+      gwCalls21b === 0 && finalOp21b?.status === 'COMPLETED',
+      'T6.21b: Settling existing ₹150 pending refund completes operation with zero extra gateway refunds',
+      `gw=${gwCalls21b}, op=${finalOp21b?.status}`
+    );
+
+    // T6.21c: Multiple credit notes against same immutable invoice when residual ₹150 refund is recovered
+    const p21cProdId = new mongoose.Types.ObjectId();
+    const p21cVarId = new mongoose.Types.ObjectId();
+    const p21cOrder: any = await Order.create({
+      orderNumber: `ORD-CN-P21C-${batchATs}`,
+      userId: batchAUserId,
+      items: [{
+        productId: p21cProdId,
+        variantId: p21cVarId,
+        productName: 'Test Kurta',
+        productImage: '/og-image.jpg',
+        sku: `SKU-21C-${batchATs}`,
+        selectedColor: 'Navy',
+        selectedSize: 'M',
+        quantity: 1,
+        unitPrice: 500,
+        lineTotal: 500,
+      }],
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const p21cPay: any = await Payment.create({
+      orderId: p21cOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 0,
+      pendingRefundAmount: 150,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_p21c_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: p21cPay._id,
+      orderId: p21cOrder._id,
+      razorpayOrderId: `order_p21c_${batchATs}`,
+      razorpayPaymentId: `pay_p21c_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    const p21cInv = await Invoice.create({
+      invoiceNumber: `SF-INV-21C-${batchATs}`,
+      orderId: p21cOrder._id,
+      userId: batchAUserId,
+      orderNumber: p21cOrder.orderNumber,
+      status: InvoiceStatus.ISSUED,
+      issuedAt: new Date(),
+      customerSnapshot: { name: 'Test User', email: 'test21c@example.com' },
+      billingAddressSnapshot: { fullName: 'Test User', phone: '9876543210', addressLine1: 'Test Street', city: 'Delhi', state: 'Delhi', postalCode: '110001', country: 'India' },
+      shippingAddressSnapshot: { fullName: 'Test User', phone: '9876543210', addressLine1: 'Test Street', city: 'Delhi', state: 'Delhi', postalCode: '110001', country: 'India' },
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 500,
+      currency: 'INR',
+      paymentSnapshot: { provider: 'RAZORPAY', status: 'PAID', amount: 500, currency: 'INR' },
+      itemsSnapshot: [{
+        invoiceLineId: p21cOrder.items[0]._id.toString(),
+        productId: p21cProdId,
+        variantId: p21cVarId,
+        sku: `SKU-21C-${batchATs}`,
+        selectedColor: 'Navy',
+        selectedSize: 'M',
+        productName: 'Test Kurta',
+        quantity: 1,
+        unitPrice: 500,
+        lineTotal: 500,
+      }],
+    });
+    let gw21c = 0;
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => {
+      gw21c++;
+      return { id: `rfnd_p21c_${batchATs}_${gw21c}_${amountInPaise}`, entity: 'refund', amount: amountInPaise, status: 'processed' } as any;
+    };
+    await cancelOrderWithRefund({
+      orderId: p21cOrder._id.toString(),
+      reason: 'Cancel with invoice + partial pending',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    await Payment.updateOne({ _id: p21cPay._id }, { $set: { pendingRefundAmount: 0 } });
+    await reconcilePendingCancellationOperations(p21cOrder._id.toString());
+    const cns21c = await CreditNote.find({ invoiceId: p21cInv._id, status: 'ISSUED' }).sort({ createdAt: 1 });
+    const reloadedInv21c = await Invoice.findById(p21cInv._id);
+    const cnSum21c = cns21c.reduce((s: number, c: any) => s + (c.totalRefundAmount || 0), 0);
+    check(
+      cns21c.length === 2 &&
+        cnSum21c === 500 &&
+        reloadedInv21c?.total === 500,
+      'T6.21c: Residual recovery issues second idempotent credit note (₹350 + ₹150 = ₹500) preserving immutable invoice',
+      `cnCount=${cns21c.length}, cnSum=${cnSum21c}, invTotal=${reloadedInv21c?.total}`
+    );
+
   } finally {
     razorpayProvider.createRefund = origCreateRefund;
   }
