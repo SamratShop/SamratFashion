@@ -365,6 +365,189 @@ async function run() {
       `status=${reloadedDeliveredRef?.accountingSettlementStatus}, err=${missingInvErr}`
     );
 
+    // T6.13: CANCELLED order with prior partial-cancellation / fulfillment evidence and missing invoice -> FAILED
+    const previouslyConfirmedCancelledOrder: any = await Order.create({
+      orderNumber: `ORD-CN-PREVCONF-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      partiallyCancelled: true,
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const prevConfPay: any = await Payment.create({
+      orderId: previouslyConfirmedCancelledOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_prevconf_${batchATs}`,
+    });
+    const prevConfRef: any = await Refund.create({
+      orderId: previouslyConfirmedCancelledOrder._id,
+      paymentId: prevConfPay._id,
+      userId: batchAUserId,
+      initiatedBy: batchAUserId,
+      initiatedByRole: 'ADMIN',
+      amount: 500,
+      currency: 'INR',
+      status: 'PROCESSED',
+      accountingSettlementStatus: 'PENDING',
+      attemptNumber: 1,
+    });
+    const prevConfErr = await tryIssueCreditNotePostCommit(prevConfRef, 'Previously confirmed then cancelled without invoice');
+    const reloadedPrevConfRef = await Refund.findById(prevConfRef._id);
+    check(
+      Boolean(prevConfErr) && reloadedPrevConfRef?.accountingSettlementStatus === 'FAILED',
+      'T6.13: CANCELLED order with prior fulfillment/partial-cancel evidence and missing invoice marks FAILED',
+      `status=${reloadedPrevConfRef?.accountingSettlementStatus}, err=${prevConfErr}`
+    );
+
+    // T6.14: Paid & CONFIRMED order where invoice generation failed (no Shipment/Fulfillment),
+    // then fully cancelled (partiallyCancelled=false) -> Refund must mark accountingSettlementStatus=FAILED
+    const confFailInvOrder: any = await Order.create({
+      orderNumber: `ORD-CN-CONFFAIL-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const confFailInvPay: any = await Payment.create({
+      orderId: confFailInvOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_conffail_${batchATs}`,
+    });
+    const { PaymentAttempt } = await import('../models/PaymentAttempt');
+    await PaymentAttempt.create({
+      paymentId: confFailInvPay._id,
+      orderId: confFailInvOrder._id,
+      razorpayOrderId: `order_conffail_${batchATs}`,
+      razorpayPaymentId: `pay_conffail_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_conffail_${batchATs}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    const confCancelRes = await cancelOrderWithRefund({
+      orderId: confFailInvOrder._id.toString(),
+      reason: 'Customer cancelled after invoice failure',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    const confFailRefund = await Refund.findById(confCancelRes.refund?._id);
+    check(
+      confFailRefund?.status === 'PROCESSED' &&
+        confFailRefund?.accountingSettlementStatus === 'FAILED' &&
+        confCancelRes.order.partiallyCancelled === false,
+      'T6.14: Paid CONFIRMED order fully cancelled with missing invoice marks accountingSettlementStatus FAILED',
+      `refundStatus=${confFailRefund?.status}, accounting=${confFailRefund?.accountingSettlementStatus}, partiallyCancelled=${confCancelRes.order.partiallyCancelled}`
+    );
+
+    // T6.15: Fault injection — AuditLog.create() fails during cancellation of a CONFIRMED paid order
+    // without an invoice; accountingSettlementStatus must STILL be FAILED (never silently COMPLETED).
+    const { AuditLog } = await import('../models/AuditLog');
+    const origAuditCreate = AuditLog.create.bind(AuditLog);
+    (AuditLog as any).create = (doc: any, ...rest: any[]) => {
+      if (doc?.action === 'INVOICE_OBLIGATION_MISSING_AT_CANCEL' || doc?.action === 'INVOICE_ISSUANCE_FAILED') {
+        return Promise.reject(new Error('Simulated AuditLog write failure'));
+      }
+      return origAuditCreate(doc, ...rest);
+    };
+    try {
+      const auditFailOrder: any = await Order.create({
+        orderNumber: `ORD-CN-AUDITFAIL-${batchATs}`,
+        userId: batchAUserId,
+        items: [],
+        subtotal: 500,
+        total: 500,
+        currency: 'INR',
+        status: 'CONFIRMED',
+        paymentStatus: 'PAID',
+        shippingAddress: {
+          fullName: 'Test User',
+          phone: '9876543210',
+          addressLine1: 'Test Street',
+          city: 'Delhi',
+          state: 'Delhi',
+          postalCode: '110001',
+          country: 'India',
+        },
+      });
+      const auditFailPay: any = await Payment.create({
+        orderId: auditFailOrder._id,
+        userId: batchAUserId,
+        amount: 500,
+        currency: 'INR',
+        status: 'CAPTURED',
+        provider: 'RAZORPAY',
+        razorpayPaymentId: `pay_auditfail_${batchATs}`,
+      });
+      await PaymentAttempt.create({
+        paymentId: auditFailPay._id,
+        orderId: auditFailOrder._id,
+        razorpayOrderId: `order_auditfail_${batchATs}`,
+        razorpayPaymentId: `pay_auditfail_${batchATs}`,
+        amount: 500,
+        currency: 'INR',
+        status: 'CAPTURED',
+      });
+      razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+        id: `rfnd_auditfail_${batchATs}`,
+        entity: 'refund',
+        amount: amountInPaise,
+        status: 'processed',
+      } as any);
+      const auditFailCancelRes = await cancelOrderWithRefund({
+        orderId: auditFailOrder._id.toString(),
+        reason: 'AuditLog failure fault injection',
+        source: 'CUSTOMER',
+        actorId: batchAUserId.toString(),
+        actorRole: 'CUSTOMER',
+      });
+      const auditFailRefund = await Refund.findById(auditFailCancelRes.refund?._id);
+      check(
+        auditFailRefund?.status === 'PROCESSED' && auditFailRefund?.accountingSettlementStatus === 'FAILED',
+        'T6.15: AuditLog.create failure on CONFIRMED order cancel still marks accountingSettlementStatus FAILED',
+        `refundStatus=${auditFailRefund?.status}, accounting=${auditFailRefund?.accountingSettlementStatus}`
+      );
+    } finally {
+      (AuditLog as any).create = origAuditCreate;
+    }
+
   } finally {
     razorpayProvider.createRefund = origCreateRefund;
   }

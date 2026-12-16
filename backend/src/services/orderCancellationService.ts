@@ -220,6 +220,21 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
         : cancelledOrder.total;
       const refundAmount = Math.min(cancelledOrder.total, remainingRefundable);
 
+      const missingInvoiceObligation =
+        ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) &&
+        !(await Invoice.exists({ orderId: cancelledOrder._id }));
+
+      if (missingInvoiceObligation) {
+        await AuditLog.create({
+          actorId: auditActorId,
+          actorRole: actorRole || source,
+          action: 'INVOICE_OBLIGATION_MISSING_AT_CANCEL',
+          entityType: 'ORDER',
+          entityId: cancelledOrder._id,
+          metadata: { priorStatus: order.status },
+        }).catch(() => {});
+      }
+
       if (refundAmount > 0) {
         refund = await createInternalRefund({
           orderId: cancelledOrder._id.toString(),
@@ -228,6 +243,7 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
           actorId: actorId || cancelledOrder.userId.toString(),
           actorRole: actorRole || source,
           offlineRefundDetails: input.offlineRefundDetails,
+          missingInvoiceObligation,
         });
       } else if (payment && (payment.pendingRefundAmount || 0) > 0) {
         refundError = 'A previous refund attempt is still pending and will be reconciled automatically.';

@@ -5,6 +5,7 @@ import { Payment } from '../../models/Payment';
 import { PaymentAttempt } from '../../models/PaymentAttempt';
 import { Refund } from '../../models/Refund';
 import { DuplicateCaptureRefund } from '../../models/DuplicateCaptureRefund';
+import { AuditLog } from '../../models/AuditLog';
 import { createInternalRefund, registerPostCommitHook } from './refundService';
 import { razorpayProvider } from './RazorpayProvider';
 import { InventoryAllocationService } from '../inventory/inventoryAllocationService';
@@ -46,6 +47,14 @@ const scheduleInvoiceIssuance = (
       await getOrCreateInvoiceForOrder(orderId.toString());
     } catch (err) {
       console.error(`[PAYMENT PROCESSOR] Failed to issue invoice for order ${orderId}:`, err);
+      await AuditLog.create({
+        actorId: orderId,
+        actorRole: 'SYSTEM',
+        action: 'INVOICE_ISSUANCE_FAILED',
+        entityType: 'ORDER',
+        entityId: orderId,
+        metadata: { error: err instanceof Error ? err.message : String(err) },
+      }).catch(() => {});
     }
   };
 
