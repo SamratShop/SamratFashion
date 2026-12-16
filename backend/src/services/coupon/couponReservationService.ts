@@ -348,36 +348,16 @@ export async function reserveCouponForOrder(
     return executeReservationCore(params, undefined);
   }
 
-  let managedSession: mongoose.ClientSession | null = null;
+  const managedSession = await mongoose.startSession();
   try {
-    managedSession = await mongoose.startSession();
-    managedSession.startTransaction();
-  } catch {
-    if (managedSession) {
-      await managedSession.endSession().catch(() => {});
-      managedSession = null;
-    }
+    let result!: CouponReservationResult;
+    await managedSession.withTransaction(async () => {
+      result = await executeReservationCore(params, managedSession);
+    });
+    return result;
+  } finally {
+    await managedSession.endSession().catch(() => {});
   }
-
-  if (managedSession) {
-    try {
-      const result = await executeReservationCore(params, managedSession);
-      await managedSession.commitTransaction();
-      return result;
-    } catch (err: unknown) {
-      try {
-        await managedSession.abortTransaction();
-      } catch {
-        // Abort failed
-      }
-      throw err;
-    } finally {
-      await managedSession.endSession().catch(() => {});
-    }
-  }
-
-  // Fallback for standalone/un-transactional environments
-  return executeReservationCore(params, undefined);
 }
 
 /**
