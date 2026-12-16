@@ -869,6 +869,7 @@ async function runTests() {
       issuedAt: new Date(),
       itemsSnapshot: [
         {
+          invoiceLineId: `line_rto_${Date.now()}`,
           productId: testProd._id,
           productName: testProd.name,
           productImage: '/placeholder.png',
@@ -1255,7 +1256,7 @@ async function runTests() {
           createShipment as any,
           {
             params: { id: e5Order._id.toString() },
-            headers: { 'idempotency-key': 'ship-key-1' },
+            headers: { 'idempotency-key': `ship-key-1-${Date.now()}` },
             body: { mode: 'PROVIDER' },
             user: { id: adminId.toString(), role: 'ADMIN' },
           },
@@ -1265,7 +1266,7 @@ async function runTests() {
           createShipment as any,
           {
             params: { id: e5Order._id.toString() },
-            headers: { 'idempotency-key': 'ship-key-2' },
+            headers: { 'idempotency-key': `ship-key-2-${Date.now()}` },
             body: { mode: 'PROVIDER' },
             user: { id: adminId.toString(), role: 'ADMIN' },
           },

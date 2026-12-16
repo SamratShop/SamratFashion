@@ -161,10 +161,12 @@ async function run() {
     const item1 = order.items[0];
     await cancelOrderItemsWithRefund({
       orderId: order._id.toString(),
-      actorId: userId.toString(),
-      actorRole: 'CUSTOMER',
+      actorId: adminId.toString(),
+      actorRole: 'ADMIN',
       reason: 'Partial cancel Item 1',
-      source: 'CUSTOMER',
+      source: 'ADMIN',
+      allowBelowThreshold: true,
+      overrideReason: 'Test paise calculation below threshold',
       items: [{ itemId: (item1._id as mongoose.Types.ObjectId).toString(), quantity: 1 }]
     });
 

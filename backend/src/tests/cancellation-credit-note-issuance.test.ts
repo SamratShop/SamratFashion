@@ -20,6 +20,8 @@ import { Payment } from '../models/Payment';
 import { PaymentAttempt } from '../models/PaymentAttempt';
 import { Invoice, InvoiceStatus } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
+import { Refund } from '../models/Refund';
+import { tryIssueCreditNotePostCommit } from '../services/payment/refundService';
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
 
 let passed = 0;
@@ -260,6 +262,107 @@ async function run() {
         partialThenFullNotes.reduce((sum, note) => sum + note.items.reduce((qty, item) => qty + item.quantity, 0), 0) === 2 &&
         partialThenFullNotes.reduce((sum, note) => sum + note.totalRefundAmount, 0) === 4000,
       'T6.10: Full cancellation after partial uses only remaining eligible invoice quantity and amount'
+    );
+
+    // T6.11: Processed refund on CANCELLED order with no invoice -> accountingSettlementStatus becomes COMPLETED
+    const batchATs = Date.now();
+    const batchAUserId = new mongoose.Types.ObjectId();
+    const cancelledNoInvOrder: any = await Order.create({
+      orderNumber: `ORD-CN-NOINV-CXL-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CANCELLED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const cancelledNoInvPay: any = await Payment.create({
+      orderId: cancelledNoInvOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_noinv_cxl_${batchATs}`,
+    });
+    const cancelledNoInvRef: any = await Refund.create({
+      orderId: cancelledNoInvOrder._id,
+      paymentId: cancelledNoInvPay._id,
+      userId: batchAUserId,
+      initiatedBy: batchAUserId,
+      initiatedByRole: 'ADMIN',
+      amount: 500,
+      currency: 'INR',
+      status: 'PROCESSED',
+      accountingSettlementStatus: 'PENDING',
+      attemptNumber: 1,
+    });
+    await tryIssueCreditNotePostCommit(cancelledNoInvRef, 'Cancelled before invoice');
+    const reloadedCancelledRef = await Refund.findById(cancelledNoInvRef._id);
+    check(
+      reloadedCancelledRef?.accountingSettlementStatus === 'COMPLETED',
+      'T6.11: Processed refund on CANCELLED order without invoice settles to COMPLETED',
+      `status=${reloadedCancelledRef?.accountingSettlementStatus}`
+    );
+
+    // T6.12: Processed refund on DELIVERED order with missing invoice -> FAILED (never silently COMPLETED)
+    const deliveredMissingInvOrder: any = await Order.create({
+      orderNumber: `ORD-CN-NOINV-DEL-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'DELIVERED',
+      paymentStatus: 'PAID',
+      deliveredAt: new Date(),
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const deliveredMissingInvPay: any = await Payment.create({
+      orderId: deliveredMissingInvOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_noinv_del_${batchATs}`,
+    });
+    const deliveredMissingInvRef: any = await Refund.create({
+      orderId: deliveredMissingInvOrder._id,
+      paymentId: deliveredMissingInvPay._id,
+      userId: batchAUserId,
+      initiatedBy: batchAUserId,
+      initiatedByRole: 'ADMIN',
+      amount: 500,
+      currency: 'INR',
+      status: 'PROCESSED',
+      accountingSettlementStatus: 'PENDING',
+      attemptNumber: 1,
+    });
+    const missingInvErr = await tryIssueCreditNotePostCommit(deliveredMissingInvRef, 'Missing invoice check');
+    const reloadedDeliveredRef = await Refund.findById(deliveredMissingInvRef._id);
+    check(
+      Boolean(missingInvErr) && reloadedDeliveredRef?.accountingSettlementStatus === 'FAILED',
+      'T6.12: Processed refund on DELIVERED order with missing invoice marks FAILED instead of COMPLETED',
+      `status=${reloadedDeliveredRef?.accountingSettlementStatus}, err=${missingInvErr}`
     );
 
   } finally {

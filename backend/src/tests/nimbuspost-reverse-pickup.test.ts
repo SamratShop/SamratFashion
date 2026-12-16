@@ -78,6 +78,7 @@ async function runTests() {
   console.log("║     NimbusPost V2 — Reverse Pickup & Returns Integration Suite       ║");
   console.log("╚══════════════════════════════════════════════════════════════════════╝\n");
 
+  process.env.ALLOW_PAYMENT_MOCK = "true";
   const origKey = process.env.NIMBUSPOST_API_KEY;
   const origSecret = process.env.NIMBUSPOST_API_SECRET;
   const origOriginPin = process.env.ORIGIN_POSTAL_CODE;
@@ -139,7 +140,7 @@ async function runTests() {
         productImage: "https://example.com/kurta.jpg",
         selectedSize: "L",
         selectedColor: "BLUE",
-        quantity: 1,
+        quantity: 4,
         unitPrice: 1999,
         lineTotal: 1999,
         sku: "KUR-L-BLU"

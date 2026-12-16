@@ -62,12 +62,12 @@ async function runTests() {
   };
 
   try {
-    // Clean test collections before running
-    await Order.deleteMany({ orderNumber: /^DASH-TEST-/ });
+    // Clean test collections before running (isolate from prior suites in shared test DB)
+    await Order.deleteMany({});
     await Product.deleteMany({ name: /^DashLowStockProd/ });
     await WebhookEvent.deleteMany({ eventId: /^dash_evt_/ });
     await NotificationLog.deleteMany({ recipientEmail: /^dash_notif_/ });
-    await ReturnRequest.deleteMany({ customerNote: /^DASH-RET-/ });
+    await ReturnRequest.deleteMany({});
     await User.deleteMany({ email: /^dash_test_.*@example\.com$/ });
     await Role.deleteMany({ name: /^DASH_TEST_ROLE_/ });
 

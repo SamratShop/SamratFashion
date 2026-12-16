@@ -1958,7 +1958,14 @@ export async function tryIssueCreditNotePostCommit(
     const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
     const cn = await issueCreditNoteForProcessedRefund(refund, reason || refund.reason || `Refund ${refund._id}`);
     if (!cn) {
-      return undefined;
+      const order = await Order.findById(refund.orderId).select('status deliveredAt').lean();
+      const fulfilledStatuses = new Set(['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED']);
+      if (!order) {
+        throw new Error(`Order ${refund.orderId} not found when checking credit note obligation`);
+      }
+      if (fulfilledStatuses.has(order.status) || Boolean(order.deliveredAt)) {
+        throw new Error(`Invoice missing for ${order.status} order ${refund.orderId}; cannot mark accounting settlement COMPLETED without credit note`);
+      }
     }
     try {
       await Refund.updateOne(

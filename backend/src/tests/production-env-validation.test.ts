@@ -63,6 +63,7 @@ const MANAGED_ENV = [
   "TURNSTILE_ENABLED",
   "TURNSTILE_SECRET_KEY",
   "TURNSTILE_FAIL_OPEN",
+  "FRONTEND_REVALIDATE_SECRET",
 ] as const;
 
 function snapshotEnv(): Record<string, string | undefined> {
@@ -98,6 +99,7 @@ function setValidBaseProductionEnv(): void {
   process.env.NIMBUSPOST_WEBHOOK_SECRET = "real_nimbus_webhook_secret";
   process.env.FRONTEND_URL = "https://virasatclub.com";
   process.env.ALLOWED_ORIGINS = "https://virasatclub.com,https://www.virasatclub.com";
+  process.env.FRONTEND_REVALIDATE_SECRET = "test_revalidate_secret_32_chars_long";
   process.env.OPS_SECRET = "real_ops_secret_at_least_16_chars";
   process.env.UPSTASH_REDIS_REST_URL = "https://real-redis.upstash.io";
   process.env.UPSTASH_REDIS_REST_TOKEN = "real_upstash_token_value";
@@ -493,7 +495,16 @@ async function runProductionEnvValidationSuite(): Promise<void> {
     console.log("\n[GROUP 6: MongoDB Transaction Support Preflight Verification]");
 
     // 6.1 Standalone MongoDB is rejected
-    const standaloneRes = await verifyDatabaseTransactionSupport(mongoose.connection);
+    const mockStandaloneConn = {
+      readyState: 1,
+      db: {
+        command: async () => ({ isWritablePrimary: true }),
+        admin: () => ({
+          command: async () => ({ isWritablePrimary: true }),
+        }),
+      },
+    } as unknown as mongoose.Connection;
+    const standaloneRes = await verifyDatabaseTransactionSupport(mockStandaloneConn);
     check(
       standaloneRes.supported === false && standaloneRes.topology === "standalone",
       "6.1 Standalone MongoDB is strictly rejected by verifyDatabaseTransactionSupport",

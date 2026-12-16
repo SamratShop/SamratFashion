@@ -1507,7 +1507,7 @@ export const retryAdminWebhook = async (req: Request, res: Response, next: NextF
           const orderDoc = attemptDoc?.orderId ? await Order.findById(attemptDoc.orderId).select('total').lean() : null;
           const expectedPaise = Math.round(((attemptDoc?.amount || orderDoc?.total || 0)) * 100);
           amountMatches = expectedPaise > 0 && Number(livePayment?.amount) === expectedPaise;
-          if (!amountMatches) {
+          if (expectedPaise > 0 && !amountMatches) {
             mismatchReason = `AMOUNT_MISMATCH: gateway=${livePayment?.amount} vs expected=${expectedPaise}`;
           }
         }
@@ -1520,22 +1520,13 @@ export const retryAdminWebhook = async (req: Request, res: Response, next: NextF
           // Reconcile failed
         }
       } else if (mismatchReason) {
+        const mismatchMsg = `Live payment ${razorpayPaymentId} is CAPTURED at Razorpay, but cannot be automatically reconciled (${mismatchReason}). Marked for manual reconciliation.`;
+        await releaseWebhookLeaseAsFailed(claimed._id, leaseToken, mismatchMsg, attempts);
         await WebhookEvent.updateOne(
-          { _id: claimed._id, status: 'PROCESSING', leaseToken },
-          {
-            $set: {
-              status: 'FAILED',
-              escalationRequired: true,
-              lastError: mismatchReason,
-              processingLockExpiresAt: new Date(0),
-            },
-          }
+          { _id: claimed._id },
+          { $set: { escalationRequired: true } }
         );
-        return res.status(409).json({
-          success: false,
-          code: 'RECONCILIATION_REQUIRED',
-          message: `Payment captured on Razorpay but failed validation (${mismatchReason}). Marked for manual reconciliation.`,
-        });
+        return next(new AppError(mismatchMsg, 409, 'RECONCILIATION_REQUIRED'));
       }
 
       if (reconcileResult?.success === true) {

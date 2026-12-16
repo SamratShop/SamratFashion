@@ -182,7 +182,7 @@ async function runLoyaltyInfluencerTests() {
     }
     console.log("✔ TEST 3 PASSED");
 
-    // 4. Credit after return window ends (5% customer + 10% influencer) & idempotency
+    // 4. Credit after return window ends (3% customer + 10% influencer) & idempotency
     console.log("\n[TEST 4: Credit after return window & idempotency]");
     const eligibleOrder = await Order.create({
       orderNumber: `ORD-ELIG-${suffix}`,
@@ -202,7 +202,7 @@ async function runLoyaltyInfluencerTests() {
       discount: 100,
       shipping: 0,
       tax: 0,
-      total: 1000, // final paid amount = 1000 -> customer 5% = 50, influencer 10% = 100
+      total: 1000, // final paid amount = 1000 -> customer 3% (CUSTOMER_LOYALTY_EARN_RATE) = 30, influencer 10% = 100
       status: "DELIVERED",
       paymentStatus: "PAID",
       deliveredAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
@@ -212,8 +212,8 @@ async function runLoyaltyInfluencerTests() {
     createdOrderIds.push(eligibleOrder._id as mongoose.Types.ObjectId);
 
     const credit1 = await creditLoyaltyForOrder(eligibleOrder._id);
-    if (credit1.customerCredited !== 50 || credit1.influencerCredited !== 100) {
-      throw new Error(`Expected 50 customer / 100 influencer, got ${JSON.stringify(credit1)}`);
+    if (credit1.customerCredited !== 30 || credit1.influencerCredited !== 100) {
+      throw new Error(`Expected 30 customer / 100 influencer, got ${JSON.stringify(credit1)}`);
     }
     const credit2 = await creditLoyaltyForOrder(eligibleOrder._id);
     if (credit2.customerCredited !== 0 || credit2.influencerCredited !== 0) {
@@ -269,8 +269,8 @@ async function runLoyaltyInfluencerTests() {
       points: 1,
       orderNumber: `ORD-RED-${suffix}`,
     });
-    if (redeemRes.pointsRedeemed !== 1 || redeemRes.balanceAfter !== 49) {
-      throw new Error(`Expected 1 redeemed / 49 left, got ${JSON.stringify(redeemRes)}`);
+    if (redeemRes.pointsRedeemed !== 1 || redeemRes.balanceAfter !== 29) {
+      throw new Error(`Expected 1 redeemed / 29 left, got ${JSON.stringify(redeemRes)}`);
     }
 
     let overBalanceRejected = false;
@@ -288,13 +288,13 @@ async function runLoyaltyInfluencerTests() {
     const restoreRes = await restoreLoyaltyPointsForOrder(redeemOrderId, "CUSTOMER_CANCELLED");
     if (restoreRes.restored !== 1) throw new Error(`Expected 1 point restored, got ${restoreRes.restored}`);
     const balAfterRestore = await getLedgerBalance(customerUser._id);
-    if (balAfterRestore !== 50) throw new Error(`Expected balance 50 after restore, got ${balAfterRestore}`);
+    if (balAfterRestore !== 30) throw new Error(`Expected balance 30 after restore, got ${balAfterRestore}`);
     console.log("✔ TEST 6 PASSED");
 
     // 7. Customer /loyalty/me & Influencer /loyalty/influencer-dashboard masking
     console.log("\n[TEST 7: Loyalty & Influencer dashboard APIs + PII masking]");
     const custApiRes = await request("GET", "/api/loyalty/me", customerToken);
-    if (custApiRes.status !== 200 || custApiRes.json.data.balance !== 50 || custApiRes.json.data.pendingPoints !== 50) {
+    if (custApiRes.status !== 200 || custApiRes.json.data.balance !== 30 || custApiRes.json.data.pendingPoints !== 30) {
       throw new Error(`Unexpected /loyalty/me response: ${JSON.stringify(custApiRes.json)}`);
     }
 

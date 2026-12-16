@@ -151,7 +151,7 @@ async function runAuthRateLimitTests(): Promise<void> {
       const res = await request(serverUrl, "POST", "/api/auth/register", {
         name: `Rate Limit Test ${attempt}`,
         email,
-        password: "StrongPassword123!",
+        password: "VirasatRate!2026#Kx9",
       });
       check(res.status === 201, `Registration ${attempt}/5 succeeds with HTTP 201`);
     }

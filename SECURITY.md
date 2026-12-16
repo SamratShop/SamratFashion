@@ -20,8 +20,8 @@ The system uses a dual-token pattern:
 
 ### Token Signing
 
-- **Access tokens** signed with `JWT_ACCESS_SECRET` (env variable, with hardcoded fallback `"fallback_access_secret"`)
-- **Refresh tokens** signed with a separate secret
+- **Access tokens** signed with `JWT_ACCESS_SECRET` (required environment variable — startup fails closed if missing; no fallback secret exists)
+- **Refresh tokens** signed with `JWT_REFRESH_SECRET` (required separate environment variable)
 - Refresh tokens are stored as **hashes** in the `Session` collection (not plaintext)
 - Sessions have TTL indexes — MongoDB auto-deletes expired documents
 - Sessions track `lastUsedAt`, `userAgent`, and `ip` for audit
@@ -186,23 +186,21 @@ cors({
 
 ---
 
-## Delhivery / Shipping Security
+## NimbusPost V2 / Shipping Security
 
 ### Credential Handling
 
-- **Never commit `DELHIVERY_API_TOKEN`** (or any Delhivery credential). Real values live only in untracked `.env` files (`.gitignore` excludes `.env` / `.env.*`).
-- **Never commit webhook secrets** (e.g., an application-level `DELHIVERY_WEBHOOK_SECRET` / `LOGISTICS_WEBHOOK_SECRET`).
-- **Never expose Delhivery API tokens to frontend JavaScript.** The token is used server-side only, as an `Authorization: Token <token>` header on Delhivery API calls.
-- **Delhivery API calls must happen server-side** — the frontend never calls Delhivery directly.
+- **Never commit `NIMBUSPOST_API_KEY`** (or any NimbusPost credential). Real values live only in untracked `.env` files (`.gitignore` excludes `.env` / `.env.*`).
+- **Never commit webhook secrets** (`NIMBUSPOST_WEBHOOK_SECRET` / `LOGISTICS_WEBHOOK_SECRET`).
+- **Never expose NimbusPost credentials to frontend JavaScript.** All NimbusPost V2 API calls happen server-side only.
 
 ### Environment Separation
 
-- Keep **staging** and **production** Delhivery credentials strictly separate. `DELHIVERY_ENV=sandbox` is an application-level label that maps to Delhivery's **staging** environment; it must not be used as a production flag. A staging token must never be used (or documented) as a production token.
+- Keep **staging** and **production** logistics credentials strictly separate. `ALLOW_LOGISTICS_MOCK=true` is strictly forbidden in `production` and `staging` environments (`env.ts` fails closed at startup).
 
 ### Webhook Security
 
-- **Validate webhook requests according to the actual mechanism implemented by the project.** The `POST /api/webhooks/logistics` handler verifies an HMAC-SHA256 digest over the raw request body against an **application-level** shared secret (`DELHIVERY_WEBHOOK_SECRET` or `LOGISTICS_WEBHOOK_SECRET`). This is an **application-level shared secret, not a secret supplied by Delhivery** — treat it accordingly and keep it out of version control.
-- The raw body is required for signature verification (`express.raw()` is mounted before `express.json()` for webhook routes).
+- **Validate webhook requests according to the actual mechanism implemented by the project.** The `POST /api/webhooks/logistics` handler verifies the configured webhook secret / HMAC-SHA256 digest over the raw request body (`express.raw()` is mounted before `express.json()` for webhook routes).
 - **Never trust webhook payloads blindly** — always validate the signature, and handle malformed/incomplete payloads (e.g., missing AWB/status) as errors.
 - **Validate the AWB/order relationship before updating an order** — a webhook should only update the shipment that matches the provided AWB, and order status should be synchronized only for that matched shipment.
 - **Make webhook processing idempotent** — events are deduplicated by the unique `LogisticsEventLog.providerEventId` index, so duplicates are ignored.
@@ -223,7 +221,7 @@ cors({
 
 ### Transport
 
-- **Use HTTPS in production** for all traffic, including Delhivery API communication and the logistics webhook endpoint. (Like the rest of the app, HTTPS is typically terminated at a reverse proxy.)
+- **Use HTTPS in production** for all traffic, including NimbusPost API communication and the logistics webhook endpoint. (Terminated at Render / Netlify edge.)
 
 ---
 
@@ -250,12 +248,12 @@ cors({
 
 ---
 
-## Known Security Considerations
+## Production Security Controls Implemented
 
-1. **JWT secret fallback:** `JWT_ACCESS_SECRET` has a hardcoded fallback `"fallback_access_secret"` — must be overridden in production
-2. **Session invalidation:** Refresh tokens are individually revoked on logout. No global "logout all devices" feature exists yet.
-3. **Email service:** Currently uses console logging (dev mode). Production should use a real email service with TLS.
-4. **HTTPS:** Not enforced at the application level — must be handled by reverse proxy (nginx, etc.) in production.
-5. **MongoDB authentication:** Local development uses unauthenticated MongoDB. Production must enable authentication and TLS.
-6. **File uploads:** Product images are referenced as URLs. No built-in upload validation — assume trusted sources or add validation before production.
-7. **Rate limiting:** Only applied to auth routes. Consider adding rate limiting to other sensitive endpoints (order creation, payment) in production.
+1. **JWT secret enforcement:** `env.ts` requires `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` at startup (no fallback secret).
+2. **Session invalidation & logout-all:** `tokenVersion` revocation and `/api/auth/logout-all` / `/api/auth/sessions/revoke-others` invalidate active sessions across devices.
+3. **Email service:** Production enforces `EMAIL_PROVIDER` (`brevo`, `smtp`, or `resend`) and forbids `console` / `ALLOW_EMAIL_MOCK=true`.
+4. **HTTPS & Origin CSRF:** `cookieOriginGuard` enforces strict `Origin`/`Referer` validation in production; Netlify & Render terminate TLS with HSTS.
+5. **MongoDB topology & auth:** `verifyDatabaseTransactionSupport` enforces a replica set (MongoDB Atlas) with TLS and authentication in production.
+6. **File uploads:** `uploadController.ts` enforces RBAC, magic-byte inspection, 10MB size limits, and `DOMPurify` SVG sanitization before R2/Cloudinary storage.
+7. **Rate limiting:** `rateLimiters.ts` protects auth, order creation, payment, refund, and upload endpoints (backed by Upstash Redis in production).

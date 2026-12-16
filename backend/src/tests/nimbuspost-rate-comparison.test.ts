@@ -936,11 +936,19 @@ async function runTests() {
     console.log("\n--- Section 7: Regression Checks & Non-Interference ---");
 
     // 7.1 Delhivery provider continues to work
+    const origDelhiveryToken = process.env.DELHIVERY_API_TOKEN;
+    process.env.DELHIVERY_API_TOKEN = process.env.DELHIVERY_API_TOKEN || "test_delhivery_token";
     const delhiveryProvider = logisticsService.getProvider("delhivery");
+    if (origDelhiveryToken === undefined) delete process.env.DELHIVERY_API_TOKEN;
+    else process.env.DELHIVERY_API_TOKEN = origDelhiveryToken;
     check(delhiveryProvider.name === "delhivery", "7.1 Delhivery provider remains registered and unchanged");
 
     // 7.2 Mock provider continues to work
+    const origAllowLogMock = process.env.ALLOW_LOGISTICS_MOCK;
+    process.env.ALLOW_LOGISTICS_MOCK = "true";
     const mockProvider = logisticsService.getProvider("mock");
+    if (origAllowLogMock === undefined) delete process.env.ALLOW_LOGISTICS_MOCK;
+    else process.env.ALLOW_LOGISTICS_MOCK = origAllowLogMock;
     check(mockProvider.name === "mock", "7.2 Mock provider remains registered and unchanged");
 
     // 7.4 Shipment booking through NimbusPost V2 POST /v2/shipments
