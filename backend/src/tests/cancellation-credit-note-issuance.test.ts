@@ -539,10 +539,16 @@ async function run() {
         actorRole: 'CUSTOMER',
       });
       const auditFailRefund = await Refund.findById(auditFailCancelRes.refund?._id);
+      if (auditFailRefund) {
+        await tryIssueCreditNotePostCommit(auditFailRefund, 'Simulated worker restart retry');
+      }
+      const reloadedAfterRestart = await Refund.findById(auditFailCancelRes.refund?._id);
       check(
-        auditFailRefund?.status === 'PROCESSED' && auditFailRefund?.accountingSettlementStatus === 'FAILED',
-        'T6.15: AuditLog.create failure on CONFIRMED order cancel still marks accountingSettlementStatus FAILED',
-        `refundStatus=${auditFailRefund?.status}, accounting=${auditFailRefund?.accountingSettlementStatus}`
+        reloadedAfterRestart?.status === 'PROCESSED' &&
+          reloadedAfterRestart?.accountingSettlementStatus === 'FAILED' &&
+          Boolean(reloadedAfterRestart?.accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED')),
+        'T6.15: AuditLog.create failure on CONFIRMED order cancel still marks accountingSettlementStatus FAILED across retries',
+        `refundStatus=${reloadedAfterRestart?.status}, accounting=${reloadedAfterRestart?.accountingSettlementStatus}, err=${reloadedAfterRestart?.accountingSettlementError}`
       );
     } finally {
       (AuditLog as any).create = origAuditCreate;

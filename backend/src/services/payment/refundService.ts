@@ -1985,7 +1985,7 @@ export async function tryIssueCreditNotePostCommit(
         Boolean(refund.accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED'))
       ) {
         throw new Error(
-          `Invoice missing for ${order.status} order ${refund.orderId} with fulfillment/active lifecycle evidence; cannot mark accounting settlement COMPLETED without credit note`
+          `INVOICE_OBLIGATION_REQUIRED: Invoice missing for ${order.status} order ${refund.orderId} with fulfillment/active lifecycle evidence; cannot mark accounting settlement COMPLETED without credit note`
         );
       }
     }
@@ -2003,7 +2003,12 @@ export async function tryIssueCreditNotePostCommit(
     }
     return undefined;
   } catch (cnErr: unknown) {
-    const errMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
+    const rawErrMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
+    const errMsg =
+      refund.accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED') &&
+      !rawErrMsg.includes('INVOICE_OBLIGATION_REQUIRED')
+        ? `INVOICE_OBLIGATION_REQUIRED: ${rawErrMsg}`
+        : rawErrMsg;
     try {
       await Refund.updateOne(
         { _id: refund._id, accountingSettlementStatus: { $ne: 'RECONCILIATION_REQUIRED' } },
