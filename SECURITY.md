@@ -216,7 +216,7 @@ cors({
 
 ### Logging & Error Handling
 
-- **Log useful API errors** (operation, status, message) but **never log authentication tokens or secrets** (e.g., Delhivery API token, webhook secret).
+- **Log useful API errors** (operation, status, message) but **never log authentication tokens or secrets** (e.g., NimbusPost API key/credentials, webhook secret).
 - **Redact sensitive information from logs** — do not log full webhook signatures, tokens, or credentials.
 
 ### Transport
