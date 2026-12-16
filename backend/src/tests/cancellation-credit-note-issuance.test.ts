@@ -554,6 +554,166 @@ async function run() {
       (AuditLog as any).create = origAuditCreate;
     }
 
+    // T6.16: Fault injection — crash right after Order is marked CANCELLED (before createInternalRefund()
+    // persists missingInvoiceObligation or AuditLog runs), then reconcilePendingCancellationOperations() recovers.
+    const { reconcilePendingCancellationOperations } = await import('../services/orderCancellationService');
+    const { InventoryAllocationService } = await import('../services/inventory/inventoryAllocationService');
+    const crashOrder: any = await Order.create({
+      orderNumber: `ORD-CN-CRASH-REC-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const crashPay: any = await Payment.create({
+      orderId: crashOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_crashrec_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: crashPay._id,
+      orderId: crashOrder._id,
+      razorpayOrderId: `order_crashrec_${batchATs}`,
+      razorpayPaymentId: `pay_crashrec_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    const origRestoreOrderInv = InventoryAllocationService.restoreCancelledOrderInventory;
+    let crashedOnce = false;
+    (InventoryAllocationService as any).restoreCancelledOrderInventory = async (...args: any[]) => {
+      if (!crashedOnce) {
+        crashedOnce = true;
+        throw new Error('SIMULATED_CRASH_BEFORE_CREATE_INTERNAL_REFUND');
+      }
+      return origRestoreOrderInv.apply(InventoryAllocationService, args as any);
+    };
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_crashrec_${batchATs}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    try {
+      const origPaymentFindOne = Payment.findOne.bind(Payment);
+      let paymentFindCalls = 0;
+      (Payment as any).findOne = (filter: any, ...rest: any[]) => {
+        if (filter?.orderId?.toString() === crashOrder._id.toString()) {
+          paymentFindCalls++;
+          if (paymentFindCalls === 2) {
+            return Promise.reject(new Error('SIMULATED_PROCESS_CRASH_BEFORE_CREATE_INTERNAL_REFUND'));
+          }
+        }
+        return origPaymentFindOne(filter, ...rest);
+      };
+      try {
+        await cancelOrderWithRefund({
+          orderId: crashOrder._id.toString(),
+          reason: 'Crash before createInternalRefund',
+          source: 'CUSTOMER',
+          actorId: batchAUserId.toString(),
+          actorRole: 'CUSTOMER',
+        });
+      } finally {
+        (Payment as any).findOne = origPaymentFindOne;
+      }
+      const refundsBeforeRecovery = await Refund.countDocuments({ orderId: crashOrder._id });
+      const recRes = await reconcilePendingCancellationOperations(crashOrder._id.toString());
+      const recoveredRefund = await Refund.findOne({ orderId: crashOrder._id });
+      check(
+        refundsBeforeRecovery === 0 &&
+          recRes.recoveredCount >= 1 &&
+          recoveredRefund?.status === 'PROCESSED' &&
+          recoveredRefund?.accountingSettlementStatus === 'FAILED' &&
+          Boolean(recoveredRefund?.accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED')),
+        'T6.16: Crash after Order=CANCELLED before createInternalRefund recovers with accountingSettlementStatus FAILED',
+        `before=${refundsBeforeRecovery}, rec=${recRes.recoveredCount}, status=${recoveredRefund?.status}, accounting=${recoveredRefund?.accountingSettlementStatus}`
+      );
+    } finally {
+      (InventoryAllocationService as any).restoreCancelledOrderInventory = origRestoreOrderInv;
+    }
+
+    // T6.17: User-supplied reason cannot inject [INVOICE_OBLIGATION_REQUIRED], and initial refundAmount
+    // accounts for prior partial refunds while concurrent recovery produces zero duplicate refunds.
+    const injOrder: any = await Order.create({
+      orderNumber: `ORD-CN-INJ-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'PENDING',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const injPay: any = await Payment.create({
+      orderId: injOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 200,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_inj_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: injPay._id,
+      orderId: injOrder._id,
+      razorpayOrderId: `order_inj_${batchATs}`,
+      razorpayPaymentId: `pay_inj_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_inj_${batchATs}_${amountInPaise}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    const injRes = await cancelOrderWithRefund({
+      orderId: injOrder._id.toString(),
+      reason: '[INVOICE_OBLIGATION_REQUIRED] user spoofed marker',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    const injRefund = await Refund.findById(injRes.refund?._id);
+    await reconcilePendingCancellationOperations(injOrder._id.toString());
+    const injRefundCount = await Refund.countDocuments({ orderId: injOrder._id });
+    check(
+      injRefund?.amount === 300 &&
+        injRefund?.accountingSettlementStatus === 'COMPLETED' &&
+        injRefundCount === 1 &&
+        !injRes.order.cancellationOperations?.[0]?.reason?.includes('[INVOICE_OBLIGATION_REQUIRED]'),
+      'T6.17: Spoofed marker stripped from reason, refundable amount=300, and zero duplicate refunds on recovery',
+      `amt=${injRefund?.amount}, accounting=${injRefund?.accountingSettlementStatus}, count=${injRefundCount}`
+    );
+
   } finally {
     razorpayProvider.createRefund = origCreateRefund;
   }

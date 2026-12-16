@@ -127,6 +127,44 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
   }
 
   const now = new Date();
+  const fullCancelOpId = `full_cancel_${order._id}`;
+  const missingInvoiceObligation =
+    order.paymentStatus === 'PAID' &&
+    ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) &&
+    !(await Invoice.exists({ orderId: order._id }));
+  const initialPayment =
+    order.paymentStatus === 'PAID' ? await Payment.findOne({ orderId: order._id }) : null;
+  const initialRemainingRefundable = initialPayment
+    ? Math.max(0, initialPayment.amount - (initialPayment.refundedAmount || 0) - (initialPayment.pendingRefundAmount || 0))
+    : (order.paymentStatus === 'PAID' ? (order.total || 0) : 0);
+  const initialRefundAmount =
+    order.paymentStatus === 'PAID'
+      ? Math.min(order.total || 0, initialRemainingRefundable)
+      : 0;
+  const sanitizedOpReason = (reason || '').replace(/\[INVOICE_OBLIGATION_REQUIRED\]/gi, '').trim();
+  const auditActorId = actorId ? new mongoose.Types.ObjectId(actorId) : order.userId;
+  const initialFullCancelOp: ICancellationOperation = {
+    operationId: fullCancelOpId,
+    itemIds: order.items.map((it: any) => it._id as mongoose.Types.ObjectId),
+    items: order.items.map((it: any) => ({
+      itemId: it._id as mongoose.Types.ObjectId,
+      productId: it.productId,
+      variantId: it.variantId,
+      quantity: it.quantity,
+      refundAmount: it.lineTotal,
+    })),
+    refundAmount: initialRefundAmount,
+    fullyCancelled: true,
+    source,
+    reason: missingInvoiceObligation ? `[INVOICE_OBLIGATION_REQUIRED] ${sanitizedOpReason}` : sanitizedOpReason,
+    actorId: auditActorId,
+    status: 'PENDING',
+    inventoryRestored: false,
+    creditNoteIssued: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+
   const updatedItems = order.items.map((it: any) => {
     const itemObj = typeof it?.toObject === 'function' ? it.toObject() : { ...it };
     itemObj.cancelledQuantity = itemObj.quantity;
@@ -136,8 +174,8 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
     return itemObj;
   });
 
-  // Atomically flip the status so two simultaneous cancel requests cannot both
-  // run the refund flow (and so the admin panel sees the cancellation immediately).
+  // Atomically flip the status and record the initial PENDING cancellation operation so
+  // even a crash before createInternalRefund() is recoverable with invoice obligation intact.
   const cancelledOrder = await Order.findOneAndUpdate(
     {
       _id: order._id,
@@ -151,6 +189,9 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
         cancellationSource: source,
         partiallyCancelled: false,
         items: updatedItems,
+      },
+      $push: {
+        cancellationOperations: initialFullCancelOp,
       },
     },
     { returnDocument: 'after', lean: false }
@@ -174,8 +215,6 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
     inventoryError = errorMessage(err);
     console.error(`[CANCEL] Inventory restore failed for order ${cancelledOrder._id}:`, err);
   }
-
-  const auditActorId = actorId ? new mongoose.Types.ObjectId(actorId) : cancelledOrder.userId;
 
   // Restore any loyalty points redeemed on this order (idempotent across paid/unpaid)
   if ((cancelledOrder.loyaltyPointsUsed || 0) > 0) {
@@ -220,10 +259,6 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
         : cancelledOrder.total;
       const refundAmount = Math.min(cancelledOrder.total, remainingRefundable);
 
-      const missingInvoiceObligation =
-        ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) &&
-        !(await Invoice.exists({ orderId: cancelledOrder._id }));
-
       if (missingInvoiceObligation) {
         await AuditLog.create({
           actorId: auditActorId,
@@ -238,6 +273,7 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
       if (refundAmount > 0) {
         refund = await createInternalRefund({
           orderId: cancelledOrder._id.toString(),
+          operationId: fullCancelOpId,
           amount: refundAmount,
           reason: `${source === 'CUSTOMER' ? 'Customer' : 'Admin'} Order Cancellation: ${reason}`,
           actorId: actorId || cancelledOrder.userId.toString(),
@@ -315,42 +351,24 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
   // Generate a formal Credit Note if an invoice was already issued and refund is PROCESSED.
   const creditNoteCreated = await issueFullCancelCreditNote(cancelledOrder, refund, reason);
 
-  // Record full cancellation as a durable cancellationOperations entry so failed inventory restores
-  // or unsettled refunds are swept and retried by reconcilePendingCancellationOperations()
+  // Update the durable cancellationOperations entry recorded at status flip
   try {
-    const fullCancelOpId = `full_cancel_${cancelledOrder._id}`;
     const refundIsSettled = Boolean(refund?.status === 'PROCESSED' || cancelledOrder.paymentStatus !== 'PAID');
     const isOpComplete = !inventoryError && refundIsSettled;
-    const opStatus: 'COMPLETED' | 'PENDING' | 'FAILED' = isOpComplete
-      ? 'COMPLETED'
-      : (refund?.status === 'FAILED' ? 'PENDING' : 'PENDING');
-
-    const fullCancelOp: ICancellationOperation = {
-      operationId: fullCancelOpId,
-      itemIds: cancelledOrder.items.map((it: any) => it._id as mongoose.Types.ObjectId),
-      items: cancelledOrder.items.map((it: any) => ({
-        itemId: it._id as mongoose.Types.ObjectId,
-        productId: it.productId,
-        variantId: it.variantId,
-        quantity: it.quantity,
-        refundAmount: it.lineTotal,
-      })),
-      refundAmount: refund ? refund.amount : (cancelledOrder.total || 0),
-      fullyCancelled: true,
-      source,
-      reason,
-      actorId: auditActorId,
-      refundId: refund?._id,
-      status: opStatus,
-      inventoryRestored: !inventoryError,
-      creditNoteIssued: creditNoteCreated,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const opStatus: 'COMPLETED' | 'PENDING' | 'FAILED' = isOpComplete ? 'COMPLETED' : 'PENDING';
 
     await Order.updateOne(
-      { _id: cancelledOrder._id, 'cancellationOperations.operationId': { $ne: fullCancelOpId } },
-      { $push: { cancellationOperations: fullCancelOp } }
+      { _id: cancelledOrder._id, 'cancellationOperations.operationId': fullCancelOpId },
+      {
+        $set: {
+          'cancellationOperations.$.refundAmount': refund ? refund.amount : (cancelledOrder.total || 0),
+          'cancellationOperations.$.refundId': refund?._id,
+          'cancellationOperations.$.status': opStatus,
+          'cancellationOperations.$.inventoryRestored': !inventoryError,
+          'cancellationOperations.$.creditNoteIssued': creditNoteCreated,
+          'cancellationOperations.$.updatedAt': new Date(),
+        },
+      }
     );
   } catch (opRecordErr) {
     console.error(`[CANCEL] Failed to record full cancellation operation for order ${cancelledOrder._id}:`, opRecordErr);
@@ -1811,6 +1829,9 @@ export async function reconcilePendingCancellationOperations(
         const canRetryFailed = refundDoc && refundDoc.status === 'FAILED' && (refundDoc.attemptNumber || 1) < 3;
         if ((!refundDoc || canRetryFailed) && order.paymentStatus === 'PAID' && op.refundAmount > 0) {
           try {
+            const opMissingInvoice =
+              Boolean(op.reason?.includes('[INVOICE_OBLIGATION_REQUIRED]')) &&
+              !(await Invoice.exists({ orderId: order._id }));
             refundDoc = await createInternalRefund({
               orderId: order._id.toString(),
               operationId: op.operationId,
@@ -1818,6 +1839,7 @@ export async function reconcilePendingCancellationOperations(
               reason: `Crash Recovery Refund Retry: ${op.reason || ''}`,
               actorId: (op.actorId || order.userId).toString(),
               actorRole: op.source || 'SYSTEM',
+              missingInvoiceObligation: opMissingInvoice,
             });
             await AuditLog.create({
               actorId: op.actorId || order.userId,

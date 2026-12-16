@@ -1961,11 +1961,14 @@ export async function tryIssueCreditNotePostCommit(
     const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
     const cn = await issueCreditNoteForProcessedRefund(refund, reason || refund.reason || `Refund ${refund._id}`);
     if (!cn) {
-      const order = await Order.findById(refund.orderId).select('status deliveredAt partiallyCancelled').lean();
+      const order = await Order.findById(refund.orderId).select('status deliveredAt partiallyCancelled cancellationOperations').lean();
       const fulfilledStatuses = new Set(['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED']);
       if (!order) {
         throw new Error(`Order ${refund.orderId} not found when checking credit note obligation`);
       }
+      const hasOpInvoiceObligation = (order.cancellationOperations || []).some(
+        (op: any) => typeof op?.reason === 'string' && op.reason.includes('[INVOICE_OBLIGATION_REQUIRED]')
+      );
       const [hasFulfillment, hasShipment, hasInvoiceObligationAudit] = await Promise.all([
         Fulfillment.exists({ orderId: refund.orderId }),
         Shipment.exists({ orderId: refund.orderId }),
@@ -1979,6 +1982,7 @@ export async function tryIssueCreditNotePostCommit(
         fulfilledStatuses.has(order.status) ||
         Boolean(order.deliveredAt) ||
         Boolean(order.partiallyCancelled) ||
+        hasOpInvoiceObligation ||
         Boolean(hasFulfillment) ||
         Boolean(hasShipment) ||
         Boolean(hasInvoiceObligationAudit) ||
