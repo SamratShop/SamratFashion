@@ -1837,8 +1837,24 @@ export async function reconcilePendingCancellationOperations(
           refundDoc = await reconcileUnknownRefund(refundDoc._id.toString());
         }
         // Automatic retry of FAILED cancel refund up to 3 attempts with audit trail
+        let effectiveRefundAmount = op.refundAmount;
+        let hasPendingPaymentReservation = false;
+        if (order.paymentStatus === 'PAID') {
+          const paymentDoc = await Payment.findOne({ orderId: order._id });
+          const currentRemainingRefundable = paymentDoc
+            ? Math.max(0, paymentDoc.amount - (paymentDoc.refundedAmount || 0) - (paymentDoc.pendingRefundAmount || 0))
+            : 0;
+          hasPendingPaymentReservation = Boolean(paymentDoc && (paymentDoc.pendingRefundAmount || 0) > 0);
+          if (op.fullyCancelled && effectiveRefundAmount <= 0 && !refundDoc && currentRemainingRefundable > 0) {
+            effectiveRefundAmount = Math.min(order.total || 0, currentRemainingRefundable);
+            await Order.updateOne(
+              { _id: order._id, 'cancellationOperations.operationId': op.operationId },
+              { $set: { 'cancellationOperations.$.refundAmount': effectiveRefundAmount } }
+            );
+          }
+        }
         const canRetryFailed = refundDoc && refundDoc.status === 'FAILED' && (refundDoc.attemptNumber || 1) < 3;
-        if ((!refundDoc || canRetryFailed) && order.paymentStatus === 'PAID' && op.refundAmount > 0) {
+        if ((!refundDoc || canRetryFailed) && order.paymentStatus === 'PAID' && effectiveRefundAmount > 0) {
           try {
             const opMissingInvoice =
               Boolean(op.reason?.includes('[INVOICE_OBLIGATION_REQUIRED]')) &&
@@ -1846,7 +1862,7 @@ export async function reconcilePendingCancellationOperations(
             refundDoc = await createInternalRefund({
               orderId: order._id.toString(),
               operationId: op.operationId,
-              amount: op.refundAmount,
+              amount: effectiveRefundAmount,
               reason: `Crash Recovery Refund Retry: ${op.reason || ''}`,
               actorId: (op.actorId || order.userId).toString(),
               actorRole: op.source || 'SYSTEM',
@@ -1923,7 +1939,10 @@ export async function reconcilePendingCancellationOperations(
           );
         }
 
-        const refundSettled = order.paymentStatus !== 'PAID' || op.refundAmount <= 0 || (refundDoc && refundDoc.status === 'PROCESSED');
+        const refundSettled =
+          order.paymentStatus !== 'PAID' ||
+          (effectiveRefundAmount <= 0 && !hasPendingPaymentReservation) ||
+          (refundDoc && refundDoc.status === 'PROCESSED');
         const refundExhausted = refundDoc && refundDoc.status === 'FAILED' && (refundDoc.attemptNumber || 1) >= 3;
         const opFinalStatus: 'COMPLETED' | 'FAILED' | 'PENDING' =
           refundSettled

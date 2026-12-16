@@ -973,6 +973,84 @@ async function run() {
       `refunds=${concRefunds.length}, gw=${gatewayCalls19}, amt=${concRefunds[0]?.amount}, acct=${concRefunds[0]?.accountingSettlementStatus}, opStatus=${concOpFinal?.status}, invRestored=${concOpFinal?.inventoryRestored}`
     );
 
+    // T6.20: Order cancelled while an existing PENDING refund holds full balance; when that PENDING
+    // refund fails/releases its reservation, cancellation recovery must NOT prematurely complete and
+    // must recover the ₹500 refundable balance.
+    const pendFailOrder: any = await Order.create({
+      orderNumber: `ORD-CN-PENDFAIL-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const pendFailPay: any = await Payment.create({
+      orderId: pendFailOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      refundedAmount: 0,
+      pendingRefundAmount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_pendfail_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: pendFailPay._id,
+      orderId: pendFailOrder._id,
+      razorpayOrderId: `order_pendfail_${batchATs}`,
+      razorpayPaymentId: `pay_pendfail_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    await cancelOrderWithRefund({
+      orderId: pendFailOrder._id.toString(),
+      reason: 'Cancelled while pending refund active',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    // While pendingRefundAmount=500 is still active, recovery must keep op status PENDING
+    await reconcilePendingCancellationOperations(pendFailOrder._id.toString());
+    const midOrd20 = await Order.findById(pendFailOrder._id);
+    const midOp20 = midOrd20?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${pendFailOrder._id}`
+    );
+    // Simulate the prior pending refund failing and releasing its reservation
+    await Payment.updateOne({ _id: pendFailPay._id }, { $set: { pendingRefundAmount: 0 } });
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_pendfail_${batchATs}_${amountInPaise}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    await reconcilePendingCancellationOperations(pendFailOrder._id.toString());
+    const finalOrd20 = await Order.findById(pendFailOrder._id);
+    const finalOp20 = finalOrd20?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${pendFailOrder._id}`
+    );
+    const recRefund20 = await Refund.findOne({ orderId: pendFailOrder._id });
+    check(
+      midOp20?.status === 'PENDING' &&
+        finalOp20?.status === 'COMPLETED' &&
+        recRefund20?.amount === 500 &&
+        recRefund20?.accountingSettlementStatus === 'FAILED',
+      'T6.20: Pending refund failure/release after full cancel recovers ₹500 instead of prematurely completing',
+      `midOp=${midOp20?.status}, finalOp=${finalOp20?.status}, recAmt=${recRefund20?.amount}, acct=${recRefund20?.accountingSettlementStatus}`
+    );
+
   } finally {
     razorpayProvider.createRefund = origCreateRefund;
   }
