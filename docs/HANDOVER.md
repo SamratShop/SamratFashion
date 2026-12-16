@@ -87,3 +87,40 @@ After all accounts are transferred, rotate every secret below and update **Rende
 - `BREVO_API_KEY` / `SMTP_PASS` / `RESEND_API_KEY`
 - `OPS_SECRET`, `FRONTEND_REVALIDATE_SECRET`, `DIGEST_CRON_SECRET`
 - `VAPID_PRIVATE_KEY` (if rotating web-push keys, update `VAPID_PUBLIC_KEY` and `NEXT_PUBLIC_VAPID_PUBLIC_KEY` together)
+
+---
+
+## 7. Admin User & Operations Guide
+
+- **Products, Variants & Inventory (`/admin/products`, `/admin/inventory`):** Create/edit products, manage per-variant SKUs, sizes, colors, pricing, and atomic stock adjustments.
+- **Orders & Cancellations (`/admin/orders`):** View prepaid Razorpay orders, cancel full orders or authorized partial items (`₹999` customer minimum-surviving-order threshold applies unless an admin supplies an explicit override reason).
+- **Payments & Reconciliation (`/admin/operations`, `/admin/orders`):** Inspect failed/escalated Razorpay webhooks, retry or resolve proven orphan webhooks, and clear reconciled payment mismatches.
+- **Shipments (`/admin/orders`):** Compare NimbusPost V2 courier quotes, book AWBs using a valid quote, and track status transitions (provider-managed AWB tracking cannot be manually overwritten).
+- **Returns & Exchanges (`/admin/returns`):** Review customer return/exchange requests, record QC outcomes, and trigger gateway or offline refunds (`UPI` / `BANK_TRANSFER` / `CASH`).
+- **Coupons & Loyalty (`/admin/coupons`, `/admin/settings`):** Configure coupon codes, global/per-customer usage limits, and loyalty earn settings (default customer earn rate: `3%`, `CUSTOMER_LOYALTY_EARN_RATE = 0.03`).
+- **GST Reports & CA Excel Export (`/admin/gst`):** Generate Tax Invoices / Credit Notes and download the 20-sheet CA accounting workbook.
+
+---
+
+## 8. Historical Pre-Fix Order Reconciliation (Read-Only Procedure)
+
+Orders cancelled *before* the deployment of `fix/final-handover-phase-3` lack the `INVOICE_OBLIGATION_REQUIRED` / `INVOICE_OBLIGATION_MISSING_AT_CANCEL` / `INVOICE_ISSUANCE_FAILED` markers. To audit legacy orders without mutating production data, run a **read-only** query in MongoDB Atlas Data Explorer or `mongosh` (read-only user):
+
+```javascript
+db.orders.aggregate([
+  { $match: { status: "CANCELLED", paymentStatus: { $in: ["PAID", "REFUNDED"] } } },
+  { $lookup: { from: "invoices", localField: "_id", foreignField: "orderId", as: "invoices" } },
+  { $lookup: { from: "refunds", localField: "_id", foreignField: "orderId", as: "refunds" } },
+  { $match: { "invoices.0": { $exists: false } } },
+  { $project: { orderNumber: 1, createdAt: 1, cancelledAt: 1, total: 1, "refunds.status": 1, "refunds.accountingSettlementStatus": 1 } }
+])
+```
+
+Have the CA/owner review any legacy order that was previously `CONFIRMED` before cancellation and issue/reconcile statutory documents manually if required.
+
+---
+
+## 9. Known Limitations & Pending Sign-Offs
+
+- **Backend `exceljs@4.4.0` Advisories:** `8` transitive advisories (`2` high `unzipper`, `6` moderate `glob`/`uuid`/`archiver`/`rimraf`/`zip-stream`) remain. `exceljs` is used write-only in `excelWorkbookService.ts`; owner risk acceptance or scheduled post-handover migration to `xlsx-js-style` / `write-excel-file` is required.
+- **Pending Owner/Client Confirmations:** MongoDB Atlas backup/PITR verification, live Render/Netlify/third-party dashboard checks, client/accountant sign-off on `3%` loyalty earn rate, prepaid-only checkout (COD disabled), disabled bulk/custom-print features, `₹999` partial cancellation policy, and manual browser acceptance testing.
