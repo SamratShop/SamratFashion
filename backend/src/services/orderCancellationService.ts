@@ -290,6 +290,9 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
       if (latestPayForBalance) {
         const targetRefundable = Math.min(cancelledOrder.total || 0, latestPayForBalance.amount);
         hasRemainingPaymentBalance = (latestPayForBalance.refundedAmount || 0) < targetRefundable;
+      } else if ((cancelledOrder.total || 0) > 0) {
+        // Fail closed when Payment record is missing on a PAID order
+        hasRemainingPaymentBalance = true;
       }
 
       if (refund) {
@@ -305,6 +308,9 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
         }
       }
     } catch (err) {
+      if (cancelledOrder.paymentStatus === 'PAID' && (cancelledOrder.total || 0) > 0) {
+        hasRemainingPaymentBalance = true;
+      }
       refundError = errorMessage(err);
       console.error(`[CANCEL] Automatic refund failed for order ${cancelledOrder._id}:`, err);
 
@@ -1994,7 +2000,7 @@ export async function reconcilePendingCancellationOperations(
           const latestPayFinal = await Payment.findOne({ orderId: order._id });
           const remainingTargetFinal = latestPayFinal
             ? Math.max(0, Math.min(order.total || 0, latestPayFinal.amount) - (latestPayFinal.refundedAmount || 0))
-            : 0;
+            : (order.total || 0);
           refundSettled = remainingTargetFinal <= 0;
         } else {
           refundSettled =

@@ -1344,6 +1344,121 @@ async function run() {
       `cnCount=${cns21c.length}, cnSum=${cnSum21c}, invTotal=${reloadedInv21c?.total}`
     );
 
+    // T6.22a: Fail-closed when PAID order has missing Payment record during reconcilePendingCancellationOperations()
+    const p22aOrder: any = await Order.create({
+      orderNumber: `ORD-CN-P22A-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    await cancelOrderWithRefund({
+      orderId: p22aOrder._id.toString(),
+      reason: 'Missing payment record fail-closed check',
+      source: 'CUSTOMER',
+      actorId: batchAUserId.toString(),
+      actorRole: 'CUSTOMER',
+    });
+    await reconcilePendingCancellationOperations(p22aOrder._id.toString());
+    const p22aReloaded = await Order.findById(p22aOrder._id);
+    const p22aOp = p22aReloaded?.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${p22aOrder._id}`
+    );
+    check(
+      p22aOp?.status === 'PENDING',
+      'T6.22a: PAID order with missing Payment record stays PENDING (fail-closed) in recovery',
+      `opStatus=${p22aOp?.status}`
+    );
+
+    // T6.22b: Fail-closed when latestPayForBalance lookup fails after refund is PROCESSED
+    const p22bOrder: any = await Order.create({
+      orderNumber: `ORD-CN-P22B-${batchATs}`,
+      userId: batchAUserId,
+      items: [],
+      subtotal: 500,
+      total: 500,
+      currency: 'INR',
+      status: 'CONFIRMED',
+      paymentStatus: 'PAID',
+      shippingAddress: {
+        fullName: 'Test User',
+        phone: '9876543210',
+        addressLine1: 'Test Street',
+        city: 'Delhi',
+        state: 'Delhi',
+        postalCode: '110001',
+        country: 'India',
+      },
+    });
+    const p22bPay: any = await Payment.create({
+      orderId: p22bOrder._id,
+      userId: batchAUserId,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+      provider: 'RAZORPAY',
+      razorpayPaymentId: `pay_p22b_${batchATs}`,
+    });
+    await PaymentAttempt.create({
+      paymentId: p22bPay._id,
+      orderId: p22bOrder._id,
+      razorpayOrderId: `order_p22b_${batchATs}`,
+      razorpayPaymentId: `pay_p22b_${batchATs}`,
+      amount: 500,
+      currency: 'INR',
+      status: 'CAPTURED',
+    });
+    razorpayProvider.createRefund = async (_paymentId: string, amountInPaise: number) => ({
+      id: `rfnd_p22b_${batchATs}_${amountInPaise}`,
+      entity: 'refund',
+      amount: amountInPaise,
+      status: 'processed',
+    } as any);
+    const origPayFind22b = Payment.findOne.bind(Payment);
+    let calls22b = 0;
+    (Payment as any).findOne = (filter: any, ...rest: any[]) => {
+      if (filter?.orderId?.toString() === p22bOrder._id.toString()) {
+        calls22b++;
+        // Call 1 = initialPayment, Call 2 = payment inside else, Call 3 = createInternalRefund, Call 4 = latestPayForBalance
+        if (calls22b === 4) {
+          return Promise.reject(new Error('SIMULATED_BALANCE_LOOKUP_FAILURE_22B'));
+        }
+      }
+      return origPayFind22b(filter, ...rest);
+    };
+    let res22b: any;
+    try {
+      res22b = await cancelOrderWithRefund({
+        orderId: p22bOrder._id.toString(),
+        reason: 'Balance lookup failure after refund processed',
+        source: 'CUSTOMER',
+        actorId: batchAUserId.toString(),
+        actorRole: 'CUSTOMER',
+      });
+    } finally {
+      (Payment as any).findOne = origPayFind22b;
+    }
+    const p22bOp = res22b.order.cancellationOperations?.find(
+      (op: any) => op.operationId === `full_cancel_${p22bOrder._id}`
+    );
+    check(
+      res22b.refund?.status === 'PROCESSED' && p22bOp?.status === 'PENDING',
+      'T6.22b: Failed latestPayForBalance lookup keeps cancellation operation PENDING (fail-closed)',
+      `refundStatus=${res22b.refund?.status}, opStatus=${p22bOp?.status}`
+    );
+
   } finally {
     razorpayProvider.createRefund = origCreateRefund;
   }
