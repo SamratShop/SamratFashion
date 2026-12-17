@@ -3,8 +3,11 @@ import { CreditNote, ICreditNote } from '../../models/CreditNote';
 import { Order } from '../../models/Order';
 import { Payment } from '../../models/Payment';
 import { Refund } from '../../models/Refund';
+import { Category, CategoryStatus, ICategory } from '../../models/Category';
 import { getStoreSettings } from '../storeSettingsService';
 import { getIndianFinancialYear, getFinancialYearRangeUtc } from '../../utils/gstStateCodes';
+import { resolveCanonicalPaymentDisplay } from '../payment/paymentDisplayHelper';
+import { resolveCategoryTaxConfig } from './taxConfigResolver';
 
 export type AccountingPeriodPreset =
   | 'current_month'
@@ -130,7 +133,7 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     issuedAt: { $gte: range.start, $lte: range.end },
   };
 
-  const [invoicesRaw, creditNotesRaw, paymentsRaw, refundsRaw, ordersInPeriod] = await Promise.all([
+  const [invoicesRaw, creditNotesRaw, paymentsRaw, refundsRaw, ordersInPeriod, activeCategories] = await Promise.all([
     Invoice.find(invQuery).sort({ issuedAt: 1, invoiceNumber: 1 }).lean(),
     CreditNote.find(cnQuery).sort({ issuedAt: 1, creditNoteNumber: 1 }).lean(),
     Payment.find({ createdAt: { $gte: range.start, $lte: range.end } }).sort({ createdAt: 1 }).lean(),
@@ -138,6 +141,7 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     Order.find({ createdAt: { $gte: range.start, $lte: range.end } })
       .select('orderNumber status paymentStatus paymentMethod total subtotal discount shipping tax createdAt shippingAddress items isArchived')
       .lean(),
+    Category.find({ status: CategoryStatus.ACTIVE }).select('_id name slug parentCategory gstTaxConfig').lean(),
   ]);
 
   let invoices = invoicesRaw as unknown as IInvoice[];
@@ -151,19 +155,90 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
       (inv.itemsSnapshot || []).some((it) => it.gstRate === params.gstRate)
     );
   }
+
+  const creditNotes = creditNotesRaw as unknown as ICreditNote[];
+
+  // Fetch linked Payments, Orders, and prior-period Invoices referenced by invoices/credit notes in this period
+  const invoiceOrderIds = Array.from(new Set(invoices.map((i) => i.orderId?.toString()).filter(Boolean)));
+  const cnInvoiceIds = Array.from(new Set(creditNotes.map((c) => c.invoiceId?.toString()).filter(Boolean)));
+  const [linkedPayments, linkedOrders, linkedInvoices] = await Promise.all([
+    invoiceOrderIds.length > 0 ? Payment.find({ orderId: { $in: invoiceOrderIds } }).lean() : Promise.resolve([]),
+    invoiceOrderIds.length > 0
+      ? Order.find({ _id: { $in: invoiceOrderIds } }).select('orderNumber status paymentStatus paymentMethod total').lean()
+      : Promise.resolve([]),
+    cnInvoiceIds.length > 0 ? Invoice.find({ _id: { $in: cnInvoiceIds } }).lean() : Promise.resolve([]),
+  ]);
+
+  const paymentByOrderId = new Map<string, any>();
+  for (const p of [...(paymentsRaw as any[]), ...(linkedPayments as any[])]) {
+    if (p.orderId) paymentByOrderId.set(p.orderId.toString(), p);
+  }
+  const orderById = new Map<string, any>();
+  for (const o of [...(ordersInPeriod as any[]), ...(linkedOrders as any[])]) {
+    if (o._id) orderById.set(o._id.toString(), o);
+  }
+  const invoiceById = new Map<string, IInvoice>();
+  for (const inv of [...(linkedInvoices as unknown as IInvoice[]), ...invoices]) {
+    if (inv._id) invoiceById.set(inv._id.toString(), inv);
+  }
+  const settledRefundByOrderId = new Map<string, number>();
+  for (const r of refundsRaw as any[]) {
+    if (r.status === 'PROCESSED' && r.orderId) {
+      const k = r.orderId.toString();
+      settledRefundByOrderId.set(k, (settledRefundByOrderId.get(k) || 0) + Number(r.amount || 0));
+    }
+  }
+
+  // Enrich invoices with canonical payment display (single source of truth across Sales Register, CSV, XLSX)
+  invoices = invoices.map((inv) => {
+    const oid = inv.orderId?.toString() || '';
+    const canonical = resolveCanonicalPaymentDisplay({
+      payment: oid ? paymentByOrderId.get(oid) : undefined,
+      invoiceSnapshot: inv.paymentSnapshot,
+      order: oid ? orderById.get(oid) : undefined,
+      refundedAmount: oid ? settledRefundByOrderId.get(oid) || 0 : 0,
+    });
+    return {
+      ...inv,
+      paymentSnapshot: {
+        ...(inv.paymentSnapshot || {}),
+        provider: canonical.provider,
+        method: canonical.method,
+        status: canonical.status,
+      },
+    } as IInvoice;
+  });
+
   if (params.paymentMethod) {
     invoices = invoices.filter((inv) => inv.paymentSnapshot?.method === params.paymentMethod);
   }
   if (params.paymentStatus) {
     invoices = invoices.filter((inv) => inv.paymentSnapshot?.status === params.paymentStatus);
   }
-
-  const creditNotes = creditNotesRaw as unknown as ICreditNote[];
-  const paymentByOrderId = new Map<string, any>();
-  for (const p of paymentsRaw as any[]) {
-    if (p.orderId) paymentByOrderId.set(p.orderId.toString(), p);
-  }
   const exceptions: Array<{ severity: 'HIGH' | 'MEDIUM' | 'LOW'; entity: string; ref: string; issue: string }> = [];
+
+  // Fix 9: Flag active categories with unconfigured or unconfirmed HSN/GST rate
+  const catCache = new Map<string, ICategory>();
+  for (const cat of activeCategories as unknown as ICategory[]) {
+    catCache.set(String(cat._id), cat);
+  }
+  for (const cat of activeCategories as unknown as ICategory[]) {
+    try {
+      const resolved = await resolveCategoryTaxConfig(cat._id, range.end, catCache);
+      if (!resolved.isConfigured || !resolved.isConfirmed) {
+        exceptions.push({
+          severity: 'MEDIUM',
+          entity: 'CATEGORY',
+          ref: cat.name,
+          issue: !resolved.isConfigured
+            ? `Category "${cat.name}" has no HSN/GST rate configured (HSN Not Set). Configure GST before selling products in this category.`
+            : `Category "${cat.name}" GST configuration (HSN ${resolved.hsnCode}) is Unconfirmed.`,
+        });
+      }
+    } catch {
+      // Ignore cycle errors here; handled elsewhere
+    }
+  }
 
   // Aggregate document-level & item-level totals in integer paise
   let grossSalesPaise = 0;
@@ -192,11 +267,19 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   const rateMap = new Map<number, any>();
   const itemWiseRows: Array<any> = [];
 
+  let commercialBillAmountPaise = 0;
+  let b2bGrossTaxablePaise = 0, b2bGrossCgstPaise = 0, b2bGrossSgstUtgstPaise = 0, b2bGrossIgstPaise = 0;
+  let b2cGrossTaxablePaise = 0, b2cGrossCgstPaise = 0, b2cGrossSgstUtgstPaise = 0, b2cGrossIgstPaise = 0;
+
   for (const inv of invoices) {
     const docType = inv.documentType || (Number(inv.tax || 0) > 0 ? 'TAX_INVOICE' : 'COMMERCIAL_BILL');
     const regMode = inv.supplierSnapshot?.registrationMode || 'UNCONFIGURED';
     const isCancelledDoc = inv.status === 'VOID';
     if (isCancelledDoc) continue;
+
+    if (docType === 'COMMERCIAL_BILL') {
+      commercialBillAmountPaise += toPaise(inv.total);
+    }
 
     grossSalesPaise += toPaise(inv.subtotal);
     discountsPaise += toPaise(inv.discount);
@@ -227,6 +310,17 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     totalGstPaise += invGst;
     if (taxDataVerified) {
       supplyValuePaise += toPaise(inv.subtotal - inv.discount);
+      if (inv.isB2B) {
+        b2bGrossTaxablePaise += invTaxable;
+        b2bGrossCgstPaise += invCgst;
+        b2bGrossSgstUtgstPaise += invSgst + invUtgst;
+        b2bGrossIgstPaise += invIgst;
+      } else {
+        b2cGrossTaxablePaise += invTaxable;
+        b2cGrossCgstPaise += invCgst;
+        b2cGrossSgstUtgstPaise += invSgst + invUtgst;
+        b2cGrossIgstPaise += invIgst;
+      }
     }
 
     if (taxDataVerified && (docType === 'BILL_OF_SUPPLY' || regMode === 'COMPOSITION')) {
@@ -402,10 +496,19 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     }
   }
 
-  // Credit & Debit Notes
+  // Credit & Debit Notes (net GST-eligible credit notes across summary, HSN, State, Rate, Item-wise & Return Working)
   let creditNoteAdjPaise = 0;
   let debitNoteAdjPaise = 0;
   let creditNoteTaxAdjPaise = 0;
+  let creditNoteTaxableAdjPaise = 0;
+  let creditNoteCgstAdjPaise = 0;
+  let creditNoteSgstAdjPaise = 0;
+  let creditNoteUtgstAdjPaise = 0;
+  let creditNoteIgstAdjPaise = 0;
+  let creditNoteCessAdjPaise = 0;
+  let b2bCnTaxablePaise = 0, b2bCnCgstPaise = 0, b2bCnSgstUtgstPaise = 0, b2bCnIgstPaise = 0;
+  let b2cCnTaxablePaise = 0, b2cCnCgstPaise = 0, b2cCnSgstUtgstPaise = 0, b2cCnIgstPaise = 0;
+
   for (const cn of creditNotes) {
     if (cn.status === 'VOID') continue;
     if (cn.documentType === 'DEBIT_NOTE') {
@@ -413,7 +516,182 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     } else {
       creditNoteAdjPaise += toPaise(cn.totalRefundAmount);
       if (cn.gstAdjustmentEligible) {
-        creditNoteTaxAdjPaise += toPaise(cn.taxRefunded);
+        const origInv = cn.invoiceId ? invoiceById.get(cn.invoiceId.toString()) : undefined;
+        const tb = cn.taxBreakup;
+        const cnItems = cn.items || [];
+        const cnTaxable = tb
+          ? toPaise(tb.taxableRefunded)
+          : cnItems.reduce((s, it) => s + toPaise(it.taxableAmount), 0);
+        const cnCgst = tb
+          ? toPaise(tb.cgstRefunded)
+          : cnItems.reduce((s, it) => s + toPaise(it.cgstAmount), 0);
+        const cnSgst = tb
+          ? toPaise(tb.sgstRefunded)
+          : cnItems.reduce((s, it) => s + toPaise(it.sgstAmount), 0);
+        const cnUtgst = tb
+          ? toPaise(tb.utgstRefunded)
+          : cnItems.reduce((s, it) => s + toPaise(it.utgstAmount), 0);
+        const cnIgst = tb
+          ? toPaise(tb.igstRefunded)
+          : cnItems.reduce((s, it) => s + toPaise(it.igstAmount), 0);
+        const cnCess = tb
+          ? toPaise(tb.cessRefunded)
+          : cnItems.reduce((s, it) => s + toPaise(it.cessAmount), 0);
+        const cnGst = toPaise(cn.taxRefunded) || (cnCgst + cnSgst + cnUtgst + cnIgst + cnCess);
+
+        creditNoteTaxableAdjPaise += cnTaxable;
+        creditNoteCgstAdjPaise += cnCgst;
+        creditNoteSgstAdjPaise += cnSgst;
+        creditNoteUtgstAdjPaise += cnUtgst;
+        creditNoteIgstAdjPaise += cnIgst;
+        creditNoteCessAdjPaise += cnCess;
+        creditNoteTaxAdjPaise += cnGst;
+
+        if (origInv?.isB2B) {
+          b2bCnTaxablePaise += cnTaxable;
+          b2bCnCgstPaise += cnCgst;
+          b2bCnSgstUtgstPaise += cnSgst + cnUtgst;
+          b2bCnIgstPaise += cnIgst;
+        } else {
+          b2cCnTaxablePaise += cnTaxable;
+          b2cCnCgstPaise += cnCgst;
+          b2cCnSgstUtgstPaise += cnSgst + cnUtgst;
+          b2cCnIgstPaise += cnIgst;
+        }
+
+        // Net State-wise summary
+        const stCode = origInv?.placeOfSupplyStateCode || '';
+        const stName = origInv?.placeOfSupply || origInv?.shippingAddressSnapshot?.state || 'Unknown';
+        const stKey = `${stCode || 'NA'}-${stName}`;
+        if (!stateMap.has(stKey)) {
+          stateMap.set(stKey, {
+            stateCode: stCode,
+            stateName: stName,
+            supplyType: origInv?.isInterState ? 'Inter-State' : 'Intra-State',
+            invoiceCount: 0,
+            taxableValue: 0,
+            cgst: 0,
+            sgst: 0,
+            utgst: 0,
+            igst: 0,
+            totalGst: 0,
+            invoiceTotal: 0,
+          });
+        }
+        const stAgg = stateMap.get(stKey);
+        stAgg.taxableValue = fromPaise(toPaise(stAgg.taxableValue) - cnTaxable);
+        stAgg.cgst = fromPaise(toPaise(stAgg.cgst) - cnCgst);
+        stAgg.sgst = fromPaise(toPaise(stAgg.sgst) - cnSgst);
+        stAgg.utgst = fromPaise(toPaise(stAgg.utgst) - cnUtgst);
+        stAgg.igst = fromPaise(toPaise(stAgg.igst) - cnIgst);
+        stAgg.totalGst = fromPaise(toPaise(stAgg.totalGst) - cnGst);
+        stAgg.invoiceTotal = fromPaise(toPaise(stAgg.invoiceTotal) - toPaise(cn.totalRefundAmount));
+
+        // Net HSN, Rate, and Item-wise rows
+        for (const it of cnItems) {
+          const origItem = (origInv?.itemsSnapshot || []).find(
+            (oi) =>
+              (it.invoiceLineId && oi.invoiceLineId === it.invoiceLineId) ||
+              (it.sku && oi.sku === it.sku) ||
+              (it.productId && oi.productId?.toString() === it.productId?.toString())
+          );
+          const hsnCode = it.hsnCode || origItem?.hsnCode || '';
+          const uqc = it.uqc || origItem?.uqc || 'PCS';
+          const gstRate = it.gstRate ?? origItem?.gstRate ?? 0;
+          const itTaxable = toPaise(it.taxableAmount);
+          const itCgst = toPaise(it.cgstAmount);
+          const itSgst = toPaise(it.sgstAmount);
+          const itUtgst = toPaise(it.utgstAmount);
+          const itIgst = toPaise(it.igstAmount);
+          const itCess = toPaise(it.cessAmount);
+          const itGst = itCgst + itSgst + itUtgst + itIgst + itCess;
+          const itSupply = toPaise(it.refundAmount) || (itTaxable + itGst);
+
+          itemWiseRows.push({
+            invoiceNumber: cn.creditNoteNumber,
+            documentType: 'CREDIT_NOTE',
+            issuedAt: cn.issuedAt,
+            orderNumber: cn.orderNumber,
+            customerName: origInv?.customerSnapshot?.name || '',
+            customerGstin: origInv?.customerSnapshot?.gstin || '',
+            isB2B: Boolean(origInv?.isB2B),
+            placeOfSupply: stName,
+            stateCode: stCode,
+            productName: it.productName,
+            sku: it.sku || '',
+            variant: [it.selectedSize, it.selectedColor].filter(Boolean).join(' / '),
+            hsnCode,
+            uqc,
+            quantity: -(it.quantity || 0),
+            unitSellingPrice: it.unitPrice,
+            grossItemValue: -fromPaise(toPaise(it.refundAmount)),
+            productDiscount: 0,
+            allocatedOrderDiscount: 0,
+            supplyValue: -fromPaise(itSupply),
+            taxableValue: -fromPaise(itTaxable),
+            gstRate,
+            cgstRate: origItem?.cgstRate ?? 0,
+            cgstAmount: -fromPaise(itCgst),
+            sgstRate: origItem?.sgstRate ?? 0,
+            sgstAmount: -fromPaise(itSgst),
+            utgstRate: origItem?.utgstRate ?? 0,
+            utgstAmount: -fromPaise(itUtgst),
+            igstRate: origItem?.igstRate ?? 0,
+            igstAmount: -fromPaise(itIgst),
+            totalGst: -fromPaise(itGst),
+            taxConfigSource: 'CREDIT_NOTE',
+          });
+
+          const hsnKey = `${hsnCode || 'UNSPECIFIED'}|${uqc}|${gstRate}|${origInv?.isB2B ? 'B2B' : 'B2C'}`;
+          if (!hsnMap.has(hsnKey)) {
+            hsnMap.set(hsnKey, {
+              hsnCode: hsnCode || 'UNSPECIFIED',
+              uqc,
+              gstRate,
+              segment: origInv?.isB2B ? 'B2B' : 'B2C',
+              totalQuantity: 0,
+              totalValue: 0,
+              taxableValue: 0,
+              cgst: 0,
+              sgst: 0,
+              utgst: 0,
+              igst: 0,
+              totalGst: 0,
+            });
+          }
+          const hAgg = hsnMap.get(hsnKey);
+          hAgg.totalQuantity -= it.quantity || 0;
+          hAgg.totalValue = fromPaise(toPaise(hAgg.totalValue) - itSupply);
+          hAgg.taxableValue = fromPaise(toPaise(hAgg.taxableValue) - itTaxable);
+          hAgg.cgst = fromPaise(toPaise(hAgg.cgst) - itCgst);
+          hAgg.sgst = fromPaise(toPaise(hAgg.sgst) - itSgst);
+          hAgg.utgst = fromPaise(toPaise(hAgg.utgst) - itUtgst);
+          hAgg.igst = fromPaise(toPaise(hAgg.igst) - itIgst);
+          hAgg.totalGst = fromPaise(toPaise(hAgg.totalGst) - itGst);
+
+          if (!rateMap.has(gstRate)) {
+            rateMap.set(gstRate, {
+              gstRate,
+              itemCount: 0,
+              taxableValue: 0,
+              cgst: 0,
+              sgst: 0,
+              utgst: 0,
+              igst: 0,
+              totalGst: 0,
+              grossValue: 0,
+            });
+          }
+          const rAgg = rateMap.get(gstRate);
+          rAgg.itemCount -= it.quantity || 0;
+          rAgg.taxableValue = fromPaise(toPaise(rAgg.taxableValue) - itTaxable);
+          rAgg.cgst = fromPaise(toPaise(rAgg.cgst) - itCgst);
+          rAgg.sgst = fromPaise(toPaise(rAgg.sgst) - itSgst);
+          rAgg.utgst = fromPaise(toPaise(rAgg.utgst) - itUtgst);
+          rAgg.igst = fromPaise(toPaise(rAgg.igst) - itIgst);
+          rAgg.totalGst = fromPaise(toPaise(rAgg.totalGst) - itGst);
+          rAgg.grossValue = fromPaise(toPaise(rAgg.grossValue) - itSupply);
+        }
       }
     }
     if (cn.ineligibilityReason) {
@@ -426,19 +704,31 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     }
   }
 
-  // Refunds (deduplicate pending obligations per order so repeated failed attempts are not multiplied)
+  // Refunds (Fix 3: include failed-but-owed and pending refunds per order, excluding operations already settled as PROCESSED)
   let refundsSettledPaise = 0;
   let failedRefundAttemptsCount = 0;
   let reconciliationRequiredRefundsCount = 0;
-  const pendingObligationByOrder = new Map<string, number>();
-
+  const processedOps = new Set<string>();
   for (const r of refundsRaw as any[]) {
     if (r.status === 'PROCESSED') {
       refundsSettledPaise += toPaise(r.amount);
-    } else if (r.status === 'FAILED') {
+      if (r.orderId && r.idempotencyKey) {
+        processedOps.add(`${r.orderId.toString()}:${r.idempotencyKey}`);
+      }
+    }
+  }
+  const pendingObligationByOrder = new Map<string, number>();
+
+  for (const r of refundsRaw as any[]) {
+    const oid = r.orderId ? r.orderId.toString() : String(r._id);
+    const opKey = r.orderId && r.idempotencyKey ? `${oid}:${r.idempotencyKey}` : '';
+    if (r.status === 'FAILED') {
       failedRefundAttemptsCount += 1;
+      if (!opKey || !processedOps.has(opKey)) {
+        const amt = toPaise(r.amount);
+        pendingObligationByOrder.set(oid, Math.max(pendingObligationByOrder.get(oid) || 0, amt));
+      }
     } else if (r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'UNKNOWN') {
-      const oid = r.orderId ? r.orderId.toString() : String(r._id);
       const amt = toPaise(r.amount);
       pendingObligationByOrder.set(oid, Math.max(pendingObligationByOrder.get(oid) || 0, amt));
     }
@@ -465,6 +755,29 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   }
 
   const netAccountingSalesPaise = documentTotalPaise - creditNoteAdjPaise + debitNoteAdjPaise;
+  const netTaxableSalesPaise = taxableSalesPaise - creditNoteTaxableAdjPaise;
+  const netCgstPaise = cgstPaise - creditNoteCgstAdjPaise;
+  const netSgstPaise = sgstPaise - creditNoteSgstAdjPaise;
+  const netUtgstPaise = utgstPaise - creditNoteUtgstAdjPaise;
+  const netIgstPaise = igstPaise - creditNoteIgstAdjPaise;
+  const netCessPaise = cessPaise - creditNoteCessAdjPaise;
+  const netTotalGstPaise = totalGstPaise - creditNoteTaxAdjPaise;
+  const netSupplyValuePaise = supplyValuePaise - (creditNoteTaxableAdjPaise + creditNoteTaxAdjPaise);
+
+  const returnWorking = {
+    b2b: {
+      taxableValue: fromPaise(b2bGrossTaxablePaise - b2bCnTaxablePaise),
+      cgst: fromPaise(b2bGrossCgstPaise - b2bCnCgstPaise),
+      sgstUtgst: fromPaise(b2bGrossSgstUtgstPaise - b2bCnSgstUtgstPaise),
+      igst: fromPaise(b2bGrossIgstPaise - b2bCnIgstPaise),
+    },
+    b2c: {
+      taxableValue: fromPaise(b2cGrossTaxablePaise - b2cCnTaxablePaise),
+      cgst: fromPaise(b2cGrossCgstPaise - b2cCnCgstPaise),
+      sgstUtgst: fromPaise(b2cGrossSgstUtgstPaise - b2cCnSgstUtgstPaise),
+      igst: fromPaise(b2cGrossIgstPaise - b2cCnIgstPaise),
+    },
+  };
 
   const summary = {
     periodLabel: range.label,
@@ -479,19 +792,30 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     taxInvoiceCount: invoices.filter((i) => i.documentType === 'TAX_INVOICE').length,
     billOfSupplyCount: invoices.filter((i) => i.documentType === 'BILL_OF_SUPPLY').length,
     commercialBillCount: invoices.filter((i) => !i.documentType || i.documentType === 'COMMERCIAL_BILL').length,
+    commercialBillAmount: fromPaise(commercialBillAmountPaise),
     grossSales: fromPaise(grossSalesPaise),
     discounts: fromPaise(discountsPaise),
-    supplyValue: fromPaise(supplyValuePaise),
-    taxableSales: fromPaise(taxableSalesPaise),
+    grossSupplyValue: fromPaise(supplyValuePaise),
+    supplyValue: fromPaise(netSupplyValuePaise),
+    grossTaxableSales: fromPaise(taxableSalesPaise),
+    taxableSales: fromPaise(netTaxableSalesPaise),
     shipping: fromPaise(shippingPaise),
-    cgst: fromPaise(cgstPaise),
-    sgst: fromPaise(sgstPaise),
-    utgst: fromPaise(utgstPaise),
-    igst: fromPaise(igstPaise),
-    cess: fromPaise(cessPaise),
-    totalGst: fromPaise(totalGstPaise),
+    grossCgst: fromPaise(cgstPaise),
+    grossSgst: fromPaise(sgstPaise),
+    grossUtgst: fromPaise(utgstPaise),
+    grossIgst: fromPaise(igstPaise),
+    grossCess: fromPaise(cessPaise),
+    grossTotalGst: fromPaise(totalGstPaise),
+    cgst: fromPaise(netCgstPaise),
+    sgst: fromPaise(netSgstPaise),
+    utgst: fromPaise(netUtgstPaise),
+    igst: fromPaise(netIgstPaise),
+    cess: fromPaise(netCessPaise),
+    totalGst: fromPaise(netTotalGstPaise),
     documentTotal: fromPaise(documentTotalPaise),
-    verifiedStatutoryDocumentTotal: fromPaise(documentTotalPaise - unverifiedHistoricalSalesPaise),
+    verifiedStatutoryDocumentTotal: fromPaise(
+      documentTotalPaise - unverifiedHistoricalSalesPaise - (creditNoteTaxableAdjPaise + creditNoteTaxAdjPaise)
+    ),
     grossCollections: fromPaise(amountReceivedPaise),
     netCashRetained: fromPaise(Math.max(0, amountReceivedPaise - refundsSettledPaise)),
     failedRefundAttemptsCount,
@@ -501,6 +825,12 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     compositionTurnoverWorking: fromPaise(compositionTurnoverPaise),
     compositionLiabilityWorking: fromPaise(compositionLiabilityPaise),
     creditNoteAdjustments: fromPaise(creditNoteAdjPaise),
+    creditNoteTaxableAdjustments: fromPaise(creditNoteTaxableAdjPaise),
+    creditNoteCgstAdjustments: fromPaise(creditNoteCgstAdjPaise),
+    creditNoteSgstAdjustments: fromPaise(creditNoteSgstAdjPaise),
+    creditNoteUtgstAdjustments: fromPaise(creditNoteUtgstAdjPaise),
+    creditNoteIgstAdjustments: fromPaise(creditNoteIgstAdjPaise),
+    creditNoteCessAdjustments: fromPaise(creditNoteCessAdjPaise),
     creditNoteTaxAdjustments: fromPaise(creditNoteTaxAdjPaise),
     debitNoteAdjustments: fromPaise(debitNoteAdjPaise),
     netAccountingSales: fromPaise(netAccountingSalesPaise),
@@ -516,6 +846,7 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   return {
     range,
     summary,
+    returnWorking,
     invoices,
     taxInvoices: invoices.filter((i) => i.documentType === 'TAX_INVOICE'),
     billsOfSupply: invoices.filter((i) => i.documentType === 'BILL_OF_SUPPLY'),

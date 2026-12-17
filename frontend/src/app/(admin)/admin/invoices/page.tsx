@@ -22,7 +22,7 @@ interface InvoiceItem {
   refundedAmount?: number;
   netTotal?: number;
   currency: string;
-  paymentSnapshot?: { provider: string; status: string };
+  paymentSnapshot?: { provider: string; method?: string; status: string };
 }
 
 export default function AdminInvoicesPage() {
@@ -254,7 +254,11 @@ export default function AdminInvoicesPage() {
                           -₹{Math.round(inv.refundedAmount).toLocaleString("en-IN")} refunded
                         </span>
                       ) : (
-                        <span className="text-[10px] text-neutral-400 font-mono uppercase block">{inv.paymentSnapshot?.provider || "Razorpay"}</span>
+                        <span className="text-[10px] text-neutral-400 font-mono uppercase block">
+                          {inv.paymentSnapshot?.method && inv.paymentSnapshot.method !== "METHOD_NOT_RECORDED"
+                            ? inv.paymentSnapshot.method
+                            : inv.paymentSnapshot?.provider || "N/A"}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -345,7 +349,14 @@ export default function AdminInvoicesPage() {
                       <AdminStatusBadge status={inv.status} />
                     </td>
                     <td className="py-3.5 px-4 font-mono text-neutral-500 text-[11px] uppercase whitespace-nowrap">
-                      {inv.paymentSnapshot?.provider || "ONLINE"}
+                      <div>
+                        {inv.paymentSnapshot?.method && inv.paymentSnapshot.method !== "METHOD_NOT_RECORDED"
+                          ? inv.paymentSnapshot.method
+                          : inv.paymentSnapshot?.provider || "N/A"}
+                      </div>
+                      {inv.paymentSnapshot?.status && (
+                        <div className="text-[10px] text-neutral-400">{inv.paymentSnapshot.status}</div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <button

@@ -73,13 +73,16 @@ export class NotificationService {
       data
     } = options;
 
-    if (!recipientEmail || !recipientEmail.includes('@')) {
-      console.warn(`[NotificationService] Invalid email address: ${maskRecipientEmail(recipientEmail)}. Notification skipped.`);
+    const hasValidEmail = Boolean(recipientEmail && recipientEmail.includes('@'));
+    const hasPhone = Boolean(recipientPhone && String(recipientPhone).trim());
+
+    if (!hasValidEmail && !hasPhone) {
+      console.warn(`[NotificationService] No valid email or phone for ${eventType}. Notification skipped.`);
       return {
         success: false,
         status: 'SKIPPED',
         provider: 'none',
-        error: 'Invalid recipient email address'
+        error: 'Invalid recipient email address and phone'
       };
     }
 
@@ -111,16 +114,26 @@ export class NotificationService {
         };
       }
 
-      const emailOptions: SendEmailOptions = {
-        to: recipientEmail,
-        subject: templateResult.subject,
-        html: templateResult.html,
-        text: templateResult.text
-      };
-
-      // 3. Provider Selection & Dispatch
-      const provider = getEmailProvider();
-      const result: SendEmailResult = await provider.sendEmail(emailOptions);
+      let result: SendEmailResult;
+      let resolvedChannel = channel;
+      if (hasValidEmail) {
+        const emailOptions: SendEmailOptions = {
+          to: recipientEmail!,
+          subject: templateResult.subject,
+          html: templateResult.html,
+          text: templateResult.text
+        };
+        const provider = getEmailProvider();
+        result = await provider.sendEmail(emailOptions);
+      } else {
+        // Phone-only customer (e.g. WhatsApp OTP user without email): record in-app/notification log without burning OTP
+        resolvedChannel = 'IN_APP';
+        result = {
+          success: true,
+          provider: 'in-app',
+          messageId: `inapp_${idempotencyKey}`,
+        };
+      }
 
       const status = result.success
         ? 'SENT'
@@ -134,9 +147,9 @@ export class NotificationService {
           eventType,
           entityType,
           entityId: new mongoose.Types.ObjectId(entityId.toString()),
-          recipientEmail,
+          recipientEmail: hasValidEmail ? recipientEmail : undefined,
           recipientPhone,
-          channel,
+          channel: resolvedChannel,
           status,
           provider: result.provider,
           providerMessageId: result.messageId,

@@ -496,11 +496,26 @@ export default function AdminGstAccountingPage() {
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
                 {[
                   { label: "Issued Docs", val: String(s.issuedDocumentCount) },
-                  { label: "Taxable Sales", val: formatInr(s.taxableSales) },
-                  { label: "CGST + SGST/UTGST", val: formatInr(s.cgst + s.sgst + s.utgst) },
-                  { label: "IGST", val: formatInr(s.igst) },
-                  { label: "Total GST Included", val: formatInr(s.totalGst) },
+                  {
+                    label: "Net Taxable Sales",
+                    val: formatInr(s.taxableSales),
+                    sub:
+                      typeof s.grossTaxableSales === "number" && s.grossTaxableSales !== s.taxableSales
+                        ? `Gross: ${formatInr(s.grossTaxableSales)}`
+                        : undefined,
+                  },
+                  { label: "Net CGST + SGST/UTGST", val: formatInr(s.cgst + s.sgst + s.utgst) },
+                  { label: "Net IGST", val: formatInr(s.igst) },
+                  {
+                    label: "Net Total GST",
+                    val: formatInr(s.totalGst),
+                    sub:
+                      typeof s.grossTotalGst === "number" && s.grossTotalGst !== s.totalGst
+                        ? `Gross: ${formatInr(s.grossTotalGst)}`
+                        : undefined,
+                  },
                   { label: "Net Accounting Sales", val: formatInr(s.netAccountingSales) },
+                  { label: "Commercial Bills (0% GST)", val: formatInr(s.commercialBillAmount ?? s.unverifiedHistoricalSales ?? 0) },
                   { label: "Online Collections", val: formatInr(s.onlineCollections) },
                   { label: "Offline Cash", val: formatInr(s.offlineCashCollections) },
                   { label: "COD Outstanding", val: formatInr(s.codOutstanding) },
@@ -511,6 +526,7 @@ export default function AdminGstAccountingPage() {
                   <div key={k.label} className="bg-white border border-slate-200 rounded-xl p-3.5">
                     <div className="text-xs text-slate-500">{k.label}</div>
                     <div className="text-lg font-bold text-slate-900 mt-1 tabular-nums">{k.val}</div>
+                    {k.sub && <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">{k.sub}</div>}
                   </div>
                 ))}
               </div>
@@ -817,13 +833,19 @@ export default function AdminGstAccountingPage() {
                         </div>
                       ) : (
                         <div className="p-4 border border-slate-200 rounded-lg space-y-2">
-                          <h3 className="font-semibold text-slate-900">GSTR-1 &amp; GSTR-3B Outward Supply Working</h3>
+                          <h3 className="font-semibold text-slate-900">GSTR-1 &amp; GSTR-3B Outward Supply Working (Net of Credit Notes)</h3>
                           <p className="text-xs text-slate-600">
-                            Taxable Value: <strong className="tabular-nums">{formatInr(s.taxableSales)}</strong> ·{" "}
-                            CGST: <strong className="tabular-nums">{formatInr(s.cgst)}</strong> ·{" "}
-                            SGST/UTGST: <strong className="tabular-nums">{formatInr(s.sgst + s.utgst)}</strong> ·{" "}
-                            IGST: <strong className="tabular-nums">{formatInr(s.igst)}</strong>
+                            Net Taxable Value: <strong className="tabular-nums">{formatInr(s.taxableSales)}</strong> ·{" "}
+                            Net CGST: <strong className="tabular-nums">{formatInr(s.cgst)}</strong> ·{" "}
+                            Net SGST/UTGST: <strong className="tabular-nums">{formatInr(s.sgst + s.utgst)}</strong> ·{" "}
+                            Net IGST: <strong className="tabular-nums">{formatInr(s.igst)}</strong>
                           </p>
+                          {dataset?.returnWorking && (
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              B2B Net Taxable: {formatInr(dataset.returnWorking.b2b?.taxableValue || 0)} ·{" "}
+                              B2CS Net Taxable: {formatInr(dataset.returnWorking.b2c?.taxableValue || 0)}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
@@ -847,6 +869,17 @@ export default function AdminGstAccountingPage() {
               </strong>
             </div>
           </div>
+
+          {catSummary.categories.some((c: any) => !c.effectiveTaxConfig?.isConfigured || !c.effectiveTaxConfig?.isConfirmed) && (
+            <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+              <strong>Unconfigured / Unconfirmed Categories Detected:</strong>{" "}
+              {catSummary.categories
+                .filter((c: any) => !c.effectiveTaxConfig?.isConfigured || !c.effectiveTaxConfig?.isConfirmed)
+                .map((c: any) => c.name)
+                .join(", ")}{" "}
+              — set and confirm HSN &amp; GST rate before selling products in these categories so orders do not silently fall back to 0% tax.
+            </div>
+          )}
 
           <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
             <table className="w-full text-xs text-left">
@@ -1263,6 +1296,32 @@ export default function AdminGstAccountingPage() {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Document Numbering Series Reference (CGST Rule 46/49 <= 16 chars) */}
+          <div className="pt-4 border-t border-slate-200">
+            <h3 className="text-xs font-bold text-slate-700 uppercase mb-2">
+              Document Numbering Series (CGST Rule 46/49, max 16 chars)
+            </h3>
+            <p className="text-xs text-slate-500 mb-3">
+              Active financial-year format: <code className="bg-slate-100 px-1.5 py-0.5 rounded">{`{PREFIX}-{FY}-{SEQ6}`}</code>{" "}
+              (e.g., <code className="bg-slate-100 px-1.5 py-0.5 rounded">SFI-26-27-000001</code>).
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+              {[
+                { label: "Tax Invoice", prefix: gstSettings.documentNumbering?.invoicePrefix || "SFI" },
+                { label: "Bill of Supply", prefix: gstSettings.documentNumbering?.billOfSupplyPrefix || "SFB" },
+                { label: "Commercial Bill", prefix: "SFM" },
+                { label: "Credit Note", prefix: gstSettings.documentNumbering?.creditNotePrefix || "SFC" },
+                { label: "Debit Note", prefix: gstSettings.documentNumbering?.debitNotePrefix || "SFD" },
+                { label: "Commercial Adj.", prefix: gstSettings.documentNumbering?.commercialNotePrefix || "SFA" },
+              ].map((item) => (
+                <div key={item.label} className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
+                  <span className="text-slate-600">{item.label}</span>
+                  <span className="font-mono font-bold text-slate-900">{item.prefix}</span>
+                </div>
+              ))}
             </div>
           </div>
 

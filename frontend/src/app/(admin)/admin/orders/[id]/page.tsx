@@ -1402,6 +1402,27 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
             <span>{downloadingInvoice ? "Generating..." : "Tax Invoice"}</span>
           </button>
 
+          {data?.invoice?.invoiceNumber && (
+            <span className="px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 font-mono text-[11px] text-on-surface">
+              {data.invoice.documentType === "COMMERCIAL_BILL"
+                ? "Commercial Bill"
+                : data.invoice.documentType === "BILL_OF_SUPPLY"
+                  ? "Bill of Supply"
+                  : "Tax Invoice"}
+              : <strong>{data.invoice.invoiceNumber}</strong>
+            </span>
+          )}
+
+          {Array.isArray(data?.creditNotes) &&
+            data.creditNotes.map((cn: any) => (
+              <span
+                key={cn.creditNoteNumber}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 font-mono text-[11px] text-amber-900"
+              >
+                CN: <strong>{cn.creditNoteNumber}</strong> (₹{Number(cn.totalRefundAmount || 0).toLocaleString("en-IN")})
+              </span>
+            ))}
+
           {canManageOrdersAction && order.isArchived ? (
             <button
               type="button"
