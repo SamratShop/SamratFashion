@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { Invoice } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
+import { resolveCanonicalPaymentDisplay } from '../services/payment/paymentDisplayHelper';
 import { InventoryTransaction } from '../models/InventoryTransaction';
 import { AuditLog } from '../models/AuditLog';
 import { NotificationLog } from '../models/NotificationLog';
@@ -204,14 +205,49 @@ export const getAdminInvoices = async (req: Request, res: Response, next: NextFu
       Invoice.countDocuments(query)
     ]);
 
-    const refundedByInvoice = await getRefundedAmountsByInvoice(
-      invoices.map((invoice) => invoice._id)
+    const invoiceOrderIds = Array.from(
+      new Set(invoices.map((i) => i.orderId?.toString()).filter(Boolean))
     );
+    const [refundedByInvoice, linkedPayments, linkedOrders] = await Promise.all([
+      getRefundedAmountsByInvoice(invoices.map((invoice) => invoice._id)),
+      invoiceOrderIds.length > 0 ? Payment.find({ orderId: { $in: invoiceOrderIds } }).lean() : Promise.resolve([]),
+      invoiceOrderIds.length > 0
+        ? Order.find({ _id: { $in: invoiceOrderIds } }).select('orderNumber paymentStatus paymentMethod total').lean()
+        : Promise.resolve([]),
+    ]);
+    const payByOrder = new Map<string, any>();
+    for (const p of linkedPayments as any[]) {
+      if (p.orderId) payByOrder.set(p.orderId.toString(), p);
+    }
+    const ordByOrder = new Map<string, any>();
+    for (const o of linkedOrders as any[]) {
+      if (o._id) ordByOrder.set(o._id.toString(), o);
+    }
 
     const items = invoices.map((invoice) => {
+      const oid = invoice.orderId?.toString() || '';
       const refundedAmount = roundMoney(refundedByInvoice.get(String(invoice._id)) || 0);
+      const canonical = resolveCanonicalPaymentDisplay({
+        payment: oid ? payByOrder.get(oid) : undefined,
+        invoiceSnapshot: invoice.paymentSnapshot,
+        order: oid ? ordByOrder.get(oid) : undefined,
+        refundedAmount,
+      });
+      const displayStatus =
+        invoice.status === 'VOID'
+          ? 'VOID'
+          : canonical.status === 'REFUNDED'
+            ? 'REFUNDED'
+            : invoice.status;
       return {
         ...invoice,
+        status: displayStatus,
+        paymentSnapshot: {
+          ...(invoice.paymentSnapshot || {}),
+          provider: canonical.provider,
+          method: canonical.method,
+          status: canonical.status,
+        },
         refundedAmount,
         netTotal: roundMoney(Math.max(0, invoice.total - refundedAmount)),
       };
@@ -279,9 +315,24 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
       });
     }
 
-    const refundedByInvoice = await getRefundedAmountsByInvoice(
-      invoices.map((invoice) => invoice._id)
+    const exportOrderIds = Array.from(
+      new Set(invoices.map((i) => i.orderId?.toString()).filter(Boolean))
     );
+    const [refundedByInvoice, exportPayments, exportOrders] = await Promise.all([
+      getRefundedAmountsByInvoice(invoices.map((invoice) => invoice._id)),
+      exportOrderIds.length > 0 ? Payment.find({ orderId: { $in: exportOrderIds } }).lean() : Promise.resolve([]),
+      exportOrderIds.length > 0
+        ? Order.find({ _id: { $in: exportOrderIds } }).select('orderNumber paymentStatus paymentMethod total').lean()
+        : Promise.resolve([]),
+    ]);
+    const expPayByOrder = new Map<string, any>();
+    for (const p of exportPayments as any[]) {
+      if (p.orderId) expPayByOrder.set(p.orderId.toString(), p);
+    }
+    const expOrdByOrder = new Map<string, any>();
+    for (const o of exportOrders as any[]) {
+      if (o._id) expOrdByOrder.set(o._id.toString(), o);
+    }
 
     const headers = [
       'Invoice Number',
@@ -302,14 +353,27 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
     ];
 
     const rows = invoices.map(inv => {
+      const oid = inv.orderId?.toString() || '';
       const refundedAmount = roundMoney(refundedByInvoice.get(String(inv._id)) || 0);
+      const canonical = resolveCanonicalPaymentDisplay({
+        payment: oid ? expPayByOrder.get(oid) : undefined,
+        invoiceSnapshot: inv.paymentSnapshot,
+        order: oid ? expOrdByOrder.get(oid) : undefined,
+        refundedAmount,
+      });
+      const displayStatus =
+        inv.status === 'VOID'
+          ? 'VOID'
+          : canonical.status === 'REFUNDED'
+            ? 'REFUNDED'
+            : inv.status;
       return [
         sanitizeCsvCell(inv.invoiceNumber),
         sanitizeCsvCell(inv.issuedAt ? new Date(inv.issuedAt).toISOString().split('T')[0] : ''),
         sanitizeCsvCell(inv.orderNumber),
         sanitizeCsvCell(inv.customerSnapshot?.name || ''),
         sanitizeCsvCell(inv.customerSnapshot?.email || ''),
-        sanitizeCsvCell(inv.status),
+        sanitizeCsvCell(displayStatus),
         sanitizeCsvCell(inv.subtotal),
         sanitizeCsvCell(inv.discount || 0),
         sanitizeCsvCell(inv.shipping || 0),
@@ -317,7 +381,7 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
         sanitizeCsvCell(inv.total),
         sanitizeCsvCell(refundedAmount),
         sanitizeCsvCell(roundMoney(Math.max(0, inv.total - refundedAmount))),
-        sanitizeCsvCell(inv.paymentSnapshot?.provider || 'ONLINE'),
+        sanitizeCsvCell(canonical.method !== 'METHOD_NOT_RECORDED' ? canonical.method : canonical.provider),
         sanitizeCsvCell(inv.currency || 'INR')
       ].join(',');
     });

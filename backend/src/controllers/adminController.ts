@@ -1901,10 +1901,19 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
       throw new AppError('Order not found', 404);
     }
 
-    const [payment, paymentAttempts, refunds] = await Promise.all([
+    const { Invoice } = await import('../models/Invoice');
+    const { CreditNote } = await import('../models/CreditNote');
+    const { resolveCanonicalPaymentDisplay } = await import('../services/payment/paymentDisplayHelper');
+
+    const [payment, paymentAttempts, refunds, invoiceDoc, creditNotes] = await Promise.all([
       Payment.findOne({ orderId: id }),
       PaymentAttempt.find({ orderId: id }),
       Refund.find({ orderId: id }).sort({ createdAt: -1 }),
+      Invoice.findOne({ orderId: id }).select('invoiceNumber documentType status issuedAt total paymentSnapshot').lean(),
+      CreditNote.find({ orderId: id, status: { $ne: 'VOID' } })
+        .select('creditNoteNumber documentType issuedAt totalRefundAmount taxRefunded gstAdjustmentEligible refundId')
+        .sort({ issuedAt: -1 })
+        .lean(),
     ]);
 
     let settledPaise = 0;
@@ -1933,6 +1942,13 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 
+    const resolvedPaymentDisplay = resolveCanonicalPaymentDisplay({
+      payment,
+      invoiceSnapshot: (invoiceDoc as any)?.paymentSnapshot,
+      order: orderObj,
+      refundedAmount: settledRefundAmount,
+    });
+
     res.status(200).json({
       success: true,
       data: {
@@ -1940,6 +1956,7 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
           ...orderObj,
           staffNotes: sortedStaffNotes,
           refundedAmount: Math.round(settledRefundAmount * 100) / 100,
+          resolvedPaymentDisplay,
           financialSummary: {
             originalPaid: Math.round(originalPaid * 100) / 100,
             refundedAmount: Math.round(settledRefundAmount * 100) / 100,
@@ -1954,7 +1971,9 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
         },
         payment,
         paymentAttempts,
-        refunds
+        refunds,
+        invoice: invoiceDoc || null,
+        creditNotes: creditNotes || [],
       }
     });
   } catch (error: any) {

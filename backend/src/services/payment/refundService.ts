@@ -1198,6 +1198,10 @@ export async function syncReturnRequestWithRefund(params: {
         totalRefundAmount: returnDoc.creditNoteTotalRefundAmount,
         reason: `Return refund for Return #${returnDoc._id}`,
       });
+      await Refund.updateOne(
+        { _id: rId, accountingSettlementStatus: { $ne: 'RECONCILIATION_REQUIRED' } },
+        { $set: { accountingSettlementStatus: 'COMPLETED' }, $unset: { accountingSettlementError: 1 } }
+      ).catch(() => {});
       await markRecovery('COMPLETED');
     } catch (err) {
       // Credit-note service records CA-review exceptions for legacy/ambiguous
@@ -2854,6 +2858,38 @@ export const createInternalRefund = async ({
       const payment = await Payment.findOne({ orderId: order._id });
       if (!payment) throw new AppError('Payment record not found', 404);
 
+      const isOfflinePaymentPreCheck = Boolean(
+        payment.isOffline ||
+          (payment.provider && !['RAZORPAY', 'RAZORPAY_MANUAL'].includes(payment.provider))
+      );
+      if (isOfflinePaymentPreCheck && operationId) {
+        const existingOfflineReplay = await Refund.findOne({
+          orderId: order._id,
+          idempotencyKey: operationId,
+        });
+        if (existingOfflineReplay) {
+          if (!isCallerOwnedSession) {
+            await session.endSession().catch(() => {});
+          }
+          if (
+            existingOfflineReplay.status === 'PROCESSED' &&
+            existingOfflineReplay.accountingSettlementStatus !== 'COMPLETED'
+          ) {
+            if (existingOfflineReplay.returnId) {
+              await syncReturnRequestWithRefund({
+                returnId: existingOfflineReplay.returnId.toString(),
+                orderId: order._id,
+                refundId: existingOfflineReplay._id,
+                refundStatus: 'PROCESSED',
+              });
+            } else {
+              await tryIssueCreditNotePostCommit(existingOfflineReplay);
+            }
+          }
+          return { offlineRefund: existingOfflineReplay };
+        }
+      }
+
       const isClosedOrderCaptured =
         (order.status === 'EXPIRED' || order.status === 'CANCELLED') &&
         payment.status === 'CAPTURED';
@@ -2929,10 +2965,18 @@ export const createInternalRefund = async ({
             assertOfflineReplayMatches(existingOfflineByOp);
             if (
               existingOfflineByOp.status === 'PROCESSED' &&
-              existingOfflineByOp.accountingSettlementStatus !== 'COMPLETED' &&
-              !existingOfflineByOp.returnId
+              existingOfflineByOp.accountingSettlementStatus !== 'COMPLETED'
             ) {
-              await tryIssueCreditNotePostCommit(existingOfflineByOp);
+              if (existingOfflineByOp.returnId) {
+                await syncReturnRequestWithRefund({
+                  returnId: existingOfflineByOp.returnId.toString(),
+                  orderId: order._id,
+                  refundId: existingOfflineByOp._id,
+                  refundStatus: 'PROCESSED',
+                });
+              } else {
+                await tryIssueCreditNotePostCommit(existingOfflineByOp);
+              }
             }
             return { offlineRefund: existingOfflineByOp };
           }
@@ -2993,6 +3037,7 @@ export const createInternalRefund = async ({
 
         // M-05: Reserve payment balance atomically BEFORE creating the Refund document so a crash
         // cannot leave an orphan PROCESSED refund, and concurrent same-key requests resolve to one refund.
+        const offlineReservationId = operationId || `offline_${new mongoose.Types.ObjectId().toString()}`;
         const atomicPaymentUpdate = await Payment.findOneAndUpdate(
           {
             _id: payment._id,
@@ -3010,8 +3055,30 @@ export const createInternalRefund = async ({
             },
           } as any,
           alreadyPaid
-            ? { $inc: { refundedAmount: offlineRefundAmount } }
-            : { $inc: { pendingRefundAmount: offlineRefundAmount } },
+            ? {
+                $inc: { refundedAmount: offlineRefundAmount },
+                $push: {
+                  refundReservations: {
+                    reservationId: offlineReservationId,
+                    amount: offlineRefundAmount,
+                    status: 'PROCESSED',
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                  },
+                },
+              }
+            : {
+                $inc: { pendingRefundAmount: offlineRefundAmount },
+                $push: {
+                  refundReservations: {
+                    reservationId: offlineReservationId,
+                    amount: offlineRefundAmount,
+                    status: 'PENDING',
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                  },
+                },
+              },
           { returnDocument: 'after' }
         );
         if (!atomicPaymentUpdate) {
@@ -3026,10 +3093,18 @@ export const createInternalRefund = async ({
                 assertOfflineReplayMatches(winner);
                 if (
                   winner.status === 'PROCESSED' &&
-                  winner.accountingSettlementStatus !== 'COMPLETED' &&
-                  !winner.returnId
+                  winner.accountingSettlementStatus !== 'COMPLETED'
                 ) {
-                  await tryIssueCreditNotePostCommit(winner);
+                  if (winner.returnId) {
+                    await syncReturnRequestWithRefund({
+                      returnId: winner.returnId.toString(),
+                      orderId: order._id,
+                      refundId: winner._id,
+                      refundStatus: 'PROCESSED',
+                    });
+                  } else {
+                    await tryIssueCreditNotePostCommit(winner);
+                  }
                 }
                 return { offlineRefund: winner };
               }
@@ -3041,9 +3116,12 @@ export const createInternalRefund = async ({
         const rollbackOfflineReservation = async () => {
           await Payment.updateOne(
             { _id: payment._id },
-            alreadyPaid
-              ? { $inc: { refundedAmount: -offlineRefundAmount } }
-              : { $inc: { pendingRefundAmount: -offlineRefundAmount } }
+            {
+              ...(alreadyPaid
+                ? { $inc: { refundedAmount: -offlineRefundAmount } }
+                : { $inc: { pendingRefundAmount: -offlineRefundAmount } }),
+              $pull: { refundReservations: { reservationId: offlineReservationId } },
+            }
           ).catch(() => {});
         };
 
@@ -3135,7 +3213,14 @@ if (alreadyPaid) {
     null,
     offlineRefund.returnId ? `RETURN-${offlineRefund.returnId}` : `REFUND-${offlineRefund._id}`
   );
-  if (!returnId) {
+  if (returnId) {
+    await syncReturnRequestWithRefund({
+      returnId: returnId.toString(),
+      orderId: order._id,
+      refundId: offlineRefund._id,
+      refundStatus: 'PROCESSED',
+    });
+  } else {
     await tryIssueCreditNotePostCommit(offlineRefund);
   }
 }

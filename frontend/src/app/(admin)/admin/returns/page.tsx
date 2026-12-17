@@ -268,6 +268,11 @@ export default function AdminReturnsPage() {
 
                 <div className="flex items-center justify-between pt-1 border-t border-outline-variant/15 text-[11px] font-mono text-neutral-500">
                   <span>{formatReturnDate(ret.createdAt || ret.requestedAt)}</span>
+                  <span>
+                    ₹{Number(ret.calculatedRefundAmount ?? ret.creditNoteTotalRefundAmount ?? 0).toLocaleString("en-IN")} ·{" "}
+                    {ret.refundStatus || "PENDING"}
+                    {ret.creditNoteNumber ? ` · CN ${ret.creditNoteNumber}` : ""}
+                  </span>
                   <span className="text-primary font-bold inline-flex items-center gap-1">
                     <span>Review</span>
                     <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
@@ -298,6 +303,9 @@ export default function AdminReturnsPage() {
                 </th>
                 <th className="py-3 px-4 font-label-caps text-label-caps text-outline font-medium tracking-wider whitespace-nowrap text-center">
                   Status
+                </th>
+                <th className="py-3 px-4 font-label-caps text-label-caps text-outline font-medium tracking-wider whitespace-nowrap">
+                  Refund &amp; Credit Note
                 </th>
                 <th className="py-3 px-4 font-label-caps text-label-caps text-outline font-medium tracking-wider whitespace-nowrap">
                   Date
@@ -388,6 +396,15 @@ export default function AdminReturnsPage() {
                     </td>
                     <td className="py-3 px-4 text-center">
                       <AdminStatusBadge status={ret.status} />
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap text-xs font-mono">
+                      <div className="font-semibold text-on-surface tabular-nums">
+                        ₹{Number(ret.calculatedRefundAmount ?? ret.creditNoteTotalRefundAmount ?? 0).toLocaleString("en-IN")} ·{" "}
+                        <span className="text-[11px] text-on-surface-variant">{ret.refundStatus || "PENDING"}</span>
+                      </div>
+                      <div className="text-[11px] text-primary">
+                        {ret.creditNoteNumber ? `CN: ${ret.creditNoteNumber}` : "CN: —"}
+                      </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-on-surface-variant">
                       {formatReturnDate(ret.createdAt || ret.requestedAt)}

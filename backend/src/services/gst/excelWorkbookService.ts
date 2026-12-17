@@ -218,14 +218,17 @@ export async function generateCaAccountingWorkbookBuffer(dataset: AccountingData
     ['Commercial Bills', s.commercialBillCount, false],
     ['Gross Sales (GST-Inclusive)', s.grossSales, true],
     ['Discounts Applied', s.discounts, true],
-    ['Net Supply Value (Excl. Shipping)', s.supplyValue, true],
+    ['Gross Supply Value (Excl. Shipping)', (s as any).grossSupplyValue ?? s.supplyValue, true],
+    ['Net Supply Value (After Credit Notes)', s.supplyValue, true],
     ['Shipping Charges', s.shipping, true],
-    ['Taxable Sales', s.taxableSales, true],
-    ['CGST', s.cgst, true],
-    ['SGST', s.sgst, true],
-    ['UTGST', s.utgst, true],
-    ['IGST', s.igst, true],
-    ['Total GST Included', s.totalGst, true],
+    ['Gross Taxable Sales (Tax Invoices)', (s as any).grossTaxableSales ?? s.taxableSales, true],
+    ['Net Taxable Sales (After Credit Notes)', s.taxableSales, true],
+    ['Net CGST', s.cgst, true],
+    ['Net SGST', s.sgst, true],
+    ['Net UTGST', s.utgst, true],
+    ['Net IGST', s.igst, true],
+    ['Net Total GST', s.totalGst, true],
+    ['Commercial Bills Total (0% GST)', (s as any).commercialBillAmount ?? 0, true],
     ['Issued Document Total', s.documentTotal, true],
     ['Verified Statutory Document Total', s.verifiedStatutoryDocumentTotal, true],
     ['Unverified Historical Sales (excluded from GST totals)', s.unverifiedHistoricalSales, true],
@@ -420,9 +423,19 @@ export async function generateCaAccountingWorkbookBuffer(dataset: AccountingData
     wsRet.addRow(['CMP-08 / GSTR-4', 'Outward Composition Turnover (Website Sales Only)', s.compositionTurnoverWorking, 0, 0, 0, `Est. Composition Liability: ₹${s.compositionLiabilityWorking.toFixed(2)}`]);
     wsRet.addRow(['NOTE', 'GSTR-1 and GSTR-3B are NOT applicable for Composition periods', 0, 0, 0, 0, 'Verify with CA before filing']);
   } else if (s.registrationMode === 'REGULAR') {
-    wsRet.addRow(['GSTR-1 Table 4 (B2B)', 'Supplies to Registered Persons', dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.taxableValue || 0), 0), dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.cgst || 0), 0), dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.sgst || 0) + (b.taxBreakup?.utgst || 0), 0), dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.igst || 0), 0), '']);
-    wsRet.addRow(['GSTR-1 Table 7 (B2CS)', 'Supplies to Unregistered Persons', dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.taxableValue || 0), 0), dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.cgst || 0), 0), dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.sgst || 0) + (b.taxBreakup?.utgst || 0), 0), dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.igst || 0), 0), '']);
-    wsRet.addRow(['GSTR-3B Table 3.1(a)', 'Outward Taxable Supplies (Gross)', s.taxableSales, s.cgst, s.sgst + s.utgst, s.igst, 'Website sales only']);
+    const rw = (dataset as any).returnWorking;
+    const b2bTaxable = rw?.b2b?.taxableValue ?? dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.taxableValue || 0), 0);
+    const b2bCgst = rw?.b2b?.cgst ?? dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.cgst || 0), 0);
+    const b2bSgst = rw?.b2b?.sgstUtgst ?? dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.sgst || 0) + (b.taxBreakup?.utgst || 0), 0);
+    const b2bIgst = rw?.b2b?.igst ?? dataset.b2bInvoices.reduce((a, b) => a + (b.taxBreakup?.igst || 0), 0);
+    const b2cTaxable = rw?.b2c?.taxableValue ?? dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.taxableValue || 0), 0);
+    const b2cCgst = rw?.b2c?.cgst ?? dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.cgst || 0), 0);
+    const b2cSgst = rw?.b2c?.sgstUtgst ?? dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.sgst || 0) + (b.taxBreakup?.utgst || 0), 0);
+    const b2cIgst = rw?.b2c?.igst ?? dataset.b2cInvoices.reduce((a, b) => a + (b.taxBreakup?.igst || 0), 0);
+
+    wsRet.addRow(['GSTR-1 Table 4 (B2B - Net)', 'Supplies to Registered Persons (Net of Credit Notes)', b2bTaxable, b2bCgst, b2bSgst, b2bIgst, '']);
+    wsRet.addRow(['GSTR-1 Table 7 (B2CS - Net)', 'Supplies to Unregistered Persons (Net of Credit Notes)', b2cTaxable, b2cCgst, b2cSgst, b2cIgst, '']);
+    wsRet.addRow(['GSTR-3B Table 3.1(a)', 'Outward Taxable Supplies (Net of Credit Notes)', s.taxableSales, s.cgst, s.sgst + s.utgst, s.igst, 'Website sales only (Net)']);
   } else {
     wsRet.addRow(['UNCONFIGURED', 'GST Registration Mode is not confirmed as Regular or Composition', s.documentTotal, 0, 0, 0, 'Configure GST settings first']);
   }

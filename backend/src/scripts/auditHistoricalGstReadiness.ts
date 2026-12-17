@@ -34,6 +34,15 @@ async function runReadOnlyAudit() {
     console.error('Missing READONLY_MONGODB_URI. This audit refuses to use MONGODB_URI.');
     process.exit(1);
   }
+  const hasReadOnlyFlag =
+    process.argv.includes('--read-only') || process.env.ALLOW_READONLY_AUDIT === 'true';
+  const looksLikeProd = /mongodb\+srv:|prod|atlas|samrat_fashion(?!_test)/i.test(uri);
+  if (looksLikeProd && !hasReadOnlyFlag) {
+    console.error(
+      'Refusing to run against a production-looking database URI without explicit --read-only flag or ALLOW_READONLY_AUDIT=true.'
+    );
+    process.exit(1);
+  }
 
   await mongoose.connect(uri, { autoIndex: false, autoCreate: false });
 
@@ -77,8 +86,54 @@ async function runReadOnlyAudit() {
       missingPaymentRecords: [],
       hardcodedOrUnknownPaymentMethod: [],
       refundAndCancellationMismatches: [],
+      processedRefundsWithoutCreditNote: [],
+      refundReservationMismatches: [],
       observedReconciliationCases: [],
     };
+
+    const cnByRefundId = new Set<string>();
+    const cnByOrderId = new Set<string>();
+    for (const cn of creditNotes as any[]) {
+      if (cn.status === 'VOID') continue;
+      if (cn.refundId) cnByRefundId.add(cn.refundId.toString());
+      if (cn.orderId) cnByOrderId.add(cn.orderId.toString());
+    }
+
+    for (const rf of refunds as any[]) {
+      if (rf.status === 'PROCESSED') {
+        const hasCn =
+          cnByRefundId.has(rf._id.toString()) ||
+          (rf.orderId && cnByOrderId.has(rf.orderId.toString()));
+        if (!hasCn) {
+          findings.processedRefundsWithoutCreditNote.push({
+            refundId: rf._id.toString(),
+            orderId: rf.orderId?.toString() || null,
+            amount: rf.amount,
+            refundMode: rf.refundMode || 'RAZORPAY',
+            manualPaymentMode: rf.manualPaymentMode || null,
+            accountingSettlementStatus: rf.accountingSettlementStatus || 'PENDING',
+            processedAt: rf.processedAt || rf.createdAt,
+          });
+        }
+      }
+    }
+
+    for (const pay of payments as any[]) {
+      const pendingAmt = Number(pay.pendingRefundAmount || 0);
+      const pendingReservationsSum = (pay.refundReservations || [])
+        .filter((r: any) => r.status === 'PENDING')
+        .reduce((s: number, r: any) => s + Number(r.amount || 0), 0);
+      if (Math.abs(pendingAmt - pendingReservationsSum) > 0.01) {
+        findings.refundReservationMismatches.push({
+          paymentId: pay._id.toString(),
+          orderId: pay.orderId?.toString() || null,
+          provider: pay.provider,
+          pendingRefundAmount: pendingAmt,
+          pendingReservationsSum,
+          reconciliationRequired: Boolean(pay.reconciliationRequired),
+        });
+      }
+    }
 
     for (const [num, count] of invoiceNumCounts.entries()) {
       if (count > 1) findings.duplicateInvoiceNumbers.push({ invoiceNumber: num, count });

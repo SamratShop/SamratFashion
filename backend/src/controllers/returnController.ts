@@ -369,13 +369,39 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
     rejected: byStatus.get('REJECTED') || 0,
   };
 
+  const returnOrderIds = Array.from(
+    new Set(
+      returns
+        .map((r) => {
+          const o: any = r.orderId;
+          return o && typeof o === 'object' ? String(o._id) : String(o || '');
+        })
+        .filter(Boolean)
+    )
+  );
+  const returnCreditNotes =
+    returnOrderIds.length > 0
+      ? await CreditNote.find({ orderId: { $in: returnOrderIds }, status: { $ne: 'VOID' } })
+          .select('creditNoteNumber orderId refundId operationId totalRefundAmount gstAdjustmentEligible')
+          .lean()
+      : [];
+
   const serializedReturns = returns.map((ret) => {
     const obj = ret.toObject() as any;
     const popOrder = obj.orderId && typeof obj.orderId === 'object' ? obj.orderId : null;
+    const oidStr = popOrder ? String(popOrder._id) : String(obj.orderId || '');
+    const expectedOpId = `RETURN-${String(obj._id)}`;
+    const matchedCn =
+      (returnCreditNotes as any[]).find((cn) => cn.operationId === expectedOpId) ||
+      (obj.refundId &&
+        (returnCreditNotes as any[]).find((cn) => cn.refundId && String(cn.refundId) === String(obj.refundId))) ||
+      (returnCreditNotes as any[]).find((cn) => String(cn.orderId) === oidStr);
     return {
       ...obj,
-      orderId: popOrder ? String(popOrder._id) : String(obj.orderId || ''),
+      orderId: oidStr,
       orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
+      creditNoteNumber: matchedCn?.creditNoteNumber || undefined,
+      creditNoteId: matchedCn?._id ? String(matchedCn._id) : undefined,
       createdAt: obj.createdAt || obj.requestedAt || undefined,
     };
   });

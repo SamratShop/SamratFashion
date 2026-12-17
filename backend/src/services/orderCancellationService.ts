@@ -424,40 +424,48 @@ export async function cancelOrderWithRefund(input: CancelOrderInput): Promise<Ca
   // Dispatch customer cancellation & refund notifications (fail-safe)
   try {
     const User = mongoose.model('User');
-    const customer = await User.findById(cancelledOrder.userId).select('name email');
-    if (customer && customer.email) {
+    const customer = await User.findById(cancelledOrder.userId).select('name email phone');
+    if (customer && (customer.email || customer.phone)) {
       const { notificationService } = require('./notifications/notificationService');
-      notificationService.notify({
-        eventType: 'ORDER_CANCELLED',
-        entityType: 'ORDER',
-        entityId: cancelledOrder._id,
-        recipientEmail: customer.email,
-        idempotencyKey: `ORDER_CANCELLED:${cancelledOrder._id}`,
-        data: {
-          customerName: customer.name || 'Customer',
-          orderNumber: cancelledOrder.orderNumber,
-          total: cancelledOrder.total,
-          isRefundPending: refund ? refund.status !== 'PROCESSED' : false,
-          userId: cancelledOrder.userId,
-        },
-      });
-
-      if (refund && refund.status === 'PROCESSED') {
+      const notifPromises: Promise<unknown>[] = [
         notificationService.notify({
-          eventType: 'REFUND_PROCESSED',
+          eventType: 'ORDER_CANCELLED',
           entityType: 'ORDER',
           entityId: cancelledOrder._id,
-          recipientEmail: customer.email,
-          idempotencyKey: `REFUND_PROCESSED:${refund._id || cancelledOrder._id}`,
+          recipientEmail: customer.email || undefined,
+          recipientPhone: customer.phone || undefined,
+          idempotencyKey: `ORDER_CANCELLED:${cancelledOrder._id}`,
           data: {
             customerName: customer.name || 'Customer',
             orderNumber: cancelledOrder.orderNumber,
-            amount: refund.amount,
-            refundId: refund._id?.toString(),
+            total: cancelledOrder.total,
+            isRefundPending: refund ? refund.status !== 'PROCESSED' : false,
             userId: cancelledOrder.userId,
           },
-        });
+        }),
+      ];
+
+      if (refund && refund.status === 'PROCESSED') {
+        notifPromises.push(
+          notificationService.notify({
+            eventType: 'REFUND_PROCESSED',
+            entityType: 'ORDER',
+            entityId: cancelledOrder._id,
+            recipientEmail: customer.email || undefined,
+            recipientPhone: customer.phone || undefined,
+            idempotencyKey: `REFUND_PROCESSED:${refund._id || cancelledOrder._id}`,
+            data: {
+              customerName: customer.name || 'Customer',
+              orderNumber: cancelledOrder.orderNumber,
+              amount: refund.amount,
+              refundId: refund._id?.toString(),
+              userId: cancelledOrder.userId,
+            },
+          })
+        );
       }
+
+      await Promise.allSettled(notifPromises);
     }
   } catch (notifErr) {
     console.warn('[CANCEL] Failed to dispatch cancellation notification:', notifErr);
@@ -752,44 +760,52 @@ export async function settleRtoCancellation(
   // 7. Notifications (reuse ORDER_CANCELLED + REFUND_PROCESSED)
   try {
     const User = mongoose.model('User');
-    const customer = await User.findById(order.userId).select('name email');
-    if (customer && customer.email) {
+    const customer = await User.findById(order.userId).select('name email phone');
+    if (customer && (customer.email || customer.phone)) {
       const { notificationService } = require('./notifications/notificationService');
-      notificationService.notify({
-        eventType: 'ORDER_CANCELLED',
-        entityType: 'ORDER',
-        entityId: order._id,
-        recipientEmail: customer.email,
-        idempotencyKey: `ORDER_CANCELLED:${order._id}`,
-        data: {
-          customerName: customer.name || 'Customer',
-          orderNumber: order.orderNumber,
-          total: order.total,
-          reason,
-          isRefundPending: Boolean(refundSkippedNoCapture || (refund && refund.status !== 'PROCESSED')),
-          ...(refundSkippedNoCapture
-            ? { refundPendingReason: 'Refund requires manual review (no captured payment found)' }
-            : {}),
-          userId: order.userId,
-        },
-      });
-
-      if (refund && refund.status === 'PROCESSED') {
+      const notifPromises: Promise<unknown>[] = [
         notificationService.notify({
-          eventType: 'REFUND_PROCESSED',
+          eventType: 'ORDER_CANCELLED',
           entityType: 'ORDER',
           entityId: order._id,
-          recipientEmail: customer.email,
-          idempotencyKey: `REFUND_PROCESSED:${refund._id || order._id}`,
+          recipientEmail: customer.email || undefined,
+          recipientPhone: customer.phone || undefined,
+          idempotencyKey: `ORDER_CANCELLED:${order._id}`,
           data: {
             customerName: customer.name || 'Customer',
             orderNumber: order.orderNumber,
-            amount: refund.amount,
-            refundId: refund._id?.toString(),
+            total: order.total,
+            reason,
+            isRefundPending: Boolean(refundSkippedNoCapture || (refund && refund.status !== 'PROCESSED')),
+            ...(refundSkippedNoCapture
+              ? { refundPendingReason: 'Refund requires manual review (no captured payment found)' }
+              : {}),
             userId: order.userId,
           },
-        });
+        }),
+      ];
+
+      if (refund && refund.status === 'PROCESSED') {
+        notifPromises.push(
+          notificationService.notify({
+            eventType: 'REFUND_PROCESSED',
+            entityType: 'ORDER',
+            entityId: order._id,
+            recipientEmail: customer.email || undefined,
+            recipientPhone: customer.phone || undefined,
+            idempotencyKey: `REFUND_PROCESSED:${refund._id || order._id}`,
+            data: {
+              customerName: customer.name || 'Customer',
+              orderNumber: order.orderNumber,
+              amount: refund.amount,
+              refundId: refund._id?.toString(),
+              userId: order.userId,
+            },
+          })
+        );
       }
+
+      await Promise.allSettled(notifPromises);
     }
   } catch (notifErr) {
     console.warn('[RTO_SETTLEMENT] Failed to dispatch cancellation notification:', notifErr);
