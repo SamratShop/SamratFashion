@@ -26,6 +26,7 @@ import {
   Compass,
 } from "lucide-react";
 import { formatCityStatePin, cleanAddressLine, normalizeIndianPhoneInput } from "@/lib/addressFormat";
+import { INDIAN_STATES_AND_UTS, normalizeIndianStateName, lookupIndianPincode } from "@/lib/indianStates";
 import { sanitizeLoginRedirect } from "@/lib/authRedirect";
 
 export function AddressBookClient() {
@@ -179,7 +180,7 @@ export function AddressBookClient() {
         addressLine1: address.addressLine1,
         addressLine2: address.addressLine2 || "",
         city: address.city,
-        state: address.state,
+        state: normalizeIndianStateName(address.state) || address.state,
         postalCode: address.postalCode,
         country: address.country || "India",
         landmark: address.landmark || "",
@@ -900,11 +901,27 @@ export function AddressBookClient() {
                         value={formData.postalCode}
                         onChange={(e) => {
                           const val = e.target.value.replace(/\D/g, "");
-                          setFormData({ ...formData, postalCode: val });
+                          setFormData((prev) => ({ ...prev, postalCode: val }));
                           if (validationErrors.postalCode) {
                             setValidationErrors({
                               ...validationErrors,
                               postalCode: "",
+                            });
+                          }
+                          if (val.length === 6) {
+                            void lookupIndianPincode(val).then((detected) => {
+                              if (!detected) return;
+                              setFormData((prev) => {
+                                if (prev.postalCode !== val) return prev;
+                                return {
+                                  ...prev,
+                                  state: detected.state || prev.state,
+                                  city: prev.city.trim() ? prev.city : detected.city || prev.city,
+                                };
+                              });
+                              if (detected.state && validationErrors.state) {
+                                setValidationErrors((prev) => ({ ...prev, state: "" }));
+                              }
                             });
                           }
                         }}
@@ -1040,7 +1057,7 @@ export function AddressBookClient() {
                       >
                         State *
                       </label>
-                      <input
+                      <select
                         id="addr-state"
                         required
                         value={formData.state}
@@ -1058,9 +1075,14 @@ export function AddressBookClient() {
                             ? "border-red-500 focus:border-red-600 ring-1 ring-red-500/20"
                             : "border-outline-variant/60 focus:border-on-surface focus:bg-surface-container-lowest"
                         }`}
-                        placeholder="e.g. Delhi, Maharashtra"
-                        type="text"
-                      />
+                      >
+                        <option value="">Select State / UT</option>
+                        {INDIAN_STATES_AND_UTS.map((stateName) => (
+                          <option key={stateName} value={stateName}>
+                            {stateName}
+                          </option>
+                        ))}
+                      </select>
                       {validationErrors.state && (
                         <p className="mt-1 text-xs text-red-600 font-sans">
                           {validationErrors.state}

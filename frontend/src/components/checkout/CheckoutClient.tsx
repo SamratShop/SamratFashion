@@ -13,6 +13,7 @@ import Image from "next/image";
 
 import { api } from "@/lib/api";
 import { formatCityStatePin, cleanAddressLine, normalizeIndianPhoneInput } from "@/lib/addressFormat";
+import { INDIAN_STATES_AND_UTS, lookupIndianPincode } from "@/lib/indianStates";
 import { resolveCheckoutVerificationRoute } from "@/lib/checkoutRouting";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
@@ -1124,7 +1125,23 @@ export function CheckoutClient() {
                     required
                     maxLength={6}
                     value={newAddrForm.postalCode}
-                    onChange={(e) => setNewAddrForm({ ...newAddrForm, postalCode: e.target.value.replace(/\D/g, "") })}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, "");
+                      setNewAddrForm((prev) => ({ ...prev, postalCode: val }));
+                      if (val.length === 6) {
+                        void lookupIndianPincode(val).then((detected) => {
+                          if (!detected) return;
+                          setNewAddrForm((prev) => {
+                            if (prev.postalCode !== val) return prev;
+                            return {
+                              ...prev,
+                              state: detected.state || prev.state,
+                              city: prev.city.trim() ? prev.city : detected.city || prev.city,
+                            };
+                          });
+                        });
+                      }
+                    }}
                     className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-on-surface"
                     placeholder="560001"
                   />
@@ -1150,14 +1167,19 @@ export function CheckoutClient() {
                   <label className="block font-sans text-xs text-on-surface-variant uppercase font-bold mb-1">
                     State *
                   </label>
-                  <input
-                    type="text"
+                  <select
                     required
                     value={newAddrForm.state}
                     onChange={(e) => setNewAddrForm({ ...newAddrForm, state: e.target.value })}
                     className="w-full bg-surface-container-low border border-outline-variant/60 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-on-surface"
-                    placeholder="Karnataka"
-                  />
+                  >
+                    <option value="">Select State / UT</option>
+                    {INDIAN_STATES_AND_UTS.map((stateName) => (
+                      <option key={stateName} value={stateName}>
+                        {stateName}
+                      </option>
+                    ))}
+                  </select>
                   {newAddrErrors.state && <p className="text-xs text-red-600 mt-1 font-sans">{newAddrErrors.state}</p>}
                 </div>
               </div>
