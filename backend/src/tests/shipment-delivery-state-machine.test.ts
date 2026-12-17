@@ -10,6 +10,7 @@ import axios from 'axios';
 import { connectSafeTestDb, createTestProduct } from './testHelpers';
 import { IOrder, Order } from '../models/Order';
 import { Shipment } from '../models/Shipment';
+import { CourierQuote } from '../models/CourierQuote';
 import { Fulfillment, FulfillmentStatus } from '../models/Fulfillment';
 import { AuditLog } from '../models/AuditLog';
 import { LogisticsEventLog } from '../models/LogisticsEventLog';
@@ -869,6 +870,7 @@ async function runTests() {
       issuedAt: new Date(),
       itemsSnapshot: [
         {
+          invoiceLineId: `line_rto_${Date.now()}`,
           productId: testProd._id,
           productName: testProd.name,
           productImage: '/placeholder.png',
@@ -1126,9 +1128,43 @@ async function runTests() {
     );
     check(unpaidRtoOp?.status === 'COMPLETED', '8.5 Unpaid RTO order still settles as COMPLETED');
 
-    // 8.8-8.9 (Item 3): Terminal shipments immutable to tracking-only edits; non-terminal allows AWB correction
-    const origCancAwb = cancPendShip.awbNumber;
+    // 8.8-8.9 (Item 3): Terminal manual shipments immutable to tracking-only edits; non-terminal manual allows AWB correction; provider shipments block manual tracking edits
+    const cancManualOrder = await Order.create(
+      buildOrderPayload(adminId, 'TERM-MAN-AWB', { status: 'CANCELLED', paymentStatus: 'PAID' })
+    );
+    cleanupOrderIds.push(cancManualOrder._id as mongoose.Types.ObjectId);
+    const origCancAwb = `AWB-CANC-MAN-${Date.now()}`;
+    const cancManualShip = await Shipment.create({
+      orderId: cancManualOrder._id,
+      userId: adminId,
+      carrier: 'Delhivery',
+      trackingNumber: origCancAwb,
+      awbNumber: origCancAwb,
+      provider: 'manual',
+      status: 'CANCELLED',
+      createdBy: adminId,
+      updatedBy: adminId,
+      trackingHistory: [],
+    });
+    cleanupShipmentIds.push(cancManualShip._id as mongoose.Types.ObjectId);
     const errTermTrackEdit = await runController(
+      updateShipment,
+      {
+        params: { id: cancManualOrder._id.toString() },
+        body: { carrier: 'TamperedCarrier', trackingNumber: 'AWB-TAMPERED' },
+        user: { id: adminId.toString(), role: 'ADMIN' },
+      },
+      createMockRes()
+    );
+    const cancShipAfterTrackEdit = await Shipment.findById(cancManualShip._id);
+    check(
+      errTermTrackEdit?.statusCode === 400 &&
+        errTermTrackEdit?.code === 'INVALID_SHIPMENT_TRANSITION' &&
+        cancShipAfterTrackEdit?.awbNumber === origCancAwb,
+      '8.8 Tracking-only edit on CANCELLED manual shipment rejected with 400 and AWB unchanged'
+    );
+
+    const errProvTrackEdit = await runController(
       updateShipment,
       {
         params: { id: cancPendOrder._id.toString() },
@@ -1137,12 +1173,9 @@ async function runTests() {
       },
       createMockRes()
     );
-    const cancShipAfterTrackEdit = await Shipment.findById(cancPendShip._id);
     check(
-      errTermTrackEdit?.statusCode === 400 &&
-        errTermTrackEdit?.code === 'INVALID_SHIPMENT_TRANSITION' &&
-        cancShipAfterTrackEdit?.awbNumber === origCancAwb,
-      '8.8 Tracking-only edit on CANCELLED shipment rejected with 400 and AWB unchanged'
+      errProvTrackEdit?.statusCode === 400 && errProvTrackEdit?.code === 'PROVIDER_SHIPMENT_TRACKING_IMMUTABLE',
+      '8.8b Tracking-only edit on provider-managed nimbuspost shipment rejected with PROVIDER_SHIPMENT_TRACKING_IMMUTABLE'
     );
 
     const nonTermOrder = await Order.create(
@@ -1152,10 +1185,10 @@ async function runTests() {
     const nonTermShip = await Shipment.create({
       orderId: nonTermOrder._id,
       userId: adminId,
-      carrier: 'NimbusPost',
+      carrier: 'Delhivery',
       trackingNumber: `AWB-ORIG-${Date.now()}`,
       awbNumber: `AWB-ORIG-${Date.now()}`,
-      provider: 'nimbuspost',
+      provider: 'manual',
       status: 'IN_TRANSIT',
       createdBy: adminId,
       updatedBy: adminId,
@@ -1247,6 +1280,37 @@ async function runTests() {
     await Shipment.init();
     const { expireStaleShipmentClaims } = await import('../controllers/shipmentController');
 
+    const createValidProviderQuote = async (ord: IOrder) =>
+      CourierQuote.create({
+        orderId: ord._id,
+        orderNumber: ord.orderNumber,
+        provider: 'nimbuspost',
+        originPostalCode: '229402',
+        destinationPostalCode: '560001',
+        orderValuePaise: 50000,
+        paymentMode: 'prepaid',
+        packageDetails: { weightGrams: 500, lengthCm: 30, widthCm: 25, heightCm: 5 },
+        packageFingerprint: `fp_sm_${ord._id}`,
+        availableCouriers: [
+          {
+            courierId: '14',
+            courierCode: 'DELHIVERY',
+            courierName: 'Delhivery Air',
+            chargeableWeightGrams: 500,
+            forwardRatePaise: 6500,
+            codChargesPaise: 0,
+            surchargesPaise: 0,
+            totalRatePaise: 6500,
+            totalRateRupees: 65,
+          },
+        ],
+        excludedCouriers: [],
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        createdBy: adminId,
+      });
+
+    const e5Quote = await createValidProviderQuote(e5Order);
+
     try {
       const r1 = createMockRes();
       const r2 = createMockRes();
@@ -1255,8 +1319,18 @@ async function runTests() {
           createShipment as any,
           {
             params: { id: e5Order._id.toString() },
-            headers: { 'idempotency-key': 'ship-key-1' },
-            body: { mode: 'PROVIDER' },
+            headers: { 'idempotency-key': `ship-key-1-${Date.now()}` },
+            body: {
+              mode: 'PROVIDER',
+              provider: 'nimbuspost',
+              quoteId: e5Quote._id.toString(),
+              courierId: '14',
+              quotedRatePaise: 6500,
+              weightGrams: 500,
+              lengthCm: 30,
+              widthCm: 25,
+              heightCm: 5,
+            },
             user: { id: adminId.toString(), role: 'ADMIN' },
           },
           r1
@@ -1265,8 +1339,18 @@ async function runTests() {
           createShipment as any,
           {
             params: { id: e5Order._id.toString() },
-            headers: { 'idempotency-key': 'ship-key-2' },
-            body: { mode: 'PROVIDER' },
+            headers: { 'idempotency-key': `ship-key-2-${Date.now()}` },
+            body: {
+              mode: 'PROVIDER',
+              provider: 'nimbuspost',
+              quoteId: e5Quote._id.toString(),
+              courierId: '14',
+              quotedRatePaise: 6500,
+              weightGrams: 500,
+              lengthCm: 30,
+              widthCm: 25,
+              heightCm: 5,
+            },
             user: { id: adminId.toString(), role: 'ADMIN' },
           },
           r2
@@ -1345,13 +1429,24 @@ async function runTests() {
         createdBy: adminId,
         updatedBy: adminId,
       });
+      const staleQuote = await createValidProviderQuote(staleOrder);
       const rStale = createMockRes();
       const errStale = await runController(
         createShipment as any,
         {
           params: { id: staleOrder._id.toString() },
-          headers: { 'idempotency-key': 'stale-retry-1' },
-          body: { mode: 'PROVIDER' },
+          headers: { 'idempotency-key': `stale-retry-1-${Date.now()}` },
+          body: {
+            mode: 'PROVIDER',
+            provider: 'nimbuspost',
+            quoteId: staleQuote._id.toString(),
+            courierId: '14',
+            quotedRatePaise: 6500,
+            weightGrams: 500,
+            lengthCm: 30,
+            widthCm: 25,
+            heightCm: 5,
+          },
           user: { id: adminId.toString(), role: 'ADMIN' },
         },
         rStale
@@ -1430,13 +1525,24 @@ async function runTests() {
           throw new AppError('NimbusPost API request timed out. Please try again.', 504, 'GATEWAY_TIMEOUT');
         },
       });
+      const ambigQuote = await createValidProviderQuote(ambigOrder);
       const rAmbig = createMockRes();
       const errAmbig = await runController(
         createShipment as any,
         {
           params: { id: ambigOrder._id.toString() },
-          headers: { 'idempotency-key': 'ambig-1' },
-          body: { mode: 'PROVIDER' },
+          headers: { 'idempotency-key': `ambig-1-${Date.now()}` },
+          body: {
+            mode: 'PROVIDER',
+            provider: 'nimbuspost',
+            quoteId: ambigQuote._id.toString(),
+            courierId: '14',
+            quotedRatePaise: 6500,
+            weightGrams: 500,
+            lengthCm: 30,
+            widthCm: 25,
+            heightCm: 5,
+          },
           user: { id: adminId.toString(), role: 'ADMIN' },
         },
         rAmbig

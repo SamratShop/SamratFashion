@@ -390,7 +390,7 @@ async function runPhoneOtpTests() {
       purpose: "login",
     });
     shouldFailSend = false;
-    assert(failSendRes.status === 500, "Provider delivery failure must propagate");
+    assert(failSendRes.status === 200, "Login OTP must return generic 200 on provider failure to prevent phone enumeration");
     const activeTokenAfterFail = await PhoneOtpToken.findOne({
       phone: testPhones[3],
       purpose: "login",
@@ -514,13 +514,14 @@ async function runPhoneOtpTests() {
       { Cookie: enrollCookies }
     );
     assert(enrollVerify.status === 200 && enrollVerify.json?.data?.phoneVerified === true, "Phone enrollment should verify and link phone");
+    const enrolledCookies = extractCookieHeader(enrollVerify.setCookies) || enrollCookies;
 
     // updateProfile must NOT allow changing or removing a verified mobile number directly
     const changeVerifiedPhoneRes = await request(
       "PATCH",
       "/api/auth/profile",
       { name: "Enroll User Updated", phone: "9876500099" },
-      { Cookie: enrollCookies }
+      { Cookie: enrolledCookies }
     );
     assert(
       changeVerifiedPhoneRes.status === 403 && changeVerifiedPhoneRes.json?.code === "VERIFIED_PHONE_PROTECTED",
@@ -530,7 +531,7 @@ async function runPhoneOtpTests() {
       "PATCH",
       "/api/auth/profile",
       { name: "Enroll User Updated", phone: "" },
-      { Cookie: enrollCookies }
+      { Cookie: enrolledCookies }
     );
     assert(
       removeVerifiedPhoneRes.status === 403 && removeVerifiedPhoneRes.json?.code === "VERIFIED_PHONE_PROTECTED",
@@ -541,7 +542,7 @@ async function runPhoneOtpTests() {
       "PATCH",
       "/api/auth/profile",
       { name: "Enroll User Updated" },
-      { Cookie: enrollCookies }
+      { Cookie: enrolledCookies }
     );
     assert(updateNameRes.status === 200, `Updating name via updateProfile should succeed, got ${updateNameRes.status}`);
 
@@ -551,9 +552,9 @@ async function runPhoneOtpTests() {
       { userId: enrollUserDoc._id },
       { $set: { authTime: Math.floor(Date.now() / 1000) - 20 * 60 } }
     );
-    const revokeOthersRes = await request("POST", "/api/auth/sessions/revoke-others", undefined, { Cookie: enrollCookies });
+    const revokeOthersRes = await request("POST", "/api/auth/sessions/revoke-others", undefined, { Cookie: enrolledCookies });
     assert(revokeOthersRes.status === 200, `revoke-others should succeed, got ${revokeOthersRes.status}`);
-    const afterRevokeCookies = extractCookieHeader(revokeOthersRes.setCookies);
+    const afterRevokeCookies = extractCookieHeader(revokeOthersRes.setCookies) || enrolledCookies;
     const bypassAfterRevoke = await request(
       "POST",
       "/api/auth/phone/enroll/send-otp",
@@ -565,7 +566,7 @@ async function runPhoneOtpTests() {
       `revoke-others on an old session must NOT bypass recent auth, got ${bypassAfterRevoke.status} ${bypassAfterRevoke.json?.code}`
     );
 
-    const refreshedOldSession = await request("POST", "/api/auth/refresh", undefined, { Cookie: enrollCookies });
+    const refreshedOldSession = await request("POST", "/api/auth/refresh", undefined, { Cookie: enrolledCookies });
     assert(refreshedOldSession.status === 200, `Refresh should succeed, got ${refreshedOldSession.status}`);
     const refreshedCookies = extractCookieHeader(refreshedOldSession.setCookies);
     const bypassAttempt = await request(

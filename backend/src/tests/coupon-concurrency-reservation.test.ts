@@ -82,6 +82,7 @@ async function runCouponConcurrencySuite(): Promise<void> {
       email: `user_single_${timestamp}@example.com`,
       role: UserRole.CUSTOMER,
       passwordHash: 'dummy_hash',
+      emailVerified: true,
     });
     cleanupUserIds.push(user1._id as mongoose.Types.ObjectId);
 
@@ -155,6 +156,7 @@ async function runCouponConcurrencySuite(): Promise<void> {
           email: `multi_user_${idx}_${timestamp}@example.com`,
           role: UserRole.CUSTOMER,
           passwordHash: 'dummy_hash',
+          emailVerified: true,
         });
         cleanupUserIds.push(u._id as mongoose.Types.ObjectId);
         return u;
@@ -201,6 +203,7 @@ async function runCouponConcurrencySuite(): Promise<void> {
       email: `multi_slot_${timestamp}@example.com`,
       role: UserRole.CUSTOMER,
       passwordHash: 'dummy_hash',
+      emailVerified: true,
     });
     cleanupUserIds.push(user3._id as mongoose.Types.ObjectId);
 
@@ -294,6 +297,7 @@ async function runCouponConcurrencySuite(): Promise<void> {
       email: `retry_user_${timestamp}@example.com`,
       role: UserRole.CUSTOMER,
       passwordHash: 'dummy_hash',
+      emailVerified: true,
     });
     cleanupUserIds.push(user6._id as mongoose.Types.ObjectId);
 

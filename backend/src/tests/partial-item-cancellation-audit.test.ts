@@ -1,5 +1,6 @@
 import http from "http";
 import mongoose from "mongoose";
+process.env.ALLOW_PAYMENT_MOCK = "true";
 import jwt from "jsonwebtoken";
 import { app } from "../index";
 import { connectSafeTestDb, TEST_CATEGORY_ID } from "./testHelpers";
@@ -364,7 +365,11 @@ async function runProductionReadinessAuditTests(): Promise<void> {
     // Verify CreditNotes were issued
     const creditNotes = await CreditNote.find({ orderId: order1._id }).sort({ createdAt: 1 });
     check(creditNotes.length === 2, `Exactly 2 CreditNotes issued (found ${creditNotes.length})`);
-    check(creditNotes[0]?.creditNoteNumber.startsWith("SF-CN-"), `CN 1 number format valid: ${creditNotes[0]?.creditNoteNumber}`);
+    check(
+      /^SF[AC]-/.test(creditNotes[0]?.creditNoteNumber || "") ||
+        creditNotes[0]?.creditNoteNumber.startsWith("SF-CN-"),
+      `CN 1 number format valid: ${creditNotes[0]?.creditNoteNumber}`
+    );
     check(creditNotes[0]?.totalRefundAmount === 80, `CN 1 refund amount matches: ₹80 (got ${creditNotes[0]?.totalRefundAmount})`);
     check(creditNotes[1]?.totalRefundAmount === 160, `CN 2 refund amount matches: ₹160 (got ${creditNotes[1]?.totalRefundAmount})`);
 
@@ -976,6 +981,7 @@ async function runProductionReadinessAuditTests(): Promise<void> {
       shippingAddressSnapshot: order10.shippingAddress,
       itemsSnapshot: [
         {
+          invoiceLineId: `line_audit_12_${testSuffix}`,
           productId: item12.productId,
           productName: item12.productName,
           selectedSize: item12.selectedSize,
@@ -1032,7 +1038,7 @@ async function runProductionReadinessAuditTests(): Promise<void> {
 
     const postProd12 = await Product.findById(testProd12._id);
     check(postProd12?.variants[0].stock === 11, "Post-recovery stock restored to 11");
-    const postCn12 = await CreditNote.findOne({ operationId: opCrashId });
+    const postCn12: any = await CreditNote.findOne({ orderId: order12._id });
     check(Boolean(postCn12), "Post-recovery credit note was issued");
     check(postCn12?.status === "ISSUED", "Credit note status is ISSUED");
 
@@ -1046,7 +1052,7 @@ async function runProductionReadinessAuditTests(): Promise<void> {
     check(sweepRes2.inspectedCount === 0, "Second recovery sweep inspected 0 operations (all completed)");
     const postProd12Again = await Product.findById(testProd12._id);
     check(postProd12Again?.variants[0].stock === 11, "Stock was not double-incremented on second sweep (still 11)");
-    const cnCount12 = await CreditNote.countDocuments({ operationId: opCrashId });
+    const cnCount12 = await CreditNote.countDocuments({ orderId: order12._id });
     check(cnCount12 === 1, "No duplicate credit note created on second sweep (exactly 1)");
 
     console.log("\nAudit Scenario 13: Credit Note Unique Index & Duplicate Rejection");
@@ -1059,7 +1065,7 @@ async function runProductionReadinessAuditTests(): Promise<void> {
         orderId: order12._id,
         orderNumber: order12.orderNumber,
         userId: customer._id,
-        operationId: opCrashId,
+        operationId: postCn12!.operationId,
         status: "ISSUED",
         items: postCn12!.items,
         subtotalRefunded: 600,

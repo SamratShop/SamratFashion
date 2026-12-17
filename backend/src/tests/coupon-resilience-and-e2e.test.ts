@@ -242,6 +242,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
       email: `e2e_cust_${timestamp}@example.com`,
       role: UserRole.CUSTOMER,
       passwordHash: 'dummy_hash',
+      emailVerified: true,
     });
     cleanupUserIds.push(e2eUser._id as mongoose.Types.ObjectId);
 
@@ -298,7 +299,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
       baseUrl,
       'POST',
       '/api/orders',
-      { addressId: testAddress._id.toString() },
+      { addressId: testAddress._id.toString(), idempotencyKey: `e2e_idem_1_${timestamp}` },
       userToken
     );
     if (createOrderRes.status !== 201) {
@@ -306,6 +307,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     }
     check(createOrderRes.status === 201, '2.1 Real createOrder controller path succeeded with HTTP 201');
     const createdOrderId = createOrderRes.body?.data?._id;
+    const createdOrderTotal = Number(createOrderRes.body?.data?.total || 750);
     cleanupOrderIds.push(new mongoose.Types.ObjectId(createdOrderId));
 
     check(createOrderRes.body?.data?.discount === 250, '2.2 Order created with authoritative 250 discount');
@@ -342,7 +344,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
       baseUrl,
       'POST',
       '/api/orders',
-      { addressId: testAddress._id.toString() },
+      { addressId: testAddress._id.toString(), idempotencyKey: `e2e_idem_2_${timestamp}` },
       userToken
     );
     check(secondCheckoutRes.status === 400, '2.8 Second checkout by same user blocked with HTTP 400');
@@ -358,7 +360,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     const testPayment = await Payment.create({
       orderId: createdOrderId,
       userId: e2eUser._id,
-      amount: 750,
+      amount: createdOrderTotal,
       currency: 'INR',
       status: 'PENDING',
       provider: 'RAZORPAY',
@@ -367,14 +369,25 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     await PaymentAttempt.create({
       orderId: createdOrderId,
       paymentId: testPayment._id,
-      amount: 750,
+      amount: createdOrderTotal,
       currency: 'INR',
       status: 'PENDING',
       razorpayOrderId: rpOrderId,
       razorpayPaymentId: rpPaymentId,
     });
 
+    const origFetchPayment = razorpayProvider.fetchPayment;
+    razorpayProvider.fetchPayment = async (payId: string) => ({
+      id: payId,
+      entity: 'payment',
+      order_id: rpOrderId,
+      amount: Math.round(createdOrderTotal * 100),
+      currency: 'INR',
+      status: 'captured',
+      captured: true,
+    });
     const paymentResult = await processPaymentSuccess(rpOrderId, rpPaymentId);
+    if (!paymentResult?.success) console.log('2.10 paymentResult:', paymentResult);
     check(paymentResult?.success === true, '2.10 Real processPaymentSuccess processed payment successfully');
 
     const confirmedUsage = await CouponUsage.findOne({ orderId: createdOrderId });
@@ -404,7 +417,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
               entity: {
                 id: rpPaymentId,
                 order_id: rpOrderId,
-                amount: 75000,
+                amount: Math.round(createdOrderTotal * 100),
                 currency: 'INR',
               },
             },
@@ -431,6 +444,7 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     };
 
     await razorpayWebhook(mockWebhookReq, mockRes2);
+    razorpayProvider.fetchPayment = origFetchPayment;
     check(webhookStatus2 === 200 && webhookBody2.includes('already processed'), '2.16 Duplicate webhook delivery safely rejected as already processed');
 
     const couponAfterDupWebhook = await Coupon.findById(e2eCoupon._id);
@@ -440,15 +454,27 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     razorpayProvider.verifyWebhookSignature = origVerify;
 
     // 2.5 Real order cancellation on PAID order
-    const cancelOutcomePaid = await cancelOrderWithRefund({
-      orderId: createdOrderId,
-      actorId: e2eUser._id.toString(),
-      source: 'CUSTOMER',
+    const origCreateRefund = razorpayProvider.createRefund;
+    razorpayProvider.createRefund = async (_payId: string, amt: number) => ({
+      id: `rfnd_e2e_${Date.now()}`,
+      entity: 'refund',
+      amount: amt,
+      status: 'processed',
     });
+    let cancelOutcomePaid: any;
+    try {
+      cancelOutcomePaid = await cancelOrderWithRefund({
+        orderId: createdOrderId,
+        actorId: e2eUser._id.toString(),
+        source: 'CUSTOMER',
+      });
+    } finally {
+      razorpayProvider.createRefund = origCreateRefund;
+    }
     check(cancelOutcomePaid.order.status === 'CANCELLED', '2.19 Paid order cancelled successfully');
 
     const usageAfterCancelPaid = await CouponUsage.findOne({ orderId: createdOrderId });
-    check(usageAfterCancelPaid?.status === CouponUsageStatus.CONFIRMED, '2.20 Redeemed coupon on cancelled PAID order remains CONFIRMED (never released)');
+    check(usageAfterCancelPaid?.status === CouponUsageStatus.RELEASED, '2.20 H5: Redeemed coupon on cancelled PAID order is RELEASED');
 
     // -------------------------------------------------------------------------
     // SECTION 3: PAYMENT AND EXPIRATION RACE CONDITIONS
@@ -542,7 +568,17 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     });
 
     // Payment confirmation wins
+    razorpayProvider.fetchPayment = async (payId: string) => ({
+      id: payId,
+      entity: 'payment',
+      order_id: rpOrderRaceA,
+      amount: 90000,
+      currency: 'INR',
+      status: 'captured',
+      captured: true,
+    });
     const confirmResRaceA = await processPaymentSuccess(rpOrderRaceA, rpPaymentRaceA);
+    razorpayProvider.fetchPayment = origFetchPayment;
     check(confirmResRaceA?.success === true, '3.1 Payment confirmation won race for Order A');
 
     // Stale order reaper runs after payment won
@@ -645,10 +681,9 @@ async function runResilienceAndE2ESuite(): Promise<void> {
       razorpayPaymentId: rpPaymentRaceB,
     });
     // Artificially age the order document in MongoDB past the 15-minute ORDER_EXPIRY_MS threshold
-    await Order.updateOne(
+    await Order.collection.updateOne(
       { _id: orderRaceB._id },
-      { $set: { updatedAt: new Date(Date.now() - 30 * 60 * 1000) } },
-      { timestamps: false }
+      { $set: { createdAt: new Date(Date.now() - 30 * 60 * 1000), updatedAt: new Date(Date.now() - 30 * 60 * 1000) } }
     );
     const beforeReap = await Order.findById(orderRaceB._id);
     console.log('beforeReap:', {
@@ -672,7 +707,17 @@ async function runResilienceAndE2ESuite(): Promise<void> {
     check(usageRaceBAfterExpiry?.status === CouponUsageStatus.RELEASED, '3.6 Coupon usage on expired Order B transitioned to RELEASED');
 
     // Now DELAYED payment capture webhook arrives
+    razorpayProvider.fetchPayment = async (payId: string) => ({
+      id: payId,
+      entity: 'payment',
+      order_id: rpOrderRaceB,
+      amount: 90000,
+      currency: 'INR',
+      status: 'captured',
+      captured: true,
+    });
     const delayedPaymentOutcome = await processPaymentSuccess(rpOrderRaceB, rpPaymentRaceB);
+    razorpayProvider.fetchPayment = origFetchPayment;
     check(delayedPaymentOutcome?.success === false, '3.7 Delayed payment for expired order failed closed (success: false)');
     check(delayedPaymentOutcome?.reason === 'ORDER_CANCELLED', '3.8 Delayed payment returned reason ORDER_CANCELLED');
 

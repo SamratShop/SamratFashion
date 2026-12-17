@@ -354,6 +354,7 @@ async function run() {
     const adminListRes = await invokeHandler(getAdminReturns, {
       user: { id: admin._id.toString(), role: 'ADMIN' },
       params: {},
+      query: { search: String(createdReturnData._id), limit: '100' },
     });
     const adminItem = adminListRes.res.body?.data?.find(
       (r: any) => String(r._id) === String(createdReturnData._id)

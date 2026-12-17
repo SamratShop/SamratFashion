@@ -12,7 +12,7 @@ A full-stack e-commerce platform for tailored Indian menswear (Nehru jackets, Sa
 |-------|-----------|
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 |
 | **Backend** | Express.js 5, TypeScript, Node.js |
-| **Database** | MongoDB (Mongoose ODM v9.9) |
+| **Database** | MongoDB (Mongoose ODM v9.12) |
 | **Auth** | JWT (access + refresh tokens), bcryptjs |
 | **Payments** | Razorpay (INR) |
 | **Shipping / Logistics** | NimbusPost V2 (with a mock provider for local development) |

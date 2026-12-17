@@ -140,6 +140,7 @@ async function runCustomerHardeningTests(): Promise<void> {
       passwordHash: hashed,
       role: UserRole.ADMIN,
       status: UserStatus.ACTIVE,
+      emailVerified: true,
     }).save();
 
     const customer = await new User({
@@ -155,6 +156,7 @@ async function runCustomerHardeningTests(): Promise<void> {
       passwordHash: hashed,
       role: UserRole.SUPER_ADMIN,
       status: UserStatus.ACTIVE,
+      emailVerified: true,
     }).save();
 
     const adminToken = await loginToken(serverUrl, admin.email || "", rawPass);

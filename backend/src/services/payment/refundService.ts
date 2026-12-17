@@ -7,6 +7,8 @@ import { Refund, IRefund } from '../../models/Refund';
 import { DuplicateCaptureRefund } from '../../models/DuplicateCaptureRefund';
 import { ReturnRequest, IReturnRequest } from '../../models/ReturnRequest';
 import { Invoice } from '../../models/Invoice';
+import { Fulfillment } from '../../models/Fulfillment';
+import { Shipment } from '../../models/Shipment';
 import { AuditLog } from '../../models/AuditLog';
 import { User } from '../../models/User';
 import { AppError } from '../../utils/AppError';
@@ -31,6 +33,7 @@ export interface CreateRefundParams {
   actorRole: string;
   session?: mongoose.ClientSession;
   offlineRefundDetails?: OfflineRefundDetails;
+  missingInvoiceObligation?: boolean;
 }
 
 const OFFLINE_REFUND_MODES = ['UPI', 'BANK_TRANSFER', 'CASH'] as const;
@@ -1958,7 +1961,37 @@ export async function tryIssueCreditNotePostCommit(
     const { issueCreditNoteForProcessedRefund } = await import('../gst/creditNoteService');
     const cn = await issueCreditNoteForProcessedRefund(refund, reason || refund.reason || `Refund ${refund._id}`);
     if (!cn) {
-      return undefined;
+      const order = await Order.findById(refund.orderId).select('status deliveredAt partiallyCancelled cancellationOperations').lean();
+      const fulfilledStatuses = new Set(['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED']);
+      if (!order) {
+        throw new Error(`Order ${refund.orderId} not found when checking credit note obligation`);
+      }
+      const hasOpInvoiceObligation = (order.cancellationOperations || []).some(
+        (op: any) => typeof op?.reason === 'string' && op.reason.includes('[INVOICE_OBLIGATION_REQUIRED]')
+      );
+      const [hasFulfillment, hasShipment, hasInvoiceObligationAudit] = await Promise.all([
+        Fulfillment.exists({ orderId: refund.orderId }),
+        Shipment.exists({ orderId: refund.orderId }),
+        AuditLog.exists({
+          entityType: 'ORDER',
+          entityId: refund.orderId,
+          action: { $in: ['INVOICE_ISSUANCE_FAILED', 'INVOICE_OBLIGATION_MISSING_AT_CANCEL'] },
+        }),
+      ]);
+      if (
+        fulfilledStatuses.has(order.status) ||
+        Boolean(order.deliveredAt) ||
+        Boolean(order.partiallyCancelled) ||
+        hasOpInvoiceObligation ||
+        Boolean(hasFulfillment) ||
+        Boolean(hasShipment) ||
+        Boolean(hasInvoiceObligationAudit) ||
+        Boolean(refund.accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED'))
+      ) {
+        throw new Error(
+          `INVOICE_OBLIGATION_REQUIRED: Invoice missing for ${order.status} order ${refund.orderId} with fulfillment/active lifecycle evidence; cannot mark accounting settlement COMPLETED without credit note`
+        );
+      }
     }
     try {
       await Refund.updateOne(
@@ -1974,7 +2007,12 @@ export async function tryIssueCreditNotePostCommit(
     }
     return undefined;
   } catch (cnErr: unknown) {
-    const errMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
+    const rawErrMsg = cnErr instanceof Error ? cnErr.message : String(cnErr);
+    const errMsg =
+      refund.accountingSettlementError?.includes('INVOICE_OBLIGATION_REQUIRED') &&
+      !rawErrMsg.includes('INVOICE_OBLIGATION_REQUIRED')
+        ? `INVOICE_OBLIGATION_REQUIRED: ${rawErrMsg}`
+        : rawErrMsg;
     try {
       await Refund.updateOne(
         { _id: refund._id, accountingSettlementStatus: { $ne: 'RECONCILIATION_REQUIRED' } },
@@ -2803,7 +2841,8 @@ export const createInternalRefund = async ({
   actorId,
   actorRole,
   session: callerSession,
-  offlineRefundDetails
+  offlineRefundDetails,
+  missingInvoiceObligation
 }: CreateRefundParams): Promise<IRefund> => {
   const isCallerOwnedSession = Boolean(callerSession);
   const session = callerSession || (await mongoose.startSession());
@@ -3031,6 +3070,7 @@ export const createInternalRefund = async ({
             initiatedByRole: actorRole || 'ADMIN',
             submissionState: alreadyPaid ? 'CONFIRMED' : 'INTENT_CREATED',
             accountingSettlementStatus: 'PENDING',
+            ...(missingInvoiceObligation ? { accountingSettlementError: 'INVOICE_OBLIGATION_REQUIRED_FOR_CONFIRMED_ORDER' } : {}),
             ...(alreadyPaid ? { processedAt: new Date() } : {}),
           }).save();
         } catch (saveErr: any) {
@@ -3518,7 +3558,8 @@ if (alreadyPaid) {
           reason: reason || 'Admin initiated refund',
           razorpayPaymentId: attempt.razorpayPaymentId,
           initiatedBy: new mongoose.Types.ObjectId(actorId),
-          initiatedByRole: actorRole
+          initiatedByRole: actorRole,
+          ...(missingInvoiceObligation ? { accountingSettlementError: 'INVOICE_OBLIGATION_REQUIRED_FOR_CONFIRMED_ORDER' } : {})
         }
       ],
       { session }
@@ -3663,7 +3704,8 @@ if (alreadyPaid) {
           reason: reason || 'Admin initiated refund',
           razorpayPaymentId: attempt.razorpayPaymentId,
           initiatedBy: new mongoose.Types.ObjectId(actorId),
-          initiatedByRole: actorRole
+          initiatedByRole: actorRole,
+          ...(missingInvoiceObligation ? { accountingSettlementError: 'INVOICE_OBLIGATION_REQUIRED_FOR_CONFIRMED_ORDER' } : {})
         });
       } catch (refundCreateErr) {
         if (returnId) {

@@ -158,6 +158,13 @@ async function runHandoverTests() {
       return { success: true } as any;
     };
 
+    const origLogisticsProvider = process.env.LOGISTICS_PROVIDER;
+    const origNimbusApiKey = process.env.NIMBUSPOST_API_KEY;
+    const origNimbusApiSecret = process.env.NIMBUSPOST_API_SECRET;
+    process.env.LOGISTICS_PROVIDER = "nimbuspost";
+    process.env.NIMBUSPOST_API_KEY = process.env.NIMBUSPOST_API_KEY || "test_np_key";
+    process.env.NIMBUSPOST_API_SECRET = process.env.NIMBUSPOST_API_SECRET || "test_np_secret";
+
     let raceErr: any = null;
     try {
       await createShipment(
@@ -185,6 +192,12 @@ async function runHandoverTests() {
     } finally {
       NimbusPostLogisticsProvider.prototype.createShipment = origCreate;
       NimbusPostLogisticsProvider.prototype.cancelShipment = origCancel;
+      if (origLogisticsProvider === undefined) delete process.env.LOGISTICS_PROVIDER;
+      else process.env.LOGISTICS_PROVIDER = origLogisticsProvider;
+      if (origNimbusApiKey === undefined) delete process.env.NIMBUSPOST_API_KEY;
+      else process.env.NIMBUSPOST_API_KEY = origNimbusApiKey;
+      if (origNimbusApiSecret === undefined) delete process.env.NIMBUSPOST_API_SECRET;
+      else process.env.NIMBUSPOST_API_SECRET = origNimbusApiSecret;
     }
 
     assert.strictEqual(raceErr?.code, "ORDER_CANCELLED_DURING_BOOKING");

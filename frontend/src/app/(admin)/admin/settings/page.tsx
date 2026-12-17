@@ -26,7 +26,7 @@ interface StoreSettings {
 const DEFAULT_SETTINGS: StoreSettings = {
   freeShippingThreshold: 999,
   standardShippingFee: 100,
-  customerLoyaltyEarnPercent: 5,
+  customerLoyaltyEarnPercent: 3,
   defaultInfluencerRewardType: "PERCENTAGE",
   defaultInfluencerRewardValue: 5,
   orderNotificationEmails: [],
