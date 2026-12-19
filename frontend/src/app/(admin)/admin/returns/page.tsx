@@ -35,7 +35,7 @@ export default function AdminReturnsPage() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [serverCounts, setServerCounts] = useState<{ total: number; pending: number; approved: number; completed: number; rejected: number } | null>(null);
+  const [serverCounts, setServerCounts] = useState<{ total: number; pending: number; approved: number; completed: number; rejected: number; refundedAmount?: number } | null>(null);
   const [unreadCutoff, setUnreadCutoff] = useState<string | null | undefined>(undefined);
   const markedSeenRef = useRef(false);
 
@@ -96,9 +96,12 @@ export default function AdminReturnsPage() {
   const kpis = serverCounts || {
     total: returns.length,
     pending: returns.filter((r) => ["REQUESTED", "INSPECTING"].includes(r.status)).length,
-    approved: returns.filter((r) => ["APPROVED", "RECEIVED"].includes(r.status)).length,
-    completed: returns.filter((r) => r.status === "COMPLETED").length,
-    rejected: returns.filter((r) => r.status === "REJECTED").length,
+    approved: returns.filter((r) => ["APPROVED", "RECEIVED", "ACCEPTED"].includes(r.status) && r.refundStatus !== "PROCESSED").length,
+    completed: returns.filter((r) => r.status === "COMPLETED" || r.refundStatus === "PROCESSED").length,
+    rejected: returns.filter((r) => ["REJECTED", "REJECTED_AFTER_INSPECTION"].includes(r.status)).length,
+    refundedAmount: returns
+      .filter((r) => r.refundStatus === "PROCESSED")
+      .reduce((sum, r) => sum + Number(r.refundAmount ?? r.calculatedRefundAmount ?? r.creditNoteTotalRefundAmount ?? 0), 0),
   };
 
   return (
@@ -130,12 +133,13 @@ export default function AdminReturnsPage() {
       )}
 
       {/* KPI Cards */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-4">
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4">
         {[
           { label: "Total Returns", value: kpis.total, color: "text-on-surface" },
           { label: "Pending Review", value: kpis.pending, color: "text-secondary", accent: "border-l-4 border-l-secondary" },
           { label: "Approved", value: kpis.approved, color: "text-primary", accent: "border-l-4 border-l-primary" },
           { label: "Completed", value: kpis.completed, color: "text-[#003ea8]", accent: "" },
+          { label: "Refunded", value: `₹${Math.round(kpis.refundedAmount ?? 0).toLocaleString("en-IN")}`, color: "text-emerald-700", accent: "border-l-4 border-l-emerald-600" },
           { label: "Rejected", value: kpis.rejected, color: "text-error", accent: "border-l-4 border-l-error" },
         ].map((kpi) => (
           <div
@@ -143,7 +147,7 @@ export default function AdminReturnsPage() {
             className={`bg-surface border border-outline-variant rounded-lg p-4 flex flex-col justify-between h-24 hover:scale-[1.02] transition-transform ${kpi.accent}`}
           >
             <span className="font-label-caps text-label-caps text-on-surface-variant">{kpi.label}</span>
-            <span className={`font-headline-sm text-headline-sm ${kpi.color}`}>
+            <span className={`font-headline-sm text-headline-sm tabular-nums ${kpi.color}`}>
               {loading ? "—" : kpi.value}
             </span>
           </div>
@@ -398,13 +402,28 @@ export default function AdminReturnsPage() {
                       <AdminStatusBadge status={ret.status} />
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-xs font-mono">
-                      <div className="font-semibold text-on-surface tabular-nums">
-                        ₹{Number(ret.calculatedRefundAmount ?? ret.creditNoteTotalRefundAmount ?? 0).toLocaleString("en-IN")} ·{" "}
-                        <span className="text-[11px] text-on-surface-variant">{ret.refundStatus || "PENDING"}</span>
-                      </div>
-                      <div className="text-[11px] text-primary">
-                        {ret.creditNoteNumber ? `CN: ${ret.creditNoteNumber}` : "CN: —"}
-                      </div>
+                      {(() => {
+                        const amt = ret.refundAmount ?? ret.calculatedRefundAmount ?? ret.creditNoteTotalRefundAmount;
+                        const hasAmt = typeof amt === "number" && amt > 0;
+                        const statusLabel = ret.refundStatus || "PENDING";
+                        return (
+                          <>
+                            <div className="font-semibold text-on-surface tabular-nums">
+                              {hasAmt ? (
+                                <>
+                                  ₹{Number(amt).toLocaleString("en-IN")} ·{" "}
+                                  <span className="text-[11px] text-on-surface-variant">{statusLabel}</span>
+                                </>
+                              ) : (
+                                <span className="text-[11px] text-on-surface-variant">{statusLabel}</span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-primary">
+                              {ret.creditNoteNumber ? `CN: ${ret.creditNoteNumber}` : "CN: —"}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-on-surface-variant">
                       {formatReturnDate(ret.createdAt || ret.requestedAt)}

@@ -802,7 +802,13 @@ export const getOrders = catchAsync(async (req: AuthRequest, res: Response) => {
   const rawLimit = req.query.limit ? parseInt(String(req.query.limit), 10) : undefined;
   const limit = rawLimit ? Math.min(Math.max(1, rawLimit), 100) : 20;
 
-  const total = await Order.countDocuments({ userId: req.user.id });
+  const [total, activeTotal] = await Promise.all([
+    Order.countDocuments({ userId: req.user.id }),
+    Order.countDocuments({
+      userId: req.user.id,
+      $nor: [{ status: 'EXPIRED', paymentStatus: { $nin: ['PAID', 'REFUNDED'] } }],
+    }),
+  ]);
   const orders = await Order.find({ userId: req.user.id })
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
@@ -812,7 +818,7 @@ export const getOrders = catchAsync(async (req: AuthRequest, res: Response) => {
     res.status(200).json({
       status: 'success',
       data: [],
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 }
+      pagination: { page, limit, total, activeTotal, totalPages: Math.ceil(total / limit) || 1 }
     });
     return;
   }
@@ -867,7 +873,7 @@ export const getOrders = catchAsync(async (req: AuthRequest, res: Response) => {
   res.status(200).json({
     status: 'success',
     data: payload,
-    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 }
+    pagination: { page, limit, total, activeTotal, totalPages: Math.ceil(total / limit) || 1 }
   });
 });
 

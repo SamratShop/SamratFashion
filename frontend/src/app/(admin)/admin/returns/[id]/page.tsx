@@ -239,6 +239,35 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
             </div>
           )}
 
+          {/* Refund & Credit Note Summary */}
+          <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/20 p-5 space-y-3">
+            <h3 className="font-headline-sm text-[16px] text-on-surface">Refund &amp; Credit Note</h3>
+            <div className="space-y-2 text-xs font-mono">
+              <div className="flex justify-between items-center">
+                <span className="text-on-surface-variant">Refund Amount</span>
+                <span className="font-bold text-on-surface tabular-nums">
+                  {typeof (ret.refundAmount ?? ret.calculatedRefundAmount) === "number" && (ret.refundAmount ?? ret.calculatedRefundAmount) > 0
+                    ? `₹${Number(ret.refundAmount ?? ret.calculatedRefundAmount).toLocaleString("en-IN")}`
+                    : "Pending"}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-on-surface-variant">Refund Status</span>
+                <span className="font-bold text-on-surface">{ret.refundStatus || "PENDING"}</span>
+              </div>
+              {ret.refundProvider && (
+                <div className="flex justify-between items-center">
+                  <span className="text-on-surface-variant">Provider</span>
+                  <span className="font-bold text-on-surface">{ret.refundProvider}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center">
+                <span className="text-on-surface-variant">Credit Note</span>
+                <span className="font-bold text-primary">{ret.creditNoteNumber || "—"}</span>
+              </div>
+            </div>
+          </div>
+
           {/* Workflow Actions */}
           <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/20 p-5">
             <h3 className="font-headline-sm text-[16px] text-on-surface mb-4">Workflow Actions</h3>

@@ -80,3 +80,22 @@ export function resolveCanonicalPaymentDisplay(params: {
 
   return { provider, method, status };
 }
+
+/**
+ * Derives the display status of an invoice from actual processed refunds
+ * (getRefundedAmountsByInvoice), never trusting a stale stored REFUNDED status
+ * when no refund has actually processed.
+ */
+export function deriveInvoiceDisplayStatus(params: {
+  storedStatus?: string;
+  invoiceTotal?: number;
+  refundedAmount?: number;
+}): 'ISSUED' | 'VOID' | 'REFUNDED' {
+  const { storedStatus, invoiceTotal = 0, refundedAmount = 0 } = params;
+  if (storedStatus === 'VOID') return 'VOID';
+  const settled = Number(refundedAmount) || 0;
+  if (settled > 0 && (invoiceTotal <= 0 || settled >= invoiceTotal - 0.01)) {
+    return 'REFUNDED';
+  }
+  return 'ISSUED';
+}

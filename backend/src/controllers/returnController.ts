@@ -5,6 +5,7 @@ import { Order } from '../models/Order';
 import { Product } from '../models/Product';
 import { Invoice } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
+import { Refund } from '../models/Refund';
 import { ReturnRequest, IReturnRequest } from '../models/ReturnRequest';
 import { ReverseShipment } from '../models/ReverseShipment';
 import { Shipment } from '../models/Shipment';
@@ -309,6 +310,112 @@ export const cancelReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
 // ADMIN APIs
 
+async function enrichAdminReturns(returns: any[]) {
+  if (returns.length === 0) return [];
+  const returnIds = returns.map((r) => r._id).filter(Boolean);
+  const refundIds = returns.map((r) => r.refundId).filter(Boolean);
+  const returnOrderIds = Array.from(
+    new Set(
+      returns
+        .map((r) => {
+          const o: any = r.orderId;
+          return o && typeof o === 'object' ? String(o._id) : String(o || '');
+        })
+        .filter(Boolean)
+    )
+  );
+
+  const refundOrClauses: any[] = [];
+  if (returnIds.length > 0) refundOrClauses.push({ returnId: { $in: returnIds } });
+  if (refundIds.length > 0) refundOrClauses.push({ _id: { $in: refundIds } });
+  if (returnOrderIds.length > 0) refundOrClauses.push({ orderId: { $in: returnOrderIds } });
+
+  const [returnCreditNotes, relatedRefunds] = await Promise.all([
+    returnOrderIds.length > 0
+      ? CreditNote.find({ orderId: { $in: returnOrderIds }, status: { $ne: 'VOID' } })
+          .select('creditNoteNumber orderId refundId operationId totalRefundAmount gstAdjustmentEligible')
+          .lean()
+      : Promise.resolve([]),
+    refundOrClauses.length > 0
+      ? Refund.find({ $or: refundOrClauses })
+          .select('orderId returnId amount status refundMode manualPaymentMode manualReferenceId razorpayRefundId createdAt')
+          .sort({ createdAt: -1 })
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const STATUS_RANK: Record<string, number> = { PROCESSED: 4, PROCESSING: 3, PENDING: 2, UNKNOWN: 1, FAILED: 0 };
+
+  return returns.map((ret) => {
+    const obj = typeof ret.toObject === 'function' ? (ret.toObject() as any) : { ...ret };
+    const retIdStr = String(obj._id);
+    const popOrder = obj.orderId && typeof obj.orderId === 'object' ? obj.orderId : null;
+    const oidStr = popOrder ? String(popOrder._id) : String(obj.orderId || '');
+    const expectedOpId = `RETURN-${retIdStr}`;
+
+    const matchedCn =
+      (returnCreditNotes as any[]).find((cn) => cn.operationId === expectedOpId) ||
+      (obj.refundId &&
+        (returnCreditNotes as any[]).find((cn) => cn.refundId && String(cn.refundId) === String(obj.refundId))) ||
+      (obj.refundStatus === 'PROCESSED'
+        ? (returnCreditNotes as any[]).find(
+            (cn) =>
+              String(cn.orderId) === oidStr &&
+              (!cn.operationId || !String(cn.operationId).startsWith('RETURN-'))
+          )
+        : undefined);
+
+    const claimedRefundIds = new Set(
+      returns.map((r) => (r.refundId ? String(r.refundId) : '')).filter(Boolean)
+    );
+    const directRefunds = (relatedRefunds as any[]).filter(
+      (r) =>
+        (r.returnId && String(r.returnId) === retIdStr) ||
+        (obj.refundId && String(r._id) === String(obj.refundId))
+    );
+    const allowOrderFallback =
+      obj.refundStatus === 'PROCESSED' || obj.status === 'COMPLETED';
+    const fallbackOrderRefunds =
+      directRefunds.length === 0 && allowOrderFallback && oidStr
+        ? (relatedRefunds as any[]).filter(
+            (r) =>
+              String(r.orderId) === oidStr &&
+              !r.returnId &&
+              !claimedRefundIds.has(String(r._id)) &&
+              r.status === 'PROCESSED'
+          )
+        : [];
+    const candidateRefunds = directRefunds.length > 0 ? directRefunds : fallbackOrderRefunds;
+    const matchedRefund = candidateRefunds.sort(
+      (a, b) => (STATUS_RANK[b.status] ?? -1) - (STATUS_RANK[a.status] ?? -1)
+    )[0];
+
+    const effectiveRefundStatus = matchedRefund?.status || obj.refundStatus || 'PENDING';
+    const rawCalcAmt = Number(obj.calculatedRefundAmount ?? 0);
+    const rawCnAmt = Number(matchedCn?.totalRefundAmount ?? 0);
+    const effectiveRefundAmount =
+      matchedRefund && typeof matchedRefund.amount === 'number' && matchedRefund.amount > 0
+        ? matchedRefund.amount
+        : rawCalcAmt > 0
+          ? rawCalcAmt
+          : rawCnAmt > 0
+            ? rawCnAmt
+            : null;
+
+    return {
+      ...obj,
+      orderId: oidStr,
+      orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
+      refundStatus: effectiveRefundStatus,
+      refundAmount: effectiveRefundAmount,
+      refundProvider: matchedRefund?.manualPaymentMode || matchedRefund?.refundMode || undefined,
+      creditNoteNumber: matchedCn?.creditNoteNumber || undefined,
+      creditNoteId: matchedCn?._id ? String(matchedCn._id) : undefined,
+      createdAt: obj.createdAt || obj.requestedAt || undefined,
+    };
+  });
+}
+
 export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
@@ -346,7 +453,7 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
     }
   }
 
-  const [returns, total, statusAgg] = await Promise.all([
+  const [returns, total, allReturnsForCounts] = await Promise.all([
     ReturnRequest.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
@@ -354,57 +461,42 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
       .populate('userId', 'name email')
       .populate('orderId', 'orderNumber'),
     ReturnRequest.countDocuments(filter),
-    ReturnRequest.aggregate([
-      { $group: { _id: '$status', count: { $sum: 1 } } },
-    ]),
+    ReturnRequest.find({}).select('_id status refundId refundStatus orderId calculatedRefundAmount').lean(),
   ]);
 
-  const byStatus = new Map<string, number>(statusAgg.map((row: any) => [String(row._id), Number(row.count)]));
-  const allTotal = Array.from(byStatus.values()).reduce((s, c) => s + c, 0);
+  const enrichedAllForCounts = await enrichAdminReturns(allReturnsForCounts as any[]);
+  let pendingCount = 0;
+  let approvedCount = 0;
+  let completedCount = 0;
+  let rejectedCount = 0;
+  let refundedAmountTotal = 0;
+
+  for (const r of enrichedAllForCounts) {
+    const isRefundProcessed = r.refundStatus === 'PROCESSED';
+    if (r.status === 'COMPLETED' || (isRefundProcessed && !['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED'].includes(r.status))) {
+      completedCount += 1;
+    } else if (['REQUESTED', 'INSPECTING'].includes(r.status)) {
+      pendingCount += 1;
+    } else if (['APPROVED', 'RECEIVED', 'ACCEPTED'].includes(r.status)) {
+      approvedCount += 1;
+    } else if (['REJECTED', 'REJECTED_AFTER_INSPECTION'].includes(r.status)) {
+      rejectedCount += 1;
+    }
+    if (isRefundProcessed && typeof r.refundAmount === 'number' && r.refundAmount > 0) {
+      refundedAmountTotal += r.refundAmount;
+    }
+  }
+
   const counts = {
-    total: allTotal,
-    pending: (byStatus.get('REQUESTED') || 0) + (byStatus.get('INSPECTING') || 0),
-    approved: (byStatus.get('APPROVED') || 0) + (byStatus.get('RECEIVED') || 0) + (byStatus.get('ACCEPTED') || 0),
-    completed: byStatus.get('COMPLETED') || 0,
-    rejected: byStatus.get('REJECTED') || 0,
+    total: enrichedAllForCounts.length,
+    pending: pendingCount,
+    approved: approvedCount,
+    completed: completedCount,
+    rejected: rejectedCount,
+    refundedAmount: Math.round(refundedAmountTotal * 100) / 100,
   };
 
-  const returnOrderIds = Array.from(
-    new Set(
-      returns
-        .map((r) => {
-          const o: any = r.orderId;
-          return o && typeof o === 'object' ? String(o._id) : String(o || '');
-        })
-        .filter(Boolean)
-    )
-  );
-  const returnCreditNotes =
-    returnOrderIds.length > 0
-      ? await CreditNote.find({ orderId: { $in: returnOrderIds }, status: { $ne: 'VOID' } })
-          .select('creditNoteNumber orderId refundId operationId totalRefundAmount gstAdjustmentEligible')
-          .lean()
-      : [];
-
-  const serializedReturns = returns.map((ret) => {
-    const obj = ret.toObject() as any;
-    const popOrder = obj.orderId && typeof obj.orderId === 'object' ? obj.orderId : null;
-    const oidStr = popOrder ? String(popOrder._id) : String(obj.orderId || '');
-    const expectedOpId = `RETURN-${String(obj._id)}`;
-    const matchedCn =
-      (returnCreditNotes as any[]).find((cn) => cn.operationId === expectedOpId) ||
-      (obj.refundId &&
-        (returnCreditNotes as any[]).find((cn) => cn.refundId && String(cn.refundId) === String(obj.refundId))) ||
-      (returnCreditNotes as any[]).find((cn) => String(cn.orderId) === oidStr);
-    return {
-      ...obj,
-      orderId: oidStr,
-      orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
-      creditNoteNumber: matchedCn?.creditNoteNumber || undefined,
-      creditNoteId: matchedCn?._id ? String(matchedCn._id) : undefined,
-      createdAt: obj.createdAt || obj.requestedAt || undefined,
-    };
-  });
+  const serializedReturns = await enrichAdminReturns(returns);
 
   res.status(200).json({
     success: true,
@@ -420,9 +512,12 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
 });
 
 export const getAdminReturnById = catchAsync(async (req: AuthRequest, res: Response) => {
-  const returnRequest = await ReturnRequest.findById(req.params.id).populate('userId', 'name email');
+  const returnRequest = await ReturnRequest.findById(req.params.id)
+    .populate('userId', 'name email')
+    .populate('orderId', 'orderNumber');
   if (!returnRequest) throw new AppError('Return request not found', 404);
-  res.status(200).json({ success: true, data: returnRequest });
+  const [enriched] = await enrichAdminReturns([returnRequest]);
+  res.status(200).json({ success: true, data: enriched });
 });
 
 export const approveReturn = catchAsync(async (req: AuthRequest, res: Response) => {

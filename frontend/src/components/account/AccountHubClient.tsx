@@ -18,6 +18,7 @@ import {
   CircleHelp,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
+import { countActiveCustomerOrders } from "@/lib/orderStatus";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { useAddressStore } from "@/store/useAddressStore";
 import { useOrderStore } from "@/store/useOrderStore";
@@ -57,11 +58,13 @@ export default function AccountHubClient() {
       const cachedOrders = useOrderStore.getState().orders;
       const ordersPromise =
         cachedOrders && cachedOrders.length > 0
-          ? Promise.resolve({ count: cachedOrders.length })
+          ? Promise.resolve({ count: countActiveCustomerOrders(cachedOrders) })
           : api.get("/orders?limit=1").then((res) => {
               const total =
-                res.data?.pagination?.total ??
-                (Array.isArray(res.data?.data) ? res.data.data.length : 0);
+                res.data?.pagination?.activeTotal ??
+                (Array.isArray(res.data?.data)
+                  ? countActiveCustomerOrders(res.data.data)
+                  : res.data?.pagination?.total ?? 0);
               return { count: total };
             });
 

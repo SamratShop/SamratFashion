@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, History } from "lucide-react";
+import { formatLedgerQuantity, isNegativeLedgerMovement } from "@/lib/inventoryUtils";
 
 interface InventoryTx {
   _id: string;
@@ -155,8 +156,8 @@ export default function AdminInventoryLedgerPage() {
                       <p className="text-xs text-on-surface-variant font-mono mt-0.5">{tx.reason || "Automatic Inventory Movement"}</p>
                     </div>
                     <div className="text-right shrink-0">
-                      <span className={`font-mono text-sm font-bold ${tx.type === "SALE" ? "text-error" : "text-emerald-700"}`}>
-                        {tx.type === "SALE" ? `-${tx.quantity}` : `+${tx.quantity}`}
+                      <span className={`font-mono text-sm font-bold tabular-nums ${isNegativeLedgerMovement(tx.type, tx.quantity) ? "text-error" : "text-emerald-700"}`}>
+                        {formatLedgerQuantity(tx.type, tx.quantity)}
                       </span>
                       <span className="block text-[10px] font-mono text-neutral-400 uppercase">units</span>
                     </div>
@@ -224,8 +225,8 @@ export default function AdminInventoryLedgerPage() {
                       <td className="py-3.5 px-4 text-on-surface">
                         <div className="font-semibold">{tx.productId?.name || "Product"}</div>
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-bold text-on-surface whitespace-nowrap">
-                        {tx.type === "SALE" ? `-${tx.quantity}` : `+${tx.quantity}`}
+                      <td className={`py-3.5 px-4 font-mono font-bold whitespace-nowrap tabular-nums ${isNegativeLedgerMovement(tx.type, tx.quantity) ? "text-error" : "text-on-surface"}`}>
+                        {formatLedgerQuantity(tx.type, tx.quantity)}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-primary font-bold whitespace-nowrap">
                         {tx.orderId?.orderNumber || "—"}

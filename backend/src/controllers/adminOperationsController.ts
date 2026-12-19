@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { Invoice } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
-import { resolveCanonicalPaymentDisplay } from '../services/payment/paymentDisplayHelper';
+import { resolveCanonicalPaymentDisplay, deriveInvoiceDisplayStatus } from '../services/payment/paymentDisplayHelper';
 import { InventoryTransaction } from '../models/InventoryTransaction';
 import { AuditLog } from '../models/AuditLog';
 import { NotificationLog } from '../models/NotificationLog';
@@ -125,7 +125,7 @@ async function issueMissingInvoices(limit = INVOICE_BACKFILL_BATCH): Promise<voi
  * Invoices issued after a cancellation already carry net totals and therefore
  * have no credit note, so `refunded` stays 0 for them.
  */
-async function getRefundedAmountsByInvoice(
+export async function getRefundedAmountsByInvoice(
   invoiceIds: mongoose.Types.ObjectId[]
 ): Promise<Map<string, number>> {
   if (invoiceIds.length === 0) return new Map();
@@ -208,11 +208,14 @@ export const getAdminInvoices = async (req: Request, res: Response, next: NextFu
     const invoiceOrderIds = Array.from(
       new Set(invoices.map((i) => i.orderId?.toString()).filter(Boolean))
     );
-    const [refundedByInvoice, linkedPayments, linkedOrders] = await Promise.all([
+    const [refundedByInvoice, linkedPayments, linkedOrders, processedRefunds] = await Promise.all([
       getRefundedAmountsByInvoice(invoices.map((invoice) => invoice._id)),
       invoiceOrderIds.length > 0 ? Payment.find({ orderId: { $in: invoiceOrderIds } }).lean() : Promise.resolve([]),
       invoiceOrderIds.length > 0
         ? Order.find({ _id: { $in: invoiceOrderIds } }).select('orderNumber paymentStatus paymentMethod total').lean()
+        : Promise.resolve([]),
+      invoiceOrderIds.length > 0
+        ? Refund.find({ orderId: { $in: invoiceOrderIds }, status: 'PROCESSED' }).select('orderId amount').lean()
         : Promise.resolve([]),
     ]);
     const payByOrder = new Map<string, any>();
@@ -223,22 +226,31 @@ export const getAdminInvoices = async (req: Request, res: Response, next: NextFu
     for (const o of linkedOrders as any[]) {
       if (o._id) ordByOrder.set(o._id.toString(), o);
     }
+    const processedRefundByOrder = new Map<string, number>();
+    for (const r of processedRefunds as any[]) {
+      const k = r.orderId?.toString();
+      if (k) processedRefundByOrder.set(k, (processedRefundByOrder.get(k) || 0) + Number(r.amount || 0));
+    }
 
     const items = invoices.map((invoice) => {
       const oid = invoice.orderId?.toString() || '';
-      const refundedAmount = roundMoney(refundedByInvoice.get(String(invoice._id)) || 0);
+      const refundedAmount = roundMoney(
+        Math.max(
+          refundedByInvoice.get(String(invoice._id)) || 0,
+          oid ? processedRefundByOrder.get(oid) || 0 : 0
+        )
+      );
       const canonical = resolveCanonicalPaymentDisplay({
         payment: oid ? payByOrder.get(oid) : undefined,
         invoiceSnapshot: invoice.paymentSnapshot,
         order: oid ? ordByOrder.get(oid) : undefined,
         refundedAmount,
       });
-      const displayStatus =
-        invoice.status === 'VOID'
-          ? 'VOID'
-          : canonical.status === 'REFUNDED'
-            ? 'REFUNDED'
-            : invoice.status;
+      const displayStatus = deriveInvoiceDisplayStatus({
+        storedStatus: invoice.status,
+        invoiceTotal: invoice.total,
+        refundedAmount,
+      });
       return {
         ...invoice,
         status: displayStatus,
@@ -318,11 +330,14 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
     const exportOrderIds = Array.from(
       new Set(invoices.map((i) => i.orderId?.toString()).filter(Boolean))
     );
-    const [refundedByInvoice, exportPayments, exportOrders] = await Promise.all([
+    const [refundedByInvoice, exportPayments, exportOrders, exportProcessedRefunds] = await Promise.all([
       getRefundedAmountsByInvoice(invoices.map((invoice) => invoice._id)),
       exportOrderIds.length > 0 ? Payment.find({ orderId: { $in: exportOrderIds } }).lean() : Promise.resolve([]),
       exportOrderIds.length > 0
         ? Order.find({ _id: { $in: exportOrderIds } }).select('orderNumber paymentStatus paymentMethod total').lean()
+        : Promise.resolve([]),
+      exportOrderIds.length > 0
+        ? Refund.find({ orderId: { $in: exportOrderIds }, status: 'PROCESSED' }).select('orderId amount').lean()
         : Promise.resolve([]),
     ]);
     const expPayByOrder = new Map<string, any>();
@@ -332,6 +347,11 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
     const expOrdByOrder = new Map<string, any>();
     for (const o of exportOrders as any[]) {
       if (o._id) expOrdByOrder.set(o._id.toString(), o);
+    }
+    const expProcessedRefundByOrder = new Map<string, number>();
+    for (const r of exportProcessedRefunds as any[]) {
+      const k = r.orderId?.toString();
+      if (k) expProcessedRefundByOrder.set(k, (expProcessedRefundByOrder.get(k) || 0) + Number(r.amount || 0));
     }
 
     const headers = [
@@ -354,19 +374,23 @@ export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: 
 
     const rows = invoices.map(inv => {
       const oid = inv.orderId?.toString() || '';
-      const refundedAmount = roundMoney(refundedByInvoice.get(String(inv._id)) || 0);
+      const refundedAmount = roundMoney(
+        Math.max(
+          refundedByInvoice.get(String(inv._id)) || 0,
+          oid ? expProcessedRefundByOrder.get(oid) || 0 : 0
+        )
+      );
       const canonical = resolveCanonicalPaymentDisplay({
         payment: oid ? expPayByOrder.get(oid) : undefined,
         invoiceSnapshot: inv.paymentSnapshot,
         order: oid ? expOrdByOrder.get(oid) : undefined,
         refundedAmount,
       });
-      const displayStatus =
-        inv.status === 'VOID'
-          ? 'VOID'
-          : canonical.status === 'REFUNDED'
-            ? 'REFUNDED'
-            : inv.status;
+      const displayStatus = deriveInvoiceDisplayStatus({
+        storedStatus: inv.status,
+        invoiceTotal: inv.total,
+        refundedAmount,
+      });
       return [
         sanitizeCsvCell(inv.invoiceNumber),
         sanitizeCsvCell(inv.issuedAt ? new Date(inv.issuedAt).toISOString().split('T')[0] : ''),

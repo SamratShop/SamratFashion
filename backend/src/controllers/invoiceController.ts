@@ -4,6 +4,7 @@ import { Invoice, InvoiceStatus, IInvoice, InvoiceDocumentType } from '../models
 import { CreditNote } from '../models/CreditNote';
 import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
+import { Refund } from '../models/Refund';
 import { User } from '../models/User';
 import { AppError } from '../utils/AppError';
 import { generateInvoicePDFStream } from '../utils/pdfInvoiceGenerator';
@@ -14,6 +15,8 @@ import { backfillOrderItemSkus } from '../services/skuService';
 import { normalizeSku } from '../utils/skuFormat';
 import { getStoreSettings } from '../services/storeSettingsService';
 import { getIndianFinancialYear, resolveIndianGstState } from '../utils/gstStateCodes';
+import { getRefundedAmountsByInvoice } from './adminOperationsController';
+import { deriveInvoiceDisplayStatus } from '../services/payment/paymentDisplayHelper';
 
 interface AuthRequest extends Request {
   user?: {
@@ -408,6 +411,22 @@ export async function getInvoiceByOrder(req: AuthRequest, res: Response, next: N
 
     const invoice = await getOrCreateInvoiceForOrder(order._id.toString());
     await reconcileInvoiceCancellations(invoice);
+    const [refundedByInvoice, processedRefunds] = await Promise.all([
+      getRefundedAmountsByInvoice([invoice._id]),
+      Refund.find({ orderId: order._id, status: 'PROCESSED' }).select('amount').lean(),
+    ]);
+    const processedSum = processedRefunds.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+    const refundedAmount = Math.max(refundedByInvoice.get(String(invoice._id)) || 0, processedSum);
+    const displayStatus = deriveInvoiceDisplayStatus({
+      storedStatus: invoice.status,
+      invoiceTotal: invoice.total,
+      refundedAmount,
+    });
+    const invoicePayload = {
+      ...(typeof (invoice as any).toObject === 'function' ? (invoice as any).toObject() : invoice),
+      status: displayStatus,
+      refundedAmount,
+    };
 
     // Audit Log for Admin invoice access
     if (isAdmin && authUser) {
@@ -423,7 +442,7 @@ export async function getInvoiceByOrder(req: AuthRequest, res: Response, next: N
 
     res.status(200).json({
       success: true,
-      data: invoice
+      data: invoicePayload
     });
   } catch (error) {
     next(error);
