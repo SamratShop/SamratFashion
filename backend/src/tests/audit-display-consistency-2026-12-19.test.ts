@@ -493,6 +493,224 @@ async function runTests() {
       'getOrderById returns linked ReturnRequest list'
     );
 
+    // ────────────────────────────────────────────────────────────────
+    // CORRECTION 1: Invoice status filter matches derived display status
+    // ────────────────────────────────────────────────────────────────
+    console.log('\n--- Correction 1: Invoice Status Filter Matches Derived Display Status ---');
+    // Reset failedRefundDoc back to FAILED so INV-FAIL-001 (stored REFUNDED, ₹1) has only FAILED refund
+    await Refund.updateOne({ _id: failedRefundDoc._id }, { $set: { status: 'FAILED' } });
+
+    // Create a ₹32 fully refunded invoice (stored ISSUED, PROCESSED refund ₹32)
+    const invOrderFull32 = await Order.create(
+      makeOrderDoc({
+        orderNumber: 'SF-2026-FULL32',
+        userId: custUser._id,
+        status: 'CANCELLED',
+        paymentStatus: 'REFUNDED',
+        total: 32,
+      })
+    );
+    await Invoice.create({
+      invoiceNumber: 'INV-FULL-032',
+      documentType: 'TAX_INVOICE',
+      financialYear: '2026-27',
+      orderId: invOrderFull32._id,
+      orderNumber: invOrderFull32.orderNumber,
+      userId: custUser._id,
+      status: InvoiceStatus.ISSUED,
+      issuedAt: new Date('2026-12-18T10:00:00.000Z'),
+      subtotal: 32,
+      discount: 0,
+      shipping: 0,
+      tax: 1.52,
+      total: 32,
+      itemsSnapshot: [],
+      supplierSnapshot: { legalBusinessName: 'Samrat Fashion', registrationMode: 'REGULAR' },
+      customerSnapshot: { name: 'Audit Customer', email: 'audit_disp_cust@example.com' },
+      shippingAddressSnapshot: { fullName: 'Audit Customer', phone: '9876543210', addressLine1: '123 St', city: 'Lucknow', state: 'Uttar Pradesh', postalCode: '226001', country: 'India' },
+      billingAddressSnapshot: { fullName: 'Audit Customer', phone: '9876543210', addressLine1: '123 St', city: 'Lucknow', state: 'Uttar Pradesh', postalCode: '226001', country: 'India' },
+      paymentSnapshot: { provider: 'RAZORPAY', method: 'ONLINE_PREPAID', status: 'REFUNDED', amount: 32 },
+    });
+    await Refund.create({
+      orderId: invOrderFull32._id,
+      paymentId: new mongoose.Types.ObjectId(),
+      userId: custUser._id,
+      amount: 32,
+      refundMode: 'RAZORPAY',
+      status: 'PROCESSED',
+      reason: 'Cancelled',
+      initiatedBy: adminId,
+      initiatedByRole: 'ADMIN',
+    });
+
+    // Create a VOID invoice
+    const invOrderVoid = await Order.create(
+      makeOrderDoc({
+        orderNumber: 'SF-2026-VOID01',
+        userId: custUser._id,
+        status: 'CANCELLED',
+        paymentStatus: 'PENDING',
+        total: 500,
+      })
+    );
+    await Invoice.create({
+      invoiceNumber: 'INV-VOID-001',
+      documentType: 'TAX_INVOICE',
+      financialYear: '2026-27',
+      orderId: invOrderVoid._id,
+      orderNumber: invOrderVoid.orderNumber,
+      userId: custUser._id,
+      status: InvoiceStatus.VOID,
+      issuedAt: new Date('2026-12-17T10:00:00.000Z'),
+      subtotal: 500,
+      discount: 0,
+      shipping: 0,
+      tax: 23.81,
+      total: 500,
+      itemsSnapshot: [],
+      supplierSnapshot: { legalBusinessName: 'Samrat Fashion', registrationMode: 'REGULAR' },
+      customerSnapshot: { name: 'Audit Customer', email: 'audit_disp_cust@example.com' },
+      shippingAddressSnapshot: { fullName: 'Audit Customer', phone: '9876543210', addressLine1: '123 St', city: 'Lucknow', state: 'Uttar Pradesh', postalCode: '226001', country: 'India' },
+      billingAddressSnapshot: { fullName: 'Audit Customer', phone: '9876543210', addressLine1: '123 St', city: 'Lucknow', state: 'Uttar Pradesh', postalCode: '226001', country: 'India' },
+      paymentSnapshot: { provider: 'RAZORPAY', method: 'ONLINE_PREPAID', status: 'PENDING', amount: 500 },
+    });
+
+    // 1. status=ISSUED: includes INV-FAIL-001 (stored REFUNDED, FAILED refund) and INV-PART-001 (partial), excludes INV-FULL-032 & INV-VOID-001
+    const issuedListRes = mockRes();
+    await getAdminInvoices(mockReq({ query: { status: 'ISSUED', page: '1', limit: '20' } }), issuedListRes, (e) => { throw e; });
+    const issuedNums = (issuedListRes.data?.data?.items || []).map((i: any) => i.invoiceNumber);
+    check(
+      issuedNums.includes('INV-FAIL-001') &&
+        issuedNums.includes('INV-PART-001') &&
+        !issuedNums.includes('INV-FULL-032') &&
+        !issuedNums.includes('INV-VOID-001') &&
+        issuedListRes.data?.data?.pagination?.total === issuedNums.length,
+      `status=ISSUED includes INV-FAIL-001 & INV-PART-001, excludes REFUNDED/VOID, total=${issuedListRes.data?.data?.pagination?.total}`
+    );
+
+    const issuedCsvRes = mockRes();
+    await exportAdminInvoicesCsv(mockReq({ query: { status: 'ISSUED' } }), issuedCsvRes, (e) => { throw e; });
+    check(
+      issuedCsvRes.csvBody.includes('INV-FAIL-001') &&
+        issuedCsvRes.csvBody.includes('INV-PART-001') &&
+        !issuedCsvRes.csvBody.includes('INV-FULL-032') &&
+        !issuedCsvRes.csvBody.includes('INV-VOID-001'),
+      'CSV status=ISSUED includes INV-FAIL-001 & INV-PART-001, excludes INV-FULL-032 & INV-VOID-001'
+    );
+
+    // 2. status=REFUNDED: includes INV-FULL-032 only, excludes INV-FAIL-001 & INV-PART-001 & INV-VOID-001
+    const refundedListRes = mockRes();
+    await getAdminInvoices(mockReq({ query: { status: 'REFUNDED', page: '1', limit: '20' } }), refundedListRes, (e) => { throw e; });
+    const refundedNums = (refundedListRes.data?.data?.items || []).map((i: any) => i.invoiceNumber);
+    check(
+      refundedNums.includes('INV-FULL-032') &&
+        !refundedNums.includes('INV-FAIL-001') &&
+        !refundedNums.includes('INV-PART-001') &&
+        !refundedNums.includes('INV-VOID-001') &&
+        refundedListRes.data?.data?.pagination?.total === refundedNums.length,
+      `status=REFUNDED includes INV-FULL-032, excludes INV-FAIL-001/INV-PART-001/INV-VOID-001, pagination.total=${refundedListRes.data?.data?.pagination?.total}`
+    );
+
+    const refundedCsvRes = mockRes();
+    await exportAdminInvoicesCsv(mockReq({ query: { status: 'REFUNDED' } }), refundedCsvRes, (e) => { throw e; });
+    check(
+      refundedCsvRes.csvBody.includes('INV-FULL-032') && !refundedCsvRes.csvBody.includes('INV-FAIL-001'),
+      'CSV status=REFUNDED includes INV-FULL-032 and excludes INV-FAIL-001'
+    );
+
+    // 3. status=VOID: includes INV-VOID-001 only
+    const voidListRes = mockRes();
+    await getAdminInvoices(mockReq({ query: { status: 'VOID', page: '1', limit: '20' } }), voidListRes, (e) => { throw e; });
+    const voidNums = (voidListRes.data?.data?.items || []).map((i: any) => i.invoiceNumber);
+    check(
+      voidNums.length === 1 && voidNums[0] === 'INV-VOID-001' && voidListRes.data?.data?.pagination?.total === 1,
+      `status=VOID returns only INV-VOID-001 with pagination.total=1`
+    );
+
+    // 4. Combined filter: status=ISSUED + search=INV-FAIL-001
+    const comboSearchRes = mockRes();
+    await getAdminInvoices(
+      mockReq({ query: { status: 'ISSUED', search: 'INV-FAIL-001', page: '1', limit: '20' } }),
+      comboSearchRes,
+      (e) => { throw e; }
+    );
+    check(
+      comboSearchRes.data?.data?.items?.length === 1 &&
+        comboSearchRes.data?.data?.items?.[0]?.invoiceNumber === 'INV-FAIL-001' &&
+        comboSearchRes.data?.data?.pagination?.total === 1,
+      'Combined status=ISSUED + search=INV-FAIL-001 returns exact 1 invoice and total=1'
+    );
+
+    // 5. Combined filter: status=REFUNDED + date range matching INV-FULL-032 (2026-12-18)
+    const comboDateRes = mockRes();
+    await getAdminInvoices(
+      mockReq({ query: { status: 'REFUNDED', startDate: '2026-12-18', endDate: '2026-12-18', page: '1', limit: '20' } }),
+      comboDateRes,
+      (e) => { throw e; }
+    );
+    check(
+      comboDateRes.data?.data?.items?.length === 1 &&
+        comboDateRes.data?.data?.items?.[0]?.invoiceNumber === 'INV-FULL-032' &&
+        comboDateRes.data?.data?.pagination?.total === 1,
+      'Combined status=REFUNDED + date range returns INV-FULL-032 and total=1'
+    );
+
+    // ────────────────────────────────────────────────────────────────
+    // CORRECTION 2: Aggregation-based returns counters match exact semantics
+    // ────────────────────────────────────────────────────────────────
+    console.log('\n--- Correction 2: Aggregation-Based Returns Counters ---');
+    // Currently we have:
+    // 1. retOffline (APPROVED -> ACCEPTED shape, refundStatus PROCESSED, ₹990, no CN) => completed +1, refundedAmount +990
+    // 2. retCn (COMPLETED, refundStatus PROCESSED, ₹32, with CN) => completed +1, refundedAmount +32
+    // 3. retPending (REQUESTED on retOrderCn) => pending +1 (does NOT claim ₹32)
+    // Add:
+    // 4. pending return with no refund on its own order => pending +1
+    // 5. rejected return (REJECTED) => rejected +1
+    // 6. cancelled return (CANCELLED) => total only
+    // 7. approved return (APPROVED, no refund yet) => approved +1
+    await ReturnRequest.updateOne({ _id: retOffline._id }, { $set: { status: 'ACCEPTED' } });
+    await ReturnRequest.create([
+      {
+        orderId: invOrderVoid._id,
+        userId: custUser._id,
+        items: [{ productId: new mongoose.Types.ObjectId(), variantId: new mongoose.Types.ObjectId(), quantity: 1, reason: 'OTHER' }],
+        status: 'REQUESTED',
+        refundStatus: 'PENDING',
+      },
+      {
+        orderId: invOrderVoid._id,
+        userId: custUser._id,
+        items: [{ productId: new mongoose.Types.ObjectId(), variantId: new mongoose.Types.ObjectId(), quantity: 1, reason: 'DAMAGED' }],
+        status: 'REJECTED',
+      },
+      {
+        orderId: invOrderVoid._id,
+        userId: custUser._id,
+        items: [{ productId: new mongoose.Types.ObjectId(), variantId: new mongoose.Types.ObjectId(), quantity: 1, reason: 'OTHER' }],
+        status: 'CANCELLED',
+      },
+      {
+        orderId: invOrderVoid._id,
+        userId: custUser._id,
+        items: [{ productId: new mongoose.Types.ObjectId(), variantId: new mongoose.Types.ObjectId(), quantity: 1, reason: 'WRONG_SIZE' }],
+        status: 'APPROVED',
+        refundStatus: 'PENDING',
+      },
+    ] as any[]);
+
+    const aggReturnsRes = mockRes();
+    await getAdminReturns(mockReq(), aggReturnsRes, (e) => { throw e; });
+    const c = aggReturnsRes.data?.counts;
+    check(
+      c?.total === 7 &&
+        c?.pending === 2 &&
+        c?.approved === 1 &&
+        c?.completed === 2 &&
+        c?.rejected === 1 &&
+        c?.refundedAmount === 1022,
+      `Aggregated returns counts match exact expected (total=7, pending=2, approved=1, completed=2, rejected=1, refundedAmount=1022); got ${JSON.stringify(c)}`
+    );
+
     console.log(`\n══════════════════════════════════════════════════════════════════`);
     console.log(`  Results: ${passed} passed, ${failed} failed`);
     console.log(`══════════════════════════════════════════════════════════════════\n`);

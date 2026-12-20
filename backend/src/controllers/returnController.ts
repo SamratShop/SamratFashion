@@ -416,6 +416,293 @@ async function enrichAdminReturns(returns: any[]) {
   });
 }
 
+async function computeAdminReturnCounts(): Promise<{
+  total: number;
+  pending: number;
+  approved: number;
+  completed: number;
+  rejected: number;
+  refundedAmount: number;
+}> {
+  const agg = await ReturnRequest.aggregate([
+    {
+      $lookup: {
+        from: Refund.collection.name,
+        let: { retId: '$_id', refId: '$refundId', oid: '$orderId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $or: [
+                  { $eq: ['$returnId', '$$retId'] },
+                  { $and: [{ $ne: ['$$refId', null] }, { $eq: ['$_id', '$$refId'] }] },
+                  {
+                    $and: [
+                      { $eq: ['$orderId', '$$oid'] },
+                      { $eq: [{ $ifNull: ['$returnId', null] }, null] },
+                      { $eq: ['$status', 'PROCESSED'] },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            $addFields: {
+              isDirect: {
+                $or: [
+                  { $eq: ['$returnId', '$$retId'] },
+                  { $and: [{ $ne: ['$$refId', null] }, { $eq: ['$_id', '$$refId'] }] },
+                ],
+              },
+              statusRank: {
+                $switch: {
+                  branches: [
+                    { case: { $eq: ['$status', 'PROCESSED'] }, then: 4 },
+                    { case: { $eq: ['$status', 'PROCESSING'] }, then: 3 },
+                    { case: { $eq: ['$status', 'PENDING'] }, then: 2 },
+                    { case: { $eq: ['$status', 'UNKNOWN'] }, then: 1 },
+                    { case: { $eq: ['$status', 'FAILED'] }, then: 0 },
+                  ],
+                  default: -1,
+                },
+              },
+            },
+          },
+          { $sort: { statusRank: -1, createdAt: -1 } },
+          { $project: { amount: 1, status: 1, isDirect: 1 } },
+        ],
+        as: '_allRefunds',
+      },
+    },
+    {
+      $lookup: {
+        from: ReturnRequest.collection.name,
+        let: { oid: '$orderId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$orderId', '$$oid'] },
+                  { $ne: [{ $ifNull: ['$refundId', null] }, null] },
+                ],
+              },
+            },
+          },
+          { $project: { refundId: 1 } },
+        ],
+        as: '_siblingReturns',
+      },
+    },
+    {
+      $addFields: {
+        _claimedRefundIds: {
+          $map: { input: '$_siblingReturns', as: 's', in: '$$s.refundId' },
+        },
+        _directRefunds: {
+          $filter: { input: '$_allRefunds', as: 'r', cond: '$$r.isDirect' },
+        },
+        _allowFallback: {
+          $or: [
+            { $eq: ['$refundStatus', 'PROCESSED'] },
+            { $eq: ['$status', 'COMPLETED'] },
+          ],
+        },
+      },
+    },
+    {
+      $addFields: {
+        _fallbackRefunds: {
+          $cond: [
+            { $and: [{ $eq: [{ $size: '$_directRefunds' }, 0] }, '$_allowFallback'] },
+            {
+              $filter: {
+                input: '$_allRefunds',
+                as: 'r',
+                cond: {
+                  $and: [
+                    { $not: '$$r.isDirect' },
+                    { $not: { $in: ['$$r._id', '$_claimedRefundIds'] } },
+                  ],
+                },
+              },
+            },
+            [],
+          ],
+        },
+      },
+    },
+    {
+      $addFields: {
+        _matchedRefund: {
+          $ifNull: [
+            { $arrayElemAt: ['$_directRefunds', 0] },
+            { $arrayElemAt: ['$_fallbackRefunds', 0] },
+          ],
+        },
+      },
+    },
+    {
+      $lookup: {
+        from: CreditNote.collection.name,
+        let: {
+          oid: '$orderId',
+          expectedOpId: { $concat: ['RETURN-', { $toString: '$_id' }] },
+          refId: '$refundId',
+          retRefStatus: '$refundStatus',
+        },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$orderId', '$$oid'] },
+              status: { $ne: 'VOID' },
+            },
+          },
+          {
+            $addFields: {
+              cnPriority: {
+                $cond: [
+                  { $eq: ['$operationId', '$$expectedOpId'] },
+                  3,
+                  {
+                    $cond: [
+                      { $and: [{ $ne: ['$$refId', null] }, { $eq: ['$refundId', '$$refId'] }] },
+                      2,
+                      {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ['$$retRefStatus', 'PROCESSED'] },
+                              {
+                                $not: {
+                                  $regexMatch: {
+                                    input: { $ifNull: ['$operationId', ''] },
+                                    regex: '^RETURN-',
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          { $match: { cnPriority: { $gt: 0 } } },
+          { $sort: { cnPriority: -1 } },
+          { $limit: 1 },
+          { $project: { totalRefundAmount: 1 } },
+        ],
+        as: '_matchedCn',
+      },
+    },
+    {
+      $addFields: {
+        _effectiveRefundStatus: {
+          $ifNull: ['$_matchedRefund.status', { $ifNull: ['$refundStatus', 'PENDING'] }],
+        },
+        _effectiveRefundAmount: {
+          $let: {
+            vars: {
+              refAmt: { $ifNull: ['$_matchedRefund.amount', 0] },
+              calcAmt: { $ifNull: ['$calculatedRefundAmount', 0] },
+              cnAmt: { $ifNull: [{ $arrayElemAt: ['$_matchedCn.totalRefundAmount', 0] }, 0] },
+            },
+            in: {
+              $cond: [
+                { $gt: ['$$refAmt', 0] },
+                '$$refAmt',
+                {
+                  $cond: [
+                    { $gt: ['$$calcAmt', 0] },
+                    '$$calcAmt',
+                    { $cond: [{ $gt: ['$$cnAmt', 0] }, '$$cnAmt', 0] },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+    {
+      $addFields: {
+        _isRefundProcessed: { $eq: ['$_effectiveRefundStatus', 'PROCESSED'] },
+        _isCompleted: {
+          $or: [
+            { $eq: ['$status', 'COMPLETED'] },
+            {
+              $and: [
+                { $eq: ['$_effectiveRefundStatus', 'PROCESSED'] },
+                { $not: { $in: ['$status', ['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED']] } },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        completed: { $sum: { $cond: ['$_isCompleted', 1, 0] } },
+        pending: {
+          $sum: {
+            $cond: [
+              { $and: [{ $not: '$_isCompleted' }, { $in: ['$status', ['REQUESTED', 'INSPECTING']] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        approved: {
+          $sum: {
+            $cond: [
+              { $and: [{ $not: '$_isCompleted' }, { $in: ['$status', ['APPROVED', 'RECEIVED', 'ACCEPTED']] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        rejected: {
+          $sum: {
+            $cond: [
+              { $and: [{ $not: '$_isCompleted' }, { $in: ['$status', ['REJECTED', 'REJECTED_AFTER_INSPECTION']] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        refundedAmount: {
+          $sum: {
+            $cond: [
+              { $and: ['$_isRefundProcessed', { $gt: ['$_effectiveRefundAmount', 0] }] },
+              '$_effectiveRefundAmount',
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+
+  const row = agg[0];
+  return {
+    total: row?.total || 0,
+    pending: row?.pending || 0,
+    approved: row?.approved || 0,
+    completed: row?.completed || 0,
+    rejected: row?.rejected || 0,
+    refundedAmount: Math.round((row?.refundedAmount || 0) * 100) / 100,
+  };
+}
+
 export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
@@ -453,7 +740,7 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
     }
   }
 
-  const [returns, total, allReturnsForCounts] = await Promise.all([
+  const [returns, total, counts] = await Promise.all([
     ReturnRequest.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
@@ -461,40 +748,8 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
       .populate('userId', 'name email')
       .populate('orderId', 'orderNumber'),
     ReturnRequest.countDocuments(filter),
-    ReturnRequest.find({}).select('_id status refundId refundStatus orderId calculatedRefundAmount').lean(),
+    computeAdminReturnCounts(),
   ]);
-
-  const enrichedAllForCounts = await enrichAdminReturns(allReturnsForCounts as any[]);
-  let pendingCount = 0;
-  let approvedCount = 0;
-  let completedCount = 0;
-  let rejectedCount = 0;
-  let refundedAmountTotal = 0;
-
-  for (const r of enrichedAllForCounts) {
-    const isRefundProcessed = r.refundStatus === 'PROCESSED';
-    if (r.status === 'COMPLETED' || (isRefundProcessed && !['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED'].includes(r.status))) {
-      completedCount += 1;
-    } else if (['REQUESTED', 'INSPECTING'].includes(r.status)) {
-      pendingCount += 1;
-    } else if (['APPROVED', 'RECEIVED', 'ACCEPTED'].includes(r.status)) {
-      approvedCount += 1;
-    } else if (['REJECTED', 'REJECTED_AFTER_INSPECTION'].includes(r.status)) {
-      rejectedCount += 1;
-    }
-    if (isRefundProcessed && typeof r.refundAmount === 'number' && r.refundAmount > 0) {
-      refundedAmountTotal += r.refundAmount;
-    }
-  }
-
-  const counts = {
-    total: enrichedAllForCounts.length,
-    pending: pendingCount,
-    approved: approvedCount,
-    completed: completedCount,
-    rejected: rejectedCount,
-    refundedAmount: Math.round(refundedAmountTotal * 100) / 100,
-  };
 
   const serializedReturns = await enrichAdminReturns(returns);
 

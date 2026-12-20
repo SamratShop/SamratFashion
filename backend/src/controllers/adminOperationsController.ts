@@ -147,63 +147,190 @@ export async function getRefundedAmountsByInvoice(
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
+function buildInvoiceBaseQuery(reqQuery: Request['query']): Record<string, unknown> {
+  const query: Record<string, unknown> = {};
+
+  if (reqQuery.startDate || reqQuery.endDate) {
+    const dateFilter: Record<string, Date> = {};
+    if (reqQuery.startDate && typeof reqQuery.startDate === 'string') {
+      const start = new Date(reqQuery.startDate);
+      if (!isNaN(start.getTime())) dateFilter.$gte = start;
+    }
+    if (reqQuery.endDate && typeof reqQuery.endDate === 'string') {
+      const end = new Date(reqQuery.endDate);
+      if (!isNaN(end.getTime())) {
+        end.setHours(23, 59, 59, 999);
+        dateFilter.$lte = end;
+      }
+    }
+    if (Object.keys(dateFilter).length > 0) {
+      query.issuedAt = dateFilter;
+    }
+  }
+
+  if (reqQuery.search && typeof reqQuery.search === 'string' && reqQuery.search.trim()) {
+    const searchRegex = new RegExp(reqQuery.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$or = [
+      { invoiceNumber: searchRegex },
+      { orderNumber: searchRegex },
+      { 'customerSnapshot.name': searchRegex },
+      { 'customerSnapshot.email': searchRegex }
+    ];
+  }
+
+  return query;
+}
+
+/**
+ * Aggregation stages that mirror deriveInvoiceDisplayStatus() at query time
+ * so status filters and pagination totals match the displayed register status.
+ */
+function buildInvoiceDerivedStatusStages(statusFilter: string): mongoose.PipelineStage[] {
+  return [
+    {
+      $lookup: {
+        from: CreditNote.collection.name,
+        let: { invId: '$_id' },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$invoiceId', '$$invId'] },
+              status: 'ISSUED',
+            },
+          },
+          { $project: { totalRefundAmount: 1 } },
+        ],
+        as: '_creditNotes',
+      },
+    },
+    {
+      $lookup: {
+        from: Refund.collection.name,
+        let: { oid: '$orderId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$orderId', '$$oid'] },
+              status: 'PROCESSED',
+            },
+          },
+          { $project: { amount: 1 } },
+        ],
+        as: '_processedRefunds',
+      },
+    },
+    {
+      $addFields: {
+        _settledRefund: {
+          $max: [
+            { $sum: '$_creditNotes.totalRefundAmount' },
+            { $sum: '$_processedRefunds.amount' },
+          ],
+        },
+      },
+    },
+    {
+      $addFields: {
+        _derivedStatus: {
+          $cond: [
+            { $eq: ['$status', 'VOID'] },
+            'VOID',
+            {
+              $cond: [
+                {
+                  $and: [
+                    { $gt: ['$_settledRefund', 0] },
+                    {
+                      $or: [
+                        { $lte: ['$total', 0] },
+                        { $gte: ['$_settledRefund', { $subtract: ['$total', 0.01] }] },
+                      ],
+                    },
+                  ],
+                },
+                'REFUNDED',
+                'ISSUED',
+              ],
+            },
+          ],
+        },
+      },
+    },
+    { $match: { _derivedStatus: statusFilter } },
+  ];
+}
+
+const DERIVED_STATUS_CLEANUP_PROJECT = {
+  _creditNotes: 0,
+  _processedRefunds: 0,
+  _settledRefund: 0,
+  _derivedStatus: 0,
+};
+
 export const getAdminInvoices = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string, 10) || 20));
     const skip = (page - 1) * limit;
 
-    const query: Record<string, unknown> = {};
-
-    if (req.query.status && typeof req.query.status === 'string') {
-      query.status = req.query.status.toUpperCase();
-    }
-
-    if (req.query.startDate || req.query.endDate) {
-      const dateFilter: Record<string, Date> = {};
-      if (req.query.startDate && typeof req.query.startDate === 'string') {
-        const start = new Date(req.query.startDate);
-        if (!isNaN(start.getTime())) dateFilter.$gte = start;
-      }
-      if (req.query.endDate && typeof req.query.endDate === 'string') {
-        const end = new Date(req.query.endDate);
-        if (!isNaN(end.getTime())) {
-          end.setHours(23, 59, 59, 999);
-          dateFilter.$lte = end;
-        }
-      }
-      if (Object.keys(dateFilter).length > 0) {
-        query.issuedAt = dateFilter;
-      }
-    }
-
-    if (req.query.search && typeof req.query.search === 'string') {
-      const searchRegex = new RegExp(req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      query.$or = [
-        { invoiceNumber: searchRegex },
-        { orderNumber: searchRegex },
-        { 'customerSnapshot.name': searchRegex },
-        { 'customerSnapshot.email': searchRegex }
-      ];
-    }
+    const statusFilter =
+      req.query.status && typeof req.query.status === 'string'
+        ? req.query.status.trim().toUpperCase()
+        : '';
+    const query = buildInvoiceBaseQuery(req.query);
 
     // Self-heal the register: on the default first page, issue invoices for
     // paid orders that pre-date automatic issuance. Throttled and idempotent.
     const hasFilters = Boolean(
-      req.query.status || req.query.startDate || req.query.endDate || req.query.search
+      statusFilter || req.query.startDate || req.query.endDate || req.query.search
     );
     if (page === 1 && !hasFilters) {
       await issueMissingInvoices();
     }
 
-    const [invoices, total] = await Promise.all([
-      Invoice.find(query)
-        .sort({ issuedAt: -1, createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Invoice.countDocuments(query)
-    ]);
+    let invoices: any[];
+    let total: number;
+
+    if (!statusFilter) {
+      [invoices, total] = await Promise.all([
+        Invoice.find(query)
+          .sort({ issuedAt: -1, createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Invoice.countDocuments(query),
+      ]);
+    } else if (statusFilter === 'VOID') {
+      const voidQuery: any = { ...query, status: 'VOID' };
+      [invoices, total] = await Promise.all([
+        Invoice.find(voidQuery)
+          .sort({ issuedAt: -1, createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Invoice.countDocuments(voidQuery),
+      ]);
+    } else {
+      const pipeline: mongoose.PipelineStage[] = [
+        ...(Object.keys(query).length > 0 ? [{ $match: query }] : []),
+        ...buildInvoiceDerivedStatusStages(statusFilter),
+        { $sort: { issuedAt: -1, createdAt: -1 } },
+        {
+          $facet: {
+            items: [
+              { $skip: skip },
+              { $limit: limit },
+              { $project: DERIVED_STATUS_CLEANUP_PROJECT },
+            ],
+            totalCount: [{ $count: 'count' }],
+          },
+        },
+      ];
+      const aggResult = await Invoice.aggregate(pipeline);
+      const facet = aggResult[0] || { items: [], totalCount: [] };
+      invoices = facet.items || [];
+      total = facet.totalCount?.[0]?.count || 0;
+    }
 
     const invoiceOrderIds = Array.from(
       new Set(invoices.map((i) => i.orderId?.toString()).filter(Boolean))
@@ -284,35 +411,34 @@ export const getAdminInvoices = async (req: Request, res: Response, next: NextFu
 
 export const exportAdminInvoicesCsv = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const query: Record<string, unknown> = {};
-
-    if (req.query.status && typeof req.query.status === 'string') {
-      query.status = req.query.status.toUpperCase();
-    }
-
-    if (req.query.startDate || req.query.endDate) {
-      const dateFilter: Record<string, Date> = {};
-      if (req.query.startDate && typeof req.query.startDate === 'string') {
-        const start = new Date(req.query.startDate);
-        if (!isNaN(start.getTime())) dateFilter.$gte = start;
-      }
-      if (req.query.endDate && typeof req.query.endDate === 'string') {
-        const end = new Date(req.query.endDate);
-        if (!isNaN(end.getTime())) {
-          end.setHours(23, 59, 59, 999);
-          dateFilter.$lte = end;
-        }
-      }
-      if (Object.keys(dateFilter).length > 0) {
-        query.issuedAt = dateFilter;
-      }
-    }
+    const statusFilter =
+      req.query.status && typeof req.query.status === 'string'
+        ? req.query.status.trim().toUpperCase()
+        : '';
+    const query = buildInvoiceBaseQuery(req.query);
 
     // Limit export to max 5000 records to prevent memory exhaustion
-    const invoices = await Invoice.find(query)
-      .sort({ issuedAt: -1 })
-      .limit(5000)
-      .lean();
+    let invoices: any[];
+    if (!statusFilter) {
+      invoices = await Invoice.find(query)
+        .sort({ issuedAt: -1 })
+        .limit(5000)
+        .lean();
+    } else if (statusFilter === 'VOID') {
+      const voidQuery: any = { ...query, status: 'VOID' };
+      invoices = await Invoice.find(voidQuery)
+        .sort({ issuedAt: -1 })
+        .limit(5000)
+        .lean();
+    } else {
+      invoices = await Invoice.aggregate([
+        ...(Object.keys(query).length > 0 ? [{ $match: query }] : []),
+        ...buildInvoiceDerivedStatusStages(statusFilter),
+        { $sort: { issuedAt: -1 } },
+        { $limit: 5000 },
+        { $project: DERIVED_STATUS_CLEANUP_PROJECT },
+      ]);
+    }
 
     if ((req as any).user?.id) {
       await AuditLog.create({
