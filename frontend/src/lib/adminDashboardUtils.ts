@@ -56,11 +56,11 @@ export function computeActionChips(counts: ActionChipCounts): ActionChipItem[] {
     });
   }
 
-  // 2. Failed payments (Severity: RED)
+  // 2. Failed payments (Severity: RED, 7-day window)
   if (counts.failedPayments > 0) {
     chips.push({
       id: "payments",
-      label: `${counts.failedPayments} payment${counts.failedPayments === 1 ? "" : "s"} failed`,
+      label: `${counts.failedPayments} payment${counts.failedPayments === 1 ? "" : "s"} failed in last 7 days`,
       count: counts.failedPayments,
       href: "/admin/orders?paymentStatus=FAILED",
       severity: "red",

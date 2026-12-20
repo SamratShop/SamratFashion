@@ -134,6 +134,7 @@ interface DashboardMetrics {
   cancelledOrders: number;
   paidOrders: number;
   failedPayments: number;
+  failedPaymentsLast7Days?: number;
   revenue: number;
   lowStockProducts: number;
   lowStockList?: LowStockItem[];
@@ -240,6 +241,7 @@ export default function AdminDashboard() {
   const [canViewNotifications, setCanViewNotifications] = useState(true);
   const [unreadCounts, setUnreadCounts] = useState<AdminUnreadCounts | null>(null);
   const [markingAllRead, setMarkingAllRead] = useState(false);
+  const [dismissingFailedPayments, setDismissingFailedPayments] = useState(false);
   const [liveOrderToast, setLiveOrderToast] = useState<{ orderNumber: string; total: number } | null>(null);
   const [liveReturnToast, setLiveReturnToast] = useState<{
     id: string;
@@ -695,7 +697,7 @@ export default function AdminDashboard() {
       case "returns":
         return `${chip.count} return / exchange request${chip.count === 1 ? "" : "s"} awaiting review`;
       case "payments":
-        return `${chip.count} payment${chip.count === 1 ? "" : "s"} failed — customer${chip.count === 1 ? "" : "s"} did not pay`;
+        return `${chip.count} payment${chip.count === 1 ? "" : "s"} failed in last 7 days`;
       case "lowStock":
         return `${chip.count} product${chip.count === 1 ? "" : "s"} running low on stock`;
       case "webhooks":
@@ -873,9 +875,22 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleDismissFailedPayments = async () => {
+    if (dismissingFailedPayments) return;
+    setDismissingFailedPayments(true);
+    try {
+      await api.post("/admin/dashboard/dismiss-failed-payments");
+      setMetrics((prev) => (prev ? { ...prev, failedPaymentsLast7Days: 0 } : prev));
+    } catch {
+      // Keep chip visible if dismissal fails so admin can retry
+    } finally {
+      setDismissingFailedPayments(false);
+    }
+  };
+
   const chips = computeActionChips({
     failedWebhooks: failedWebhooksCount,
-    failedPayments: metrics.failedPayments,
+    failedPayments: metrics.failedPaymentsLast7Days ?? 0,
     failedEmails: failedEmailsCount,
     lowStockProducts: metrics.lowStockProducts,
     pendingReturns: pendingReturnsCount,
@@ -1203,15 +1218,45 @@ export default function AdminDashboard() {
           ) : (
             chips.map((chip) => {
               const isRed = chip.severity === "red";
+              const chipTone = isRed
+                ? "bg-red-50 hover:bg-red-100/90 text-red-800 border-red-300"
+                : "bg-amber-50 hover:bg-amber-100/90 text-amber-900 border-amber-300";
+
+              if (chip.id === "payments") {
+                return (
+                  <div
+                    key={chip.id}
+                    className={`min-h-[44px] rounded-xl inline-flex items-center text-xs font-semibold shadow-2xs shrink-0 border ${chipTone}`}
+                  >
+                    <Link
+                      href={chip.href}
+                      className="inline-flex items-center gap-2 pl-3.5 pr-1.5 py-2 rounded-l-xl transition-colors active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                      <span className="material-symbols-outlined text-[18px] shrink-0 text-red-600">
+                        {chip.icon}
+                      </span>
+                      <span>{getPlainActionChipLabel(chip)}</span>
+                      <span className="material-symbols-outlined text-[14px] opacity-70 shrink-0">arrow_forward</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleDismissFailedPayments}
+                      disabled={dismissingFailedPayments}
+                      aria-label="Dismiss failed payments alert"
+                      title="Dismiss failed payments alert"
+                      className="mr-1.5 p-1.5 rounded-lg text-red-700 hover:bg-red-200/70 active:scale-95 transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              }
+
               return (
                 <Link
                   key={chip.id}
                   href={chip.href}
-                  className={`min-h-[44px] px-3.5 py-2 rounded-xl inline-flex items-center gap-2 text-xs font-semibold transition-colors active:scale-[0.97] shadow-2xs shrink-0 border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                    isRed
-                      ? "bg-red-50 hover:bg-red-100/90 text-red-800 border-red-300"
-                      : "bg-amber-50 hover:bg-amber-100/90 text-amber-900 border-amber-300"
-                  }`}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl inline-flex items-center gap-2 text-xs font-semibold transition-colors active:scale-[0.97] shadow-2xs shrink-0 border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${chipTone}`}
                 >
                   <span
                     className={`material-symbols-outlined text-[18px] shrink-0 ${

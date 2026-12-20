@@ -4,6 +4,7 @@ import { requirePermission } from '../middleware/rbac';
 import { refundLimiter, returnLimiter } from '../middleware/rateLimiters';
 import { 
   getDashboardMetrics, 
+  dismissFailedPaymentsAlert,
   getDashboardTrend,
   getDashboardSalesByRange,
   getLiveOrderPoll,
@@ -88,6 +89,7 @@ router.put('/settings', requirePermission('settings', 'manage', 'canManageSettin
 
 // Dashboard & Unread Tracking
 router.get('/dashboard', requirePermission('dashboard', 'view'), getDashboardMetrics);
+router.post('/dashboard/dismiss-failed-payments', requirePermission('dashboard', 'view'), dismissFailedPaymentsAlert);
 router.get('/dashboard/trend', requirePermission('dashboard', 'view'), getDashboardTrend);
 router.get('/dashboard/sales', requirePermission('dashboard', 'view'), getDashboardSalesByRange);
 router.post('/seen', markAdminSectionSeen);

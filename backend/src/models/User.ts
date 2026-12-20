@@ -34,6 +34,7 @@ export interface IUser extends Document {
     orders?: Date;
     returns?: Date;
     cancellations?: Date;
+    failedPayments?: Date;
   };
   createdAt: Date;
   updatedAt: Date;
@@ -62,6 +63,7 @@ const userSchema = new Schema<IUser>(
       orders: { type: Date },
       returns: { type: Date },
       cancellations: { type: Date },
+      failedPayments: { type: Date },
     },
   },
   {

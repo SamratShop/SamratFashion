@@ -41,9 +41,11 @@ interface AdminSeenTimestamps {
   orders?: Date;
   returns?: Date;
   cancellations?: Date;
+  failedPayments?: Date;
 }
 
 interface AdminFeedAccess {
+  canDashboard: boolean;
   canOrders: boolean;
   canReturns: boolean;
   seenAt: AdminSeenTimestamps;
@@ -51,10 +53,10 @@ interface AdminFeedAccess {
 
 async function getAdminFeedAccess(user?: { id?: string; role?: string }): Promise<AdminFeedAccess> {
   if (!user) {
-    return { canOrders: false, canReturns: false, seenAt: {} };
+    return { canDashboard: false, canOrders: false, canReturns: false, seenAt: {} };
   }
   if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.ADMIN) {
-    return { canOrders: false, canReturns: false, seenAt: {} };
+    return { canDashboard: false, canOrders: false, canReturns: false, seenAt: {} };
   }
 
   const userDoc =
@@ -65,12 +67,13 @@ async function getAdminFeedAccess(user?: { id?: string; role?: string }): Promis
   const seenAt: AdminSeenTimestamps = (userDoc?.adminSeenAt as AdminSeenTimestamps) || {};
 
   if (user.role === UserRole.SUPER_ADMIN || !userDoc || !userDoc.customRoleId) {
-    return { canOrders: true, canReturns: true, seenAt };
+    return { canDashboard: true, canOrders: true, canReturns: true, seenAt };
   }
 
   const effective = await resolveEffectivePermissions(user.id!, user.role);
   const hasAccess = (level?: string) => level === 'view' || level === 'manage';
   return {
+    canDashboard: hasAccess(effective.permissions?.dashboard),
     canOrders: hasAccess(effective.permissions?.orders),
     canReturns: hasAccess(effective.permissions?.returns),
     seenAt,
@@ -183,6 +186,9 @@ async function computeAdminUnreadState(access: AdminFeedAccess, includeItems = f
       returns: access.seenAt.returns ? new Date(access.seenAt.returns).toISOString() : null,
       cancellations: access.seenAt.cancellations
         ? new Date(access.seenAt.cancellations).toISOString()
+        : null,
+      failedPayments: access.seenAt.failedPayments
+        ? new Date(access.seenAt.failedPayments).toISOString()
         : null,
     },
   };
@@ -442,6 +448,40 @@ export const markAdminSectionSeen = async (req: AuthRequest, res: Response) => {
 
 
 
+/**
+ * POST /api/admin/dashboard/dismiss-failed-payments
+ * Persists per-admin dismissal timestamp for the Action Needed failed-payments chip.
+ */
+export const dismissFailedPaymentsAlert = async (req: AuthRequest, res: Response) => {
+  try {
+    const access = await getAdminFeedAccess(req.user);
+    if (!access.canDashboard) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to dismiss dashboard alerts',
+      });
+    }
+
+    const now = new Date();
+    if (req.user?.id && mongoose.isValidObjectId(req.user.id)) {
+      await User.updateOne(
+        { _id: req.user.id },
+        { $set: { 'adminSeenAt.failedPayments': now } }
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        dismissedAt: now.toISOString(),
+        failedPaymentsLast7Days: 0,
+      },
+    });
+  } catch (err: unknown) {
+    return handleControllerError(res, err);
+  }
+};
+
 export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
   try {
     const isDbConnected = mongoose.connection.readyState === 1;
@@ -461,6 +501,17 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
 
     const access = await getAdminFeedAccess(req.user);
     const includeReturns = access.canReturns;
+
+    // 7-day rolling window for Action Needed failed-payments chip (inclusive of 7-day edge),
+    // scoped after server-persisted dismissal timestamp if more recent than 7 days ago.
+    const failedPaymentsWindowStart = new Date(Date.now() - 7 * ONE_DAY_MS);
+    const failedPaymentsDismissedAt = access.seenAt.failedPayments
+      ? new Date(access.seenAt.failedPayments)
+      : null;
+    const recentFailedPaymentsDateFilter =
+      failedPaymentsDismissedAt && failedPaymentsDismissedAt >= failedPaymentsWindowStart
+        ? { $gt: failedPaymentsDismissedAt }
+        : { $gte: failedPaymentsWindowStart };
 
     const [
       orderMetrics,
@@ -487,6 +538,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       unverifiedInvoicesCount,
       ineligibleCreditNotesCount,
       reconRequiredRefundsCount,
+      failedPaymentsLast7DaysCount,
     ] = await Promise.all([
       Order.aggregate([
         {
@@ -759,6 +811,13 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       Invoice.countDocuments({ status: { $ne: 'VOID' }, taxDataStatus: 'HISTORICAL_UNVERIFIED' } as any),
       CreditNote.countDocuments({ status: { $ne: 'VOID' }, ineligibilityReason: { $exists: true, $ne: null } } as any),
       Refund.countDocuments({ accountingSettlementStatus: 'RECONCILIATION_REQUIRED' }),
+      Order.countDocuments({
+        createdAt: recentFailedPaymentsDateFilter,
+        $or: [
+          { status: 'EXPIRED' },
+          { status: 'PENDING', paymentStatus: 'FAILED' },
+        ],
+      }),
     ]);
 
     const processedRefundOps = new Set<string>();
@@ -925,6 +984,7 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         cancelledOrders: m.cancelledOrders,
         paidOrders: m.paidOrders,
         failedPayments: m.failedPayments,
+        failedPaymentsLast7Days: failedPaymentsLast7DaysCount || 0,
         revenue: m.revenue,
         lowStockProducts: lowStockProductsCount,
         lowStockList: lowStockList || [],
