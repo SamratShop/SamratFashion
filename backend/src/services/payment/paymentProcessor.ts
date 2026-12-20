@@ -199,7 +199,7 @@ async function refundDuplicateCapture(
   };
 
   const refundRecord = await DuplicateCaptureRefund.findOneAndUpdate(
-    { paymentAttemptId: attempt._id },
+    { paymentAttemptId: attempt._id, capturePaymentId },
     {
       $setOnInsert: {
         orderId,

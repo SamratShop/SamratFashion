@@ -201,6 +201,8 @@ export interface GstCalculationResult {
     subtotal: number;
     productDiscount: number;
     orderDiscount: number;
+    loyaltyDiscount: number;
+    totalDiscount: number;
     supplyValue: number;
     taxableValue: number;
     shipping: number;
@@ -414,10 +416,12 @@ export async function calculateOrderGst(
     exceptions.push(`GST registration mode "${registrationMode}" is not yet confirmed by Owner/CA`);
   }
 
-  // Allocate order-level discount across items in integer paise
+  // Allocate order-level + loyalty discounts across items in integer paise
   const lineGrossPaise = input.items.map((it) => toPaise(it.effectiveUnitPrice) * Math.max(1, Math.floor(it.quantity)));
   const orderDiscountPaise = Math.max(0, toPaise(input.orderDiscount));
-  const allocatedDiscountsPaise = allocateProportionallyPaise(orderDiscountPaise, lineGrossPaise);
+  const loyaltyDiscountPaise = Math.max(0, toPaise(input.loyaltyPointsUsed || 0));
+  const totalOrderDiscountPaise = orderDiscountPaise + loyaltyDiscountPaise;
+  const allocatedDiscountsPaise = allocateProportionallyPaise(totalOrderDiscountPaise, lineGrossPaise);
 
   const categoryCache = new Map<string, ICategory>();
   const computedItems: GstComputedLine[] = [];
@@ -630,6 +634,8 @@ export async function calculateOrderGst(
       subtotal: fromPaise(subtotalPaise),
       productDiscount: fromPaise(totalProductDiscountPaise),
       orderDiscount: fromPaise(orderDiscountPaise),
+      loyaltyDiscount: fromPaise(loyaltyDiscountPaise),
+      totalDiscount: fromPaise(totalProductDiscountPaise + totalOrderDiscountPaise),
       supplyValue: fromPaise(totalSupplyPaise),
       taxableValue: fromPaise(combinedTaxablePaise),
       shipping: fromPaise(shippingPaise),

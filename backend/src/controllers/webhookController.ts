@@ -444,11 +444,26 @@ export async function processSupportedWebhookEvent(
       };
     }
 
-    const orderForAuth = await Order.findById(attempt.orderId).select('status').lean();
+    const orderForAuth = await Order.findById(attempt.orderId)
+      .select('status paymentStatus total')
+      .lean();
     if (!orderForAuth || orderForAuth.status === 'CANCELLED' || orderForAuth.status === 'EXPIRED') {
       return {
         outcome: 'IGNORED',
         reason: `Skipped auto-capture for closed order ${attempt.orderId} (${orderForAuth?.status || 'NOT_FOUND'})`,
+      };
+    }
+    if (orderForAuth.paymentStatus === 'PAID' || orderForAuth.paymentStatus === 'REFUNDED') {
+      return {
+        outcome: 'IGNORED',
+        reason: `Skipped auto-capture for already ${orderForAuth.paymentStatus} order ${attempt.orderId}`,
+      };
+    }
+    const orderTotalPaise = Math.round((Number(orderForAuth.total) || 0) * 100);
+    if (orderTotalPaise <= 0 || expectedPaise !== orderTotalPaise) {
+      return {
+        outcome: 'RECONCILIATION_REQUIRED',
+        reason: `Authorized payment amount (${expectedPaise} paise) does not match current order total (${orderTotalPaise} paise)`,
       };
     }
 
@@ -1297,6 +1312,26 @@ async function handleRefundFailedEntity(
   }
 
   if (existingRefund.status === 'FAILED') {
+    const replayReservationId = await resolveRefundReservationId({
+      paymentId: existingRefund.paymentId,
+      refundId: existingRefund._id,
+      amount: existingRefund.amount,
+      attemptNumber: existingRefund.attemptNumber || 1,
+      preferStatus: 'PENDING',
+      session,
+    });
+    if (replayReservationId) {
+      await transitionPaymentReservation({
+        paymentId: existingRefund.paymentId,
+        refundId: existingRefund._id,
+        reservationId: replayReservationId,
+        amount: existingRefund.amount,
+        targetState: 'RELEASED',
+        attemptNumber: existingRefund.attemptNumber || 1,
+        razorpayRefundId,
+        session,
+      });
+    }
     return { outcome: 'PROCESSED', reason: 'ALREADY_FAILED' };
   }
 
@@ -1409,32 +1444,8 @@ async function handleRefundFailedEntity(
     { session: session || undefined }
   );
 
-  if (orderDoc) {
-    try {
-      const User = mongoose.model('User');
-      const customer = await User.findById(orderDoc.userId).select('name email');
-      if (customer && customer.email) {
-        const { notificationService } = require('../services/notifications/notificationService');
-        notificationService.notify({
-          eventType: 'REFUND_PROCESSED',
-          entityType: 'ORDER',
-          entityId: orderDoc._id,
-          recipientEmail: customer.email,
-          idempotencyKey: `REFUND_PROCESSED:${existingRefund._id}`,
-          data: {
-            customerName: customer.name || (orderDoc as any).shippingAddress?.fullName || 'Customer',
-            orderNumber: orderDoc.orderNumber,
-            amount: existingRefund.amount,
-            refundId: existingRefund._id?.toString(),
-            userId: orderDoc.userId,
-          },
-        });
-      }
-    } catch (notifErr) {
-      console.warn('[WEBHOOK] Failed to dispatch REFUND_PROCESSED notification:', notifErr);
-    }
-  }
-
+  // Never dispatch REFUND_PROCESSED on refund.failed (prevents misleading customer
+  // emails and preserves the REFUND_PROCESSED idempotency key for a later retry).
   return { outcome: 'PROCESSED' };
 }
 
