@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { redactAuditMetadata } from '../utils/auditMetadataRedactor';
 
 export interface IAuditLog extends Document {
   actorId: mongoose.Types.ObjectId;
@@ -24,5 +25,21 @@ const AuditLogSchema = new Schema<IAuditLog>(
 );
 
 AuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 });
+
+AuditLogSchema.pre('save', function () {
+  if (this.metadata !== undefined) {
+    this.metadata = redactAuditMetadata(this.metadata);
+  }
+});
+
+(AuditLogSchema as any).pre('insertMany', function (docs: any[]) {
+  if (Array.isArray(docs)) {
+    for (const doc of docs) {
+      if (doc && doc.metadata !== undefined) {
+        doc.metadata = redactAuditMetadata(doc.metadata);
+      }
+    }
+  }
+});
 
 export const AuditLog = mongoose.model<IAuditLog>('AuditLog', AuditLogSchema);

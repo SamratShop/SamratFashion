@@ -23,6 +23,8 @@ import {
   shouldShowInitiateReturn,
   getAdminOrderFinancialDisplay,
   getWarehouseCompletionLabel,
+  shouldShowOrderPaymentActions,
+  shouldShowWarehouseShipActions,
 } from "@/lib/adminOrderDetailUtils";
 import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
@@ -1733,23 +1735,25 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   <span className={`px-3 py-1 rounded-full font-label-caps text-[11px] font-bold border ${getStatusBadgeClass(fulfillment.status)}`}>
                     {formatStatusLabel(fulfillment.status)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleDownloadPackingSlip}
-                    disabled={downloadingPackingSlip}
-                    className="px-3.5 py-2 bg-surface-container-high border border-outline-variant/30 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-colors flex items-center gap-1.5 cursor-pointer min-h-[38px] shadow-2xs disabled:opacity-60"
-                    title="Download Warehouse Packing Slip PDF"
-                  >
-                    <span className={`material-symbols-outlined text-[16px] ${downloadingPackingSlip ? "animate-spin text-primary" : ""}`}>
-                      {downloadingPackingSlip ? "sync" : "description"}
-                    </span>
-                    <span>{downloadingPackingSlip ? "Generating..." : "Packing Slip PDF"}</span>
-                  </button>
+                  {shouldShowWarehouseShipActions(order) && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadPackingSlip}
+                      disabled={downloadingPackingSlip}
+                      className="px-3.5 py-2 bg-surface-container-high border border-outline-variant/30 text-on-surface rounded-lg font-mono text-xs uppercase font-bold hover:bg-surface-container transition-colors flex items-center gap-1.5 cursor-pointer min-h-[38px] shadow-2xs disabled:opacity-60"
+                      title="Download Warehouse Packing Slip PDF"
+                    >
+                      <span className={`material-symbols-outlined text-[16px] ${downloadingPackingSlip ? "animate-spin text-primary" : ""}`}>
+                        {downloadingPackingSlip ? "sync" : "description"}
+                      </span>
+                      <span>{downloadingPackingSlip ? "Generating..." : "Packing Slip PDF"}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                {canManageOrdersAction && ['UNALLOCATED', 'ALLOCATED'].includes(fulfillment.status) && (
+                {canManageOrdersAction && shouldShowWarehouseShipActions(order) && ['UNALLOCATED', 'ALLOCATED'].includes(fulfillment.status) && (
                   <button
                     onClick={handlePickFulfillment}
                     disabled={statusLoading}
@@ -1800,7 +1804,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   </>
                 )}
 
-                {canManageOrdersAction && ['QC_PASSED'].includes(fulfillment.status) && (
+                {canManageOrdersAction && shouldShowWarehouseShipActions(order) && ['QC_PASSED'].includes(fulfillment.status) && (
                   <button
                     onClick={handleReadyToShipFulfillment}
                     disabled={statusLoading}
@@ -1820,7 +1824,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   </span>
                 )}
 
-                {!['READY_TO_SHIP', 'HANDED_OVER'].includes(fulfillment.status) && !shipment && (() => {
+                {!['READY_TO_SHIP', 'HANDED_OVER'].includes(fulfillment.status) && !shipment && shouldShowWarehouseShipActions(order) && (() => {
                   const isPaid = order.paymentStatus === "PAID";
                   const isRunningQuick = operationAction === "quick_ready_to_ship";
                   return (
@@ -2011,7 +2015,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                         </div>
                       </div>
 
-                      {order.paymentStatus !== "PAID" && order.status !== "CANCELLED" && canManageOrdersAction && (
+                      {shouldShowOrderPaymentActions(order) && canManageOrdersAction && (
                         <div className="pt-2 space-y-2.5">
                           <div className="flex flex-wrap gap-2">
                             <button
@@ -2711,7 +2715,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                         </div>
                       </div>
 
-                      {order.paymentStatus !== "PAID" && order.status !== "CANCELLED" && canManageOrdersAction && (
+                      {shouldShowOrderPaymentActions(order) && canManageOrdersAction && (
                         <div className="pt-2 space-y-2.5">
                           <div className="flex flex-wrap gap-2">
                             <button

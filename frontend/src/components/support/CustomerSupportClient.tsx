@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
+import { getOrderStatusBadges, isExpiredUnpaidOrder } from "@/lib/orderStatus";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import {
   Search,
@@ -48,9 +49,12 @@ interface RecentOrder {
   _id: string;
   orderNumber: string;
   status: string;
+  paymentStatus?: string;
   total: number;
   createdAt: string;
-  items: Array<{ productName: string }>;
+  items: Array<{ productName: string; quantity?: number; cancelledQuantity?: number }>;
+  returns?: Array<{ status?: string; items?: Array<{ quantity?: number }> }>;
+  refunds?: Array<{ status?: string }>;
 }
 
 export default function CustomerSupportClient() {
@@ -393,39 +397,46 @@ export default function CustomerSupportClient() {
         </div>
       </div>
 
-      {/* Recent Orders Rail (only shown if user has orders) */}
-      {recentOrders.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">YOUR RECENT ORDERS</h2>
-          <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 hide-scrollbar">
-            {recentOrders.map((ord) => (
-              <div
-                key={ord._id}
-                className="w-72 bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 flex-shrink-0 shadow-xs flex flex-col justify-between streetwear-card"
-              >
-                <div>
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="font-mono text-xs font-bold text-on-surface">#{ord.orderNumber}</span>
-                    <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2 py-0.5 rounded">
-                      {ord.status}
-                    </span>
+      {/* Recent Orders Rail (only shown if user has active orders) */}
+      {(() => {
+        const visibleRecentOrders = recentOrders.filter((ord) => !isExpiredUnpaidOrder(ord));
+        if (visibleRecentOrders.length === 0) return null;
+        return (
+          <div className="space-y-3">
+            <h2 className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">YOUR RECENT ORDERS</h2>
+            <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 hide-scrollbar">
+              {visibleRecentOrders.map((ord) => {
+                const badge = getOrderStatusBadges(ord)[0];
+                return (
+                  <div
+                    key={ord._id}
+                    className="w-72 bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 flex-shrink-0 shadow-xs flex flex-col justify-between streetwear-card"
+                  >
+                    <div>
+                      <div className="flex justify-between items-center mb-1.5">
+                        <span className="font-mono text-xs font-bold text-on-surface">#{ord.orderNumber}</span>
+                        <span className="bg-surface-container-high text-on-surface font-sans text-xs font-bold uppercase px-2 py-0.5 rounded">
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="font-body-md text-xs text-on-surface-variant truncate">
+                        {ord.items[0]?.productName || "Clothing Item"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCreateTicket(ord._id)}
+                      className="mt-3.5 w-full py-2 rounded-lg border border-outline-variant/60 hover:bg-surface-container text-xs font-sans font-bold uppercase text-on-surface transition-colors"
+                    >
+                      Get Help with Order
+                    </button>
                   </div>
-                  <p className="font-body-md text-xs text-on-surface-variant truncate">
-                    {ord.items[0]?.productName || "Clothing Item"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleOpenCreateTicket(ord._id)}
-                  className="mt-3.5 w-full py-2 rounded-lg border border-outline-variant/60 hover:bg-surface-container text-xs font-sans font-bold uppercase text-on-surface transition-colors"
-                >
-                  Get Help with Order
-                </button>
-              </div>
-            ))}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Support Tickets Section */}
       <div className="space-y-3">

@@ -359,7 +359,7 @@ export default function AdminSystemHealthPage() {
                     <p className="text-[11px] text-neutral-500">Settlement: Check Razorpay</p>
                   )}
                   <p className="text-[10px] text-neutral-500 mt-0.5">
-                    Captured: ₹{(captured ?? 0).toLocaleString("en-IN")} ({data?.paymentProvider?.capturedCount ?? 0} txns)
+                    Captured (excl. refunded): ₹{(captured ?? 0).toLocaleString("en-IN")} ({data?.paymentProvider?.capturedCount ?? 0} txns)
                   </p>
                 </div>
               </div>

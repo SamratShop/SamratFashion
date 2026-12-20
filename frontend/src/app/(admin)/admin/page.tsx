@@ -144,6 +144,10 @@ interface DashboardMetrics {
   activeExchanges?: number;
   totalReturns?: number;
   pendingReturnsList?: DashboardReturnItem[];
+  openSupportTickets?: number;
+  pendingRefundsCount?: number;
+  pendingRefundsAmount?: number;
+  gstExceptionsCount?: number;
   unreadOrders?: number;
   unreadReturns?: number;
   unreadCancellations?: number;
@@ -209,6 +213,7 @@ export default function AdminDashboard() {
 
   // Action strip alert states (fail silent: null means fetch failed or hidden)
   const [failedWebhooksCount, setFailedWebhooksCount] = useState<number | null>(null);
+  const [unresolvedReconciliationsCount, setUnresolvedReconciliationsCount] = useState<number>(0);
   const [failedEmailsCount, setFailedEmailsCount] = useState<number | null>(null);
   const [reconciliationCheckFailed, setReconciliationCheckFailed] = useState(false);
   const [notificationsCheckFailed, setNotificationsCheckFailed] = useState(false);
@@ -526,8 +531,10 @@ export default function AdminDashboard() {
           const reconRes = await api.get("/admin/payment-reconciliation", { params: { limit: 1 } });
           if (reconRes.data?.success) {
             const summary = reconRes.data.data?.summary;
-            const failed = summary?.failedRazorpayWebhooks ?? summary?.unresolvedTotal ?? 0;
+            const failed = summary?.failedRazorpayWebhooks ?? 0;
+            const unresolved = summary?.unresolvedTotal ?? 0;
             setFailedWebhooksCount(typeof failed === "number" ? failed : 0);
+            setUnresolvedReconciliationsCount(typeof unresolved === "number" ? unresolved : 0);
             setReconciliationCheckFailed(false);
           } else {
             setReconciliationCheckFailed(true);
@@ -873,6 +880,11 @@ export default function AdminDashboard() {
     lowStockProducts: metrics.lowStockProducts,
     pendingReturns: pendingReturnsCount,
     unreadCancellations: effectiveUnreadCancellations,
+    pendingRefundsCount: metrics.pendingRefundsCount,
+    pendingRefundsAmount: metrics.pendingRefundsAmount,
+    unresolvedReconciliations: canViewReconciliation ? unresolvedReconciliationsCount : 0,
+    openSupportTickets: metrics.openSupportTickets,
+    gstExceptionsCount: metrics.gstExceptionsCount,
     reconciliationCheckFailed: canViewReconciliation ? reconciliationCheckFailed : false,
     notificationsCheckFailed: canViewNotifications ? notificationsCheckFailed : false,
   });

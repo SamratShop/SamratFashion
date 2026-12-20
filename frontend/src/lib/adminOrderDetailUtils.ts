@@ -169,3 +169,33 @@ export function getWarehouseCompletionLabel(params: {
   }
   return `Fulfillment Complete (${fulfillmentStatus})`;
 }
+
+/**
+ * Payment verification / manual-paid actions are only valid while payment is
+ * unsettled and the order has not been cancelled or expired.
+ */
+export function shouldShowOrderPaymentActions(order: {
+  paymentStatus?: string;
+  status?: string;
+}): boolean {
+  const pay = String(order?.paymentStatus || '').toUpperCase();
+  const st = String(order?.status || '').toUpperCase();
+  if (pay === 'PAID' || pay === 'REFUNDED') return false;
+  if (st === 'CANCELLED' || st === 'EXPIRED') return false;
+  return true;
+}
+
+/**
+ * Warehouse fulfillment / packing slip / ship actions must not appear on
+ * cancelled, expired, or refunded orders.
+ */
+export function shouldShowWarehouseShipActions(order: {
+  paymentStatus?: string;
+  status?: string;
+}): boolean {
+  const pay = String(order?.paymentStatus || '').toUpperCase();
+  const st = String(order?.status || '').toUpperCase();
+  if (st === 'CANCELLED' || st === 'EXPIRED') return false;
+  if (pay === 'REFUNDED') return false;
+  return true;
+}

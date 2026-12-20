@@ -290,16 +290,17 @@ function AdminProductsContent() {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [products]);
 
-  // Extract unique colors across all loaded products for color filtering
+  // Extract unique colors across loaded products (exclude archived unless viewing archived)
   const availableColors = useMemo(() => {
     const set = new Set<string>();
     products.forEach((p) => {
+      if (statusFilter !== "ARCHIVED" && p.status === "ARCHIVED") return;
       (p.variants || []).forEach((v) => {
         if (v.color?.trim()) set.add(v.color.trim());
       });
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [products]);
+  }, [products, statusFilter]);
 
   const applySharedFacetFilters = useCallback(
     (list: ProductItem[]) => {

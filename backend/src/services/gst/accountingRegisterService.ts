@@ -506,6 +506,7 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   let creditNoteUtgstAdjPaise = 0;
   let creditNoteIgstAdjPaise = 0;
   let creditNoteCessAdjPaise = 0;
+  let commercialCreditNoteAdjPaise = 0;
   let b2bCnTaxablePaise = 0, b2bCnCgstPaise = 0, b2bCnSgstUtgstPaise = 0, b2bCnIgstPaise = 0;
   let b2cCnTaxablePaise = 0, b2cCnCgstPaise = 0, b2cCnSgstUtgstPaise = 0, b2cCnIgstPaise = 0;
 
@@ -515,6 +516,9 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
       debitNoteAdjPaise += toPaise(cn.totalRefundAmount);
     } else {
       creditNoteAdjPaise += toPaise(cn.totalRefundAmount);
+      if (!cn.gstAdjustmentEligible) {
+        commercialCreditNoteAdjPaise += toPaise(cn.totalRefundAmount);
+      }
       if (cn.gstAdjustmentEligible) {
         const origInv = cn.invoiceId ? invoiceById.get(cn.invoiceId.toString()) : undefined;
         const tb = cn.taxBreakup;
@@ -793,6 +797,8 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     billOfSupplyCount: invoices.filter((i) => i.documentType === 'BILL_OF_SUPPLY').length,
     commercialBillCount: invoices.filter((i) => !i.documentType || i.documentType === 'COMMERCIAL_BILL').length,
     commercialBillAmount: fromPaise(commercialBillAmountPaise),
+    commercialCreditNoteAdjustments: fromPaise(commercialCreditNoteAdjPaise),
+    netCommercialBillAmount: fromPaise(Math.max(0, commercialBillAmountPaise - commercialCreditNoteAdjPaise)),
     grossSales: fromPaise(grossSalesPaise),
     discounts: fromPaise(discountsPaise),
     grossSupplyValue: fromPaise(supplyValuePaise),

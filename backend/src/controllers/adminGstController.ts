@@ -332,7 +332,9 @@ export const suggestHsn = async (req: Request, res: Response, next: NextFunction
 export const getCategoryTaxSummary = async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const categories = await Category.find({}).sort({ displayOrder: 1, name: 1 }).lean();
-    const products = await Product.find({}).select('_id categoryId primaryTaxCategoryId gstTaxConfig').lean();
+    const products = await Product.find({ status: { $ne: 'ARCHIVED' } } as any)
+      .select('_id categoryId primaryTaxCategoryId gstTaxConfig')
+      .lean();
     const catCache = new Map(categories.map((c: any) => [c._id.toString(), c]));
 
     const rows = await Promise.all(

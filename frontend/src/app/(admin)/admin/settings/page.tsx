@@ -55,6 +55,7 @@ export default function AdminStoreSettingsPage() {
   const [savingLoyalty, setSavingLoyalty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -102,6 +103,7 @@ export default function AdminStoreSettingsPage() {
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     setError("");
     try {
       const res = await api.get("/admin/settings");
@@ -135,7 +137,9 @@ export default function AdminStoreSettingsPage() {
         setSavedEmails(normalized);
         setAlertEmails(normalized);
       }
+      setLoadFailed(false);
     } catch (err: any) {
+      setLoadFailed(true);
       setError(err.response?.data?.message || "Failed to load store settings.");
     } finally {
       setLoading(false);
@@ -379,9 +383,20 @@ export default function AdminStoreSettingsPage() {
       </div>
 
       {error && (
-        <div className="p-4 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-mono flex items-start gap-2">
-          <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
-          <span>{error}</span>
+        <div className="p-4 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-mono flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
+            <span>{error}</span>
+          </div>
+          {loadFailed && (
+            <button
+              type="button"
+              onClick={loadSettings}
+              className="px-3 py-1.5 rounded bg-red-600 text-white font-bold uppercase text-[11px] shrink-0 hover:bg-red-700 transition-colors cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -432,7 +447,7 @@ export default function AdminStoreSettingsPage() {
                   inputMode="numeric"
                   value={threshold}
                   onChange={(e) => setThreshold(e.target.value)}
-                  disabled={loading || saving}
+                  disabled={loading || loadFailed || saving}
                   className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
                 />
               </div>
@@ -461,7 +476,7 @@ export default function AdminStoreSettingsPage() {
                   inputMode="numeric"
                   value={fee}
                   onChange={(e) => setFee(e.target.value)}
-                  disabled={loading || saving}
+                  disabled={loading || loadFailed || saving}
                   className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
                 />
               </div>
@@ -486,7 +501,7 @@ export default function AdminStoreSettingsPage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
             <button
               type="submit"
-              disabled={loading || saving || !formValid || !isDirty || !canManageSettings}
+              disabled={loading || loadFailed || saving || !formValid || !isDirty || !canManageSettings}
               className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               <span
@@ -622,7 +637,7 @@ export default function AdminStoreSettingsPage() {
                 }}
                 placeholder="orders@virasatclub.com"
                 aria-label="Add order notification email address"
-                disabled={loading || savingEmails}
+                disabled={loading || loadFailed || savingEmails}
                 className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-xs sm:text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary disabled:opacity-50"
               />
             </div>
@@ -671,7 +686,7 @@ export default function AdminStoreSettingsPage() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1 border-t border-outline-variant/20">
           <button
             type="submit"
-            disabled={loading || savingEmails || !emailsDirty || !canManageSettings}
+            disabled={loading || loadFailed || savingEmails || !emailsDirty || !canManageSettings}
             className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 active:scale-[0.97] transition-[transform,background-color] duration-150 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
           >
             <span
@@ -775,7 +790,7 @@ export default function AdminStoreSettingsPage() {
               step="0.5"
               value={loyaltyEarnPercent}
               onChange={(e) => setLoyaltyEarnPercent(e.target.value)}
-              disabled={loading || savingLoyalty}
+              disabled={loading || loadFailed || savingLoyalty}
               className="w-full min-h-[42px] px-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
             />
             <p className="font-body-sm text-[11px] text-on-surface-variant mt-1">
@@ -794,7 +809,7 @@ export default function AdminStoreSettingsPage() {
               id="default-influencer-reward-type"
               value={infRewardType}
               onChange={(e) => setInfRewardType(e.target.value === "FIXED" ? "FIXED" : "PERCENTAGE")}
-              disabled={loading || savingLoyalty}
+              disabled={loading || loadFailed || savingLoyalty}
               className="w-full min-h-[42px] px-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
             >
               <option value="PERCENTAGE">Percentage (%)</option>
@@ -820,7 +835,7 @@ export default function AdminStoreSettingsPage() {
               step="any"
               value={infRewardValue}
               onChange={(e) => setInfRewardValue(e.target.value)}
-              disabled={loading || savingLoyalty}
+              disabled={loading || loadFailed || savingLoyalty}
               className="w-full min-h-[42px] px-3 py-2 bg-surface-bright border border-outline-variant/40 rounded-lg font-mono text-sm text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
             />
             <p className="font-body-sm text-[11px] text-on-surface-variant mt-1">
@@ -832,7 +847,7 @@ export default function AdminStoreSettingsPage() {
         <div className="pt-1">
           <button
             type="submit"
-            disabled={loading || savingLoyalty || !canManageSettings}
+            disabled={loading || loadFailed || savingLoyalty || !canManageSettings}
             className="min-h-[42px] px-5 py-2.5 bg-neutral-950 text-white rounded-lg font-mono text-[11px] uppercase font-bold tracking-wider hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             <span className={`material-symbols-outlined text-[16px] ${savingLoyalty ? "animate-spin" : ""}`}>

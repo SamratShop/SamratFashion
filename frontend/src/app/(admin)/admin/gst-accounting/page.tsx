@@ -515,7 +515,12 @@ export default function AdminGstAccountingPage() {
                         : undefined,
                   },
                   { label: "Net Accounting Sales", val: formatInr(s.netAccountingSales) },
-                  { label: "Commercial Bills (0% GST)", val: formatInr(s.commercialBillAmount ?? s.unverifiedHistoricalSales ?? 0) },
+                  {
+                    label: (s.commercialCreditNoteAdjustments ?? 0) > 0
+                      ? `Commercial Bills (0% GST, Net; Gross ${formatInr(s.commercialBillAmount ?? 0)} − ${formatInr(s.commercialCreditNoteAdjustments ?? 0)} CN)`
+                      : "Commercial Bills (0% GST)",
+                    val: formatInr(s.netCommercialBillAmount ?? s.commercialBillAmount ?? s.unverifiedHistoricalSales ?? 0),
+                  },
                   { label: "Online Collections", val: formatInr(s.onlineCollections) },
                   { label: "Offline Cash", val: formatInr(s.offlineCashCollections) },
                   { label: "COD Outstanding", val: formatInr(s.codOutstanding) },
@@ -786,7 +791,13 @@ export default function AdminGstAccountingPage() {
                             <td className="p-2.5">{formatDateIst(rf.createdAt)}</td>
                             <td className="p-2.5">{rf.refundMode || "RAZORPAY"}</td>
                             <td className="p-2.5">{rf.status}</td>
-                            <td className="p-2.5">{rf.accountingSettlementStatus || "PENDING"}</td>
+                            <td className="p-2.5">
+                              {rf.status === "FAILED"
+                                ? rf.accountingSettlementStatus === "RECONCILIATION_REQUIRED"
+                                  ? "RECONCILIATION_REQUIRED"
+                                  : "FAILED"
+                                : rf.accountingSettlementStatus || "PENDING"}
+                            </td>
                             <td className="p-2.5 text-right font-semibold tabular-nums">{formatInr(rf.amount)}</td>
                             <td className="p-2.5 font-mono">{rf.razorpayRefundId || rf.manualReferenceId || "-"}</td>
                           </tr>

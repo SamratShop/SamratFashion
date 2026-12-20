@@ -150,6 +150,7 @@ export default function AdminNotificationsPage() {
               <option value="EMAIL">Email</option>
               <option value="SMS">SMS</option>
               <option value="WHATSAPP">WhatsApp</option>
+              <option value="IN_APP">In-App</option>
             </select>
           </div>
         </div>

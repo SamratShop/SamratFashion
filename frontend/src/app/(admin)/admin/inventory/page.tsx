@@ -68,8 +68,9 @@ export default function AdminInventoryPage() {
     else setRefreshing(true);
 
     try {
-      const res = await api.get(`/admin/products?page=${page}&limit=${limit}`);
-      const items = res.data?.data?.items || [];
+      const res = await api.get(`/admin/products?page=${page}&limit=${limit}&status=ACTIVE`);
+      const rawItems = res.data?.data?.items || [];
+      const items = rawItems.filter((p: RawProduct) => p.status !== "ARCHIVED");
       setRawProducts(items);
       setTotalBackendProducts(res.data?.data?.total || items.length);
       setError("");
@@ -283,7 +284,7 @@ export default function AdminInventoryPage() {
         {/* Total Products */}
         <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 flex flex-col justify-between shadow-xs">
           <div className="flex items-center justify-between text-on-surface-variant mb-1">
-            <span className="font-label-caps text-label-caps">Total Products</span>
+            <span className="font-label-caps text-label-caps">Active Products</span>
             <span className="material-symbols-outlined text-[18px] opacity-60">checkroom</span>
           </div>
           <span className="font-headline-lg text-headline-lg font-bold text-on-surface tabular-nums">
@@ -297,7 +298,7 @@ export default function AdminInventoryPage() {
         {/* Total SKUs */}
         <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 flex flex-col justify-between shadow-xs">
           <div className="flex items-center justify-between text-on-surface-variant mb-1">
-            <span className="font-label-caps text-label-caps">Total SKUs</span>
+            <span className="font-label-caps text-label-caps">Active SKUs</span>
             <span className="material-symbols-outlined text-[18px] opacity-60">qr_code_2</span>
           </div>
           <span className="font-headline-lg text-headline-lg font-bold text-on-surface tabular-nums">
@@ -311,7 +312,7 @@ export default function AdminInventoryPage() {
         {/* Total Units */}
         <div className="bg-surface-container-lowest border border-outline-variant/30 border-l-4 border-l-primary rounded-xl p-4 flex flex-col justify-between shadow-xs">
           <div className="flex items-center justify-between text-on-surface-variant mb-1">
-            <span className="font-label-caps text-label-caps">Total Units</span>
+            <span className="font-label-caps text-label-caps">Active Units</span>
             <span className="material-symbols-outlined text-primary text-[18px]">warehouse</span>
           </div>
           <span className="font-headline-lg text-headline-lg font-bold text-primary tabular-nums">

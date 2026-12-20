@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { Invoice } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
 import { resolveCanonicalPaymentDisplay, deriveInvoiceDisplayStatus } from '../services/payment/paymentDisplayHelper';
+import { redactAuditMetadata } from '../utils/auditMetadataRedactor';
 import { InventoryTransaction } from '../models/InventoryTransaction';
 import { AuditLog } from '../models/AuditLog';
 import { NotificationLog } from '../models/NotificationLog';
@@ -661,10 +662,15 @@ export const getAdminAuditLogs = async (req: Request, res: Response, next: NextF
       AuditLog.countDocuments(query)
     ]);
 
+    const sanitizedLogs = (logs as any[]).map((log) => ({
+      ...log,
+      metadata: log.metadata !== undefined ? redactAuditMetadata(log.metadata) : log.metadata,
+    }));
+
     res.status(200).json({
       success: true,
       data: {
-        items: logs,
+        items: sanitizedLogs,
         pagination: {
           page,
           limit,

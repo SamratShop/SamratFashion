@@ -11,6 +11,9 @@ import { WebhookEvent } from '../models/WebhookEvent';
 import { NotificationLog } from '../models/NotificationLog';
 import { RecoveryStatus } from '../models/RecoveryStatus';
 import { ReturnRequest } from '../models/ReturnRequest';
+import { SupportTicket } from '../models/SupportTicket';
+import { Invoice } from '../models/Invoice';
+import { CreditNote } from '../models/CreditNote';
 import { resolveEffectivePermissions } from '../middleware/rbac';
 import { cancelOrderWithRefund, cancelOrderItemsWithRefund } from '../services/orderCancellationService';
 import { razorpayProvider } from '../services/payment/RazorpayProvider';
@@ -477,7 +480,13 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
       requestedReturnsRaw,
       inProgressReturnsRaw,
       unreadState,
-      todayOrdersListRaw
+      todayOrdersListRaw,
+      openSupportTicketsCount,
+      unresolvedRefundsRaw,
+      processedRefundKeysRaw,
+      unverifiedInvoicesCount,
+      ineligibleCreditNotesCount,
+      reconRequiredRefundsCount,
     ] = await Promise.all([
       Order.aggregate([
         {
@@ -740,7 +749,38 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         .populate("userId", "name")
         .select("orderNumber userId total status paymentStatus createdAt")
         .lean(),
+      SupportTicket.countDocuments({ status: 'OPEN' } as any),
+      Refund.find({ status: { $in: ['FAILED', 'PENDING', 'PROCESSING', 'UNKNOWN'] } })
+        .select('orderId amount idempotencyKey status')
+        .lean(),
+      Refund.find({ status: 'PROCESSED', idempotencyKey: { $exists: true, $ne: null } })
+        .select('orderId idempotencyKey')
+        .lean(),
+      Invoice.countDocuments({ status: { $ne: 'VOID' }, taxDataStatus: 'HISTORICAL_UNVERIFIED' } as any),
+      CreditNote.countDocuments({ status: { $ne: 'VOID' }, ineligibilityReason: { $exists: true, $ne: null } } as any),
+      Refund.countDocuments({ accountingSettlementStatus: 'RECONCILIATION_REQUIRED' }),
     ]);
+
+    const processedRefundOps = new Set<string>();
+    for (const r of processedRefundKeysRaw as any[]) {
+      if (r.orderId && r.idempotencyKey) {
+        processedRefundOps.add(`${r.orderId.toString()}:${r.idempotencyKey}`);
+      }
+    }
+    const pendingRefundByOrder = new Map<string, number>();
+    for (const r of unresolvedRefundsRaw as any[]) {
+      const oid = r.orderId ? r.orderId.toString() : String(r._id);
+      const opKey = r.orderId && r.idempotencyKey ? `${oid}:${r.idempotencyKey}` : '';
+      if (r.status === 'FAILED' && opKey && processedRefundOps.has(opKey)) continue;
+      const amt = Number(r.amount || 0);
+      pendingRefundByOrder.set(oid, Math.max(pendingRefundByOrder.get(oid) || 0, amt));
+    }
+    const pendingRefundsCount = pendingRefundByOrder.size;
+    const pendingRefundsAmount = Math.round(
+      Array.from(pendingRefundByOrder.values()).reduce((s, v) => s + v, 0) * 100
+    ) / 100;
+    const gstExceptionsCount =
+      (unverifiedInvoicesCount || 0) + (ineligibleCreditNotesCount || 0) + (reconRequiredRefundsCount || 0);
 
     const m = orderMetrics[0] || {
       totalOrders: 0,
@@ -895,6 +935,10 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
         activeExchanges: returnAgg.activeExchanges,
         totalReturns: returnAgg.totalReturns,
         pendingReturnsList,
+        openSupportTickets: openSupportTicketsCount || 0,
+        pendingRefundsCount,
+        pendingRefundsAmount,
+        gstExceptionsCount,
         unreadOrders: unreadState.unreadOrders,
         unreadReturns: unreadState.unreadReturns,
         unreadCancellations: unreadState.unreadCancellations,

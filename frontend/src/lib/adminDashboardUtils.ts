@@ -14,6 +14,11 @@ export interface ActionChipCounts {
   lowStockProducts: number;
   pendingReturns?: number;
   unreadCancellations?: number;
+  pendingRefundsCount?: number;
+  pendingRefundsAmount?: number;
+  unresolvedReconciliations?: number;
+  openSupportTickets?: number;
+  gstExceptionsCount?: number;
   reconciliationCheckFailed?: boolean;
   notificationsCheckFailed?: boolean;
 }
@@ -84,6 +89,58 @@ export function computeActionChips(counts: ActionChipCounts): ActionChipItem[] {
       href: "/admin/returns?status=REQUESTED",
       severity: "amber",
       icon: "assignment_return",
+    });
+  }
+
+  // 2c. Unresolved payment reconciliations (Severity: RED)
+  if (typeof counts.unresolvedReconciliations === "number" && counts.unresolvedReconciliations > 0) {
+    chips.push({
+      id: "paymentReconciliation",
+      label: `${counts.unresolvedReconciliations} unresolved payment reconciliation${counts.unresolvedReconciliations === 1 ? "" : "s"}`,
+      count: counts.unresolvedReconciliations,
+      href: "/admin/payment-reconciliation",
+      severity: "red",
+      icon: "account_balance_wallet",
+    });
+  }
+
+  // 2d. Pending / failed-but-owed refunds (Severity: RED)
+  if (typeof counts.pendingRefundsCount === "number" && counts.pendingRefundsCount > 0) {
+    const amtNote =
+      typeof counts.pendingRefundsAmount === "number" && counts.pendingRefundsAmount > 0
+        ? ` (₹${counts.pendingRefundsAmount.toLocaleString("en-IN")})`
+        : "";
+    chips.push({
+      id: "pendingRefunds",
+      label: `${counts.pendingRefundsCount} refund${counts.pendingRefundsCount === 1 ? "" : "s"} pending${amtNote}`,
+      count: counts.pendingRefundsCount,
+      href: "/admin/gst-accounting?tab=refunds",
+      severity: "red",
+      icon: "currency_rupee",
+    });
+  }
+
+  // 2e. Open customer support tickets (Severity: AMBER)
+  if (typeof counts.openSupportTickets === "number" && counts.openSupportTickets > 0) {
+    chips.push({
+      id: "openSupportTickets",
+      label: `${counts.openSupportTickets} open support ticket${counts.openSupportTickets === 1 ? "" : "s"}`,
+      count: counts.openSupportTickets,
+      href: "/admin/support",
+      severity: "amber",
+      icon: "support_agent",
+    });
+  }
+
+  // 2f. GST accounting exceptions (Severity: AMBER)
+  if (typeof counts.gstExceptionsCount === "number" && counts.gstExceptionsCount > 0) {
+    chips.push({
+      id: "gstExceptions",
+      label: `${counts.gstExceptionsCount} GST exception${counts.gstExceptionsCount === 1 ? "" : "s"}`,
+      count: counts.gstExceptionsCount,
+      href: "/admin/gst-accounting?tab=exceptions",
+      severity: "amber",
+      icon: "receipt_long",
     });
   }
 

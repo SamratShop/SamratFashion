@@ -56,9 +56,12 @@ export default function AccountHubClient() {
       fetchAddresses();
 
       const cachedOrders = useOrderStore.getState().orders;
+      const cachedActiveCount = useOrderStore.getState().activeOrdersCount;
       const ordersPromise =
         cachedOrders && cachedOrders.length > 0
-          ? Promise.resolve({ count: countActiveCustomerOrders(cachedOrders) })
+          ? Promise.resolve({
+              count: cachedActiveCount > 0 ? cachedActiveCount : countActiveCustomerOrders(cachedOrders),
+            })
           : api.get("/orders?limit=1").then((res) => {
               const total =
                 res.data?.pagination?.activeTotal ??
