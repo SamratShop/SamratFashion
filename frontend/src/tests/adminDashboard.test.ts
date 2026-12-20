@@ -41,7 +41,7 @@ test("adminDashboard: Action strip hides individual chips when all counts are 0 
   assert.strictEqual(paymentChip.count, 1);
   assert.strictEqual(paymentChip.severity, "red", "Payments must have red severity");
   assert.strictEqual(paymentChip.href, "/admin/orders?paymentStatus=FAILED");
-  assert.match(paymentChip.label, /1 payment failed/);
+  assert.match(paymentChip.label, /1 payment failed in last 7 days/);
 
   // Verify email chip
   const emailChip = activeAlerts.find(c => c.id === "emails");
@@ -166,4 +166,54 @@ test("adminDashboard: low-stock list returns at most 5 items", () => {
 
   const nullList = limitLowStockItems(null);
   assert.strictEqual(nullList.length, 0);
+});
+
+test("adminDashboard: failed-payments chip uses 7-day label, updates Action Needed total, and admin page wires dismiss control", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+
+  const withTwoRecent = computeActionChips({
+    failedWebhooks: 0,
+    failedPayments: 2,
+    failedEmails: 0,
+    lowStockProducts: 0,
+    unresolvedReconciliations: 1,
+    pendingRefundsCount: 1,
+  });
+  const paymentChip = withTwoRecent.find((c) => c.id === "payments");
+  assert.ok(paymentChip);
+  assert.strictEqual(paymentChip.label, "2 payments failed in last 7 days");
+  const totalWithRecent = withTwoRecent.reduce((sum, c) => sum + c.count, 0);
+  assert.strictEqual(totalWithRecent, 4);
+
+  const afterDismissOrExpired = computeActionChips({
+    failedWebhooks: 0,
+    failedPayments: 0,
+    failedEmails: 0,
+    lowStockProducts: 0,
+    unresolvedReconciliations: 1,
+    pendingRefundsCount: 1,
+  });
+  assert.strictEqual(afterDismissOrExpired.some((c) => c.id === "payments"), false);
+  const totalAfterDismiss = afterDismissOrExpired.reduce((sum, c) => sum + c.count, 0);
+  assert.strictEqual(totalAfterDismiss, 2);
+
+  const adminPagePath = path.resolve(process.cwd(), "src/app/(admin)/admin/page.tsx");
+  const adminPageSrc = fs.readFileSync(adminPagePath, "utf8");
+  assert.ok(
+    adminPageSrc.includes("failedPayments: metrics.failedPaymentsLast7Days ?? 0"),
+    "Action Needed chips must use metrics.failedPaymentsLast7Days"
+  );
+  assert.ok(
+    adminPageSrc.includes("chartSource.failedPayments"),
+    "Charts/status buckets must continue using chartSource.failedPayments"
+  );
+  assert.ok(
+    adminPageSrc.includes('aria-label="Dismiss failed payments alert"'),
+    "Failed payments chip must render accessible dismiss button"
+  );
+  assert.ok(
+    adminPageSrc.includes('"/admin/dashboard/dismiss-failed-payments"'),
+    "Dismiss button must call server-side dismiss endpoint"
+  );
 });
