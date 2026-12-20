@@ -139,7 +139,7 @@ test("llms-full.txt route returns 200 with full product details, FAQs, and key p
     assert.match(text, /Classic 4-Pocket Safari Style Modi Jacket[\s\S]*?₹649/);
 
     assert.ok(text.includes("Frequently Asked Questions"));
-    assert.ok(text.includes("How do I choose the right Nehru jacket size?"));
+    assert.ok(text.includes("How do I choose the right Classic Mandarin Collar Textured Nehru Jacket size?"));
     assert.ok(text.includes("Variant Details"));
 
     assert.ok(text.includes("https://virasatclub.com/shop"));

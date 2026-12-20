@@ -16,6 +16,7 @@ interface CustomerItem {
   status: "ACTIVE" | "SUSPENDED" | "DISABLED";
   createdAt: string;
   orderCount?: number;
+  paidOrderCount?: number;
   totalPaidAmount?: number;
 }
 
@@ -439,7 +440,7 @@ function AdminCustomersContent() {
                       )}
                     </div>
                     <div>
-                      <span className="text-[10px] text-neutral-400 block uppercase">Total Spent</span>
+                      <span className="text-[10px] text-neutral-400 block uppercase">Total Spent (Paid)</span>
                       <strong className="text-neutral-900 font-bold">₹{(c.totalPaidAmount || 0).toLocaleString("en-IN")}</strong>
                     </div>
                   </div>
@@ -465,8 +466,8 @@ function AdminCustomersContent() {
                 <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap">Customer</th>
                 <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap">Contact</th>
                 <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap">Customer ID</th>
-                <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap text-right">Orders</th>
-                <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap text-right">Total Spent</th>
+                <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap text-right">Paid Orders</th>
+                <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap text-right">Total Spent (Paid)</th>
                 <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap text-center">Status</th>
                 <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap">Joined</th>
                 <th className="py-3 px-4 font-mono text-[11px] uppercase font-bold text-outline tracking-wider whitespace-nowrap text-right">Actions</th>
@@ -552,8 +553,13 @@ function AdminCustomersContent() {
                     <td className="py-3 px-4 font-mono text-[11px] text-outline">
                       #{c._id?.slice(-8).toUpperCase()}
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs text-right">
-                      {c.orderCount || 0}
+                    <td className="py-3 px-4 font-mono text-xs text-right tabular-nums">
+                      <span>{c.paidOrderCount ?? 0}</span>
+                      {(c.orderCount ?? 0) > (c.paidOrderCount ?? 0) && (
+                        <span className="block text-[10px] text-outline">
+                          {c.orderCount} total
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-xs font-bold text-neutral-900 text-right">
                       ₹{(c.totalPaidAmount || 0).toLocaleString("en-IN")}

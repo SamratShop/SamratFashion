@@ -29,7 +29,7 @@ export default function CartPage() {
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
-      if (items.length === 0 && !useCartStore.getState().isLoading) fetchCart({ skipAuthExpired: true });
+      fetchCart({ skipAuthExpired: true });
       api
         .get("/loyalty/me")
         .then((res) => {
@@ -44,7 +44,7 @@ export default function CartPage() {
         })
         .catch(() => {});
     }
-  }, [authLoading, isAuthenticated, items.length, fetchCart]);
+  }, [authLoading, isAuthenticated, fetchCart]);
 
   // Track view_cart event on mount
   useEffect(() => {
@@ -258,7 +258,24 @@ export default function CartPage() {
                         {item.variantDetails?.size && <span>Size: {item.variantDetails.size}</span>}
                       </p>
                     )}
-                    {!item.isAvailable && <p className="text-error font-bold mt-0.5">Out of stock</p>}
+                    {!item.isAvailable && (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <p className="text-error font-bold">
+                          {item.unavailableMessage ||
+                            (item.unavailableReason === "OUT_OF_STOCK"
+                              ? "Out of stock"
+                              : "This item is no longer available")}
+                        </p>
+                        {item.unavailableReason !== "OUT_OF_STOCK" && (
+                          <Link
+                            href={item.productId?.slug ? `/shop/${item.productId.slug}` : "/shop"}
+                            className="text-xs font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
+                          >
+                            {item.productId?.slug ? "Choose another option" : "Browse collection"}
+                          </Link>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-auto pt-2.5 sm:pt-4 flex flex-wrap justify-between items-center gap-2">
@@ -441,7 +458,12 @@ export default function CartPage() {
 
             <button 
               onClick={() => router.push('/checkout')}
-              disabled={isLoading || items.some(i => !i.isAvailable)}
+              disabled={
+                isLoading ||
+                items.some(i => !i.isAvailable) ||
+                items.filter(i => i.isAvailable).length === 0 ||
+                summary.total <= 0
+              }
               className="w-full h-12 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-md shadow-sm hover:bg-brand-hover transition-all disabled:opacity-50 disabled:cursor-not-allowed mb-4 flex items-center justify-center"
             >
               PROCEED TO CHECKOUT &rarr;

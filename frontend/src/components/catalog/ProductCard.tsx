@@ -408,7 +408,7 @@ export function ProductCard({
                   <span className="text-on-surface-variant text-xs line-through">₹{displayMrp.toLocaleString('en-IN')}</span>
                   {discountPct > 0 && (
                     <span className="text-on-surface text-xs font-medium">
-                      {"Save "}{discountPct}%
+                      {`Save ${discountPct}%`}
                     </span>
                   )}
                 </>
@@ -466,7 +466,7 @@ export function ProductCard({
                 onClick={(e) => e.stopPropagation()}
                 className="text-[11px] font-sans font-semibold text-on-surface-variant hover:text-on-surface pl-1"
               >
-                +{extraColorCount} more
+                {`+${extraColorCount} more`}
               </Link>
             )}
           </div>

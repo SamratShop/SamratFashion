@@ -127,7 +127,26 @@ export default async function ShopPage({
     getActiveCategories(),
     getActiveThemes(),
   ]);
-  const categories = filterStorefrontCategories(rawCategories || []);
+  const baseCategories = filterStorefrontCategories(rawCategories || []);
+  const categoryFacets = resData?.data?.facets?.categories as Record<string, number> | undefined;
+  const themeFacets = resData?.data?.facets?.themes as Record<string, number> | undefined;
+
+  const categories = categoryFacets
+    ? baseCategories.map((cat) => {
+        const direct = categoryFacets[cat._id] ?? 0;
+        const childrenSum = baseCategories
+          .filter((c) => {
+            const pId = typeof c.parentCategory === "string" ? c.parentCategory : c.parentCategory?._id;
+            return pId === cat._id;
+          })
+          .reduce((sum, child) => sum + (categoryFacets[child._id] ?? 0), 0);
+        return { ...cat, productCount: direct + childrenSum };
+      })
+    : baseCategories;
+
+  const filteredThemes = themeFacets
+    ? (themes || []).map((t: any) => ({ ...t, productCount: themeFacets[t._id] ?? 0 }))
+    : themes;
   const rawProducts = (resData?.data?.items || resData?.data?.products || []) as RawCatalogProduct[];
   const rawTotal = typeof resData?.data?.total === "number" ? resData.data.total : 0;
 
@@ -269,7 +288,7 @@ export default async function ShopPage({
         currentSort={currentSort}
         activeQuery={activeQuery}
         categories={categories}
-        themes={themes}
+        themes={filteredThemes}
       >
         <ShopProductGrid
           products={products}

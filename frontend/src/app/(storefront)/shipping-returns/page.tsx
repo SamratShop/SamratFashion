@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SITE_CONFIG } from "@/lib/seo";
 import { getServerStoreSettings } from "@/lib/storeSettingsServer";
-import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
+import {
+  formatFreeShippingRule,
+  STORE_DELIVERY_ESTIMATE,
+  STORE_DISPATCH_PROMISE,
+} from "@/lib/storeSettingsDefaults";
 
 export const metadata: Metadata = {
   title: "Shipping & Returns Policy",
@@ -38,10 +42,10 @@ export default async function ShippingReturnsPage() {
           <h2 className="text-xl font-bold text-on-surface">1. Shipping &amp; Delivery</h2>
           <ul className="list-disc pl-5 space-y-1.5">
             <li>
-              <strong>Dispatch Window:</strong> Ready-to-ship orders are processed and dispatched within 24–48 business hours via our trusted express courier partners.
+              <strong>Dispatch Window:</strong> Ready-to-ship orders are {STORE_DISPATCH_PROMISE.toLowerCase()} via our trusted express courier partners.
             </li>
             <li>
-              <strong>Estimated Transit:</strong> 3–5 business days across metro cities and 4–7 business days for non-metro locations across India.
+              <strong>Estimated Transit:</strong> {STORE_DELIVERY_ESTIMATE}.
             </li>
             <li>
               <strong>Shipping Charges:</strong> {`${freeShippingSummary}. Orders below the free-shipping threshold carry a flat shipping fee of ${standardFeeFormatted}.`}

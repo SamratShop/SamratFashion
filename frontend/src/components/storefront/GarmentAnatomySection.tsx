@@ -44,9 +44,9 @@ const GARMENT_FEATURES: GarmentFeature[] = [
     spec: "Balanced Shoulder & Chest Taper",
     badge: "PATTERN CUT",
     description:
-      "Graded across Indian menswear proportions from S to XL so layers sit smoothly over shirts or kurtas without pulling at the shoulders or hem.",
+      "Graded across Indian menswear proportions from S to 2XL so layers sit smoothly over shirts or kurtas without pulling at the shoulders or hem.",
     icon: Scissors,
-    metric: "S–XL",
+    metric: "S–2XL",
     metricLabel: "Size Range",
   },
   {
@@ -159,12 +159,12 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
         <div className="mt-8 sm:mt-12 p-4 sm:p-6 rounded-xl bg-secondary border border-on-secondary-fixed-variant/60 flex flex-wrap items-center justify-between gap-4 font-sans text-xs uppercase text-surface-dim">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span className="text-white font-bold">50+ WASH ZERO-FADE TESTED</span>
+            <span className="text-white font-bold">BREATHABLE WOVEN FABRIC</span>
           </div>
           <div className="hidden md:block text-on-secondary-fixed-variant">/</div>
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span className="text-white font-bold">100% COMBED LONG-STAPLE COTTON</span>
+            <span className="text-white font-bold">TAILORED MANDARIN &amp; SAFARI CUTS</span>
           </div>
           <div className="hidden md:block text-on-secondary-fixed-variant">/</div>
           <div className="flex items-center gap-2">
@@ -174,7 +174,7 @@ export function GarmentAnatomySection({ className = "" }: { className?: string }
           <div className="hidden md:block text-on-secondary-fixed-variant">/</div>
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span className="text-white font-bold">ENZYME WASH ZERO-ITCH FINISH</span>
+            <span className="text-white font-bold">SOFT-TOUCH INTERNAL LINING</span>
           </div>
         </div>
       </div>

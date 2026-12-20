@@ -37,7 +37,11 @@ const PDPLightboxModal = dynamic(
   { ssr: false }
 );
 import { useStoreSettings } from "@/lib/useStoreSettings";
-import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
+import {
+  formatFreeShippingRule,
+  STORE_DELIVERY_ESTIMATE,
+  STORE_DISPATCH_PROMISE,
+} from "@/lib/storeSettingsDefaults";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { getProductFaqs, buildProductImageAlt, computeEffectiveSellingPrice } from "@/lib/seo";
 
@@ -1289,7 +1293,7 @@ export function PDPClient({
             </span>
           </button>
           <p className="text-center font-sans text-xs text-on-surface-variant pt-2 leading-relaxed">
-            {isGuest ? "Sign in required to order · " : ""}No COD · Prepaid via Razorpay / UPI · Dispatched in 24–48 hrs
+            {isGuest ? "Sign in required to order · " : ""}No COD · Prepaid via Razorpay / UPI · {STORE_DISPATCH_PROMISE}
           </p>
         </div>
 
@@ -1403,7 +1407,7 @@ export function PDPClient({
                   Shipping &amp; Delivery
                 </h4>
                 <p>
-                  Orders are dispatched within 24–48 hours. {formatFreeShippingRule(freeShippingThreshold)}; orders below that carry a flat ₹{Math.round(standardShippingFee).toLocaleString("en-IN")} shipping fee. Metro delivery takes about 3–5 business days, non-metro 4–7 business days.
+                  {STORE_DISPATCH_PROMISE}. {formatFreeShippingRule(freeShippingThreshold)}; orders below that carry a flat ₹{Math.round(standardShippingFee).toLocaleString("en-IN")} shipping fee. Estimated delivery: {STORE_DELIVERY_ESTIMATE}.
                 </p>
               </div>
               <div>

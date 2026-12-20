@@ -200,7 +200,17 @@ export const updateAdminStoreSettings = async (
     invalidateCatalogCache();
     const doc = await StoreSettings.findOne({ key: 'default' });
 
-    if (doc) {
+    const normalizeForAudit = (s: Record<string, any>) =>
+      JSON.stringify({
+        freeShippingThreshold: s.freeShippingThreshold,
+        standardShippingFee: s.standardShippingFee,
+        customerLoyaltyEarnPercent: s.customerLoyaltyEarnPercent,
+        defaultInfluencerRewardType: s.defaultInfluencerRewardType,
+        defaultInfluencerRewardValue: s.defaultInfluencerRewardValue,
+        orderNotificationEmails: s.orderNotificationEmails || [],
+      });
+
+    if (doc && normalizeForAudit(previous) !== normalizeForAudit(saved)) {
       await AuditLog.create({
         actorId: req.user?.id,
         actorRole: req.user?.role || 'ADMIN',

@@ -6,7 +6,7 @@ import { Mail, Phone, Clock, MapPin, Truck, Shirt, ShieldCheck, Lock } from "luc
 import { CategoryItem, filterStorefrontCategories } from "@/lib/catalog";
 import { NewsletterForm } from "./NewsletterForm";
 import { useStoreSettings } from "@/lib/useStoreSettings";
-import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
+import { formatFreeShippingRule, STORE_STUDIO_LOCATION } from "@/lib/storeSettingsDefaults";
 import { SITE_CONFIG } from "@/lib/seo";
 
 export function Footer({ categories }: { categories?: CategoryItem[] }) {
@@ -93,7 +93,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
             </p>
             <p className="flex items-center gap-2 text-secondary-fixed-dim font-sans text-xs">
               <MapPin className="w-3.5 h-3.5 text-secondary-fixed-dim shrink-0" />
-              <span>VIRASAT CLUB &bull; RAEBARELI, LUCKNOW, INDIA</span>
+              <span>{`VIRASAT CLUB • ${STORE_STUDIO_LOCATION.toUpperCase()}`}</span>
             </p>
           </div>
         </div>
@@ -138,7 +138,7 @@ export function Footer({ categories }: { categories?: CategoryItem[] }) {
         </div>
         <div className="col-span-2 md:col-span-12 mt-2 md:mt-8 pt-5 md:pt-6 border-t border-on-secondary-fixed-variant/50 flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4 text-xs text-secondary-fixed-dim text-center md:text-left">
           <p className="font-sans text-xs">
-            {"© "}{new Date().getFullYear()}{" VIRASAT CLUB. ALL RIGHTS RESERVED."}
+            {`© ${new Date().getFullYear()} VIRASAT CLUB. ALL RIGHTS RESERVED.`}
           </p>
           <div className="flex flex-wrap justify-center md:justify-end gap-x-4 gap-y-2 sm:gap-6 font-sans text-xs">
             <Link href="/support#about" aria-label="About Us — Virasat Club" className="hover:text-white transition-colors">About Us</Link>

@@ -216,10 +216,10 @@ test("getProductFaqs generates 5 PDP FAQs with dynamically derived sizes", () =>
   };
   const faqs = getProductFaqs(productWithVariants);
   assert.strictEqual(faqs.length, 5);
-  assert.strictEqual(faqs[0].q, "How do I choose the right Nehru jacket size?");
+  assert.strictEqual(faqs[0].q, "How do I choose the right Classic Mandarin Collar Textured Nehru Jacket size?");
   assert.ok(faqs[0].a.includes("(sizes S, M, L, XL)"));
   assert.ok(faqs[1].a.includes("7-day easy returns"));
-  assert.ok(faqs[2].a.includes("Orders are dispatched within 24–48 hours"));
+  assert.ok(faqs[2].a.includes("Dispatched within 24–48 business hours"));
   assert.ok(faqs[3].a.includes("Cash on Delivery is currently unavailable"));
   assert.ok(faqs[4].a.includes("Dry clean recommended"));
 
@@ -228,8 +228,16 @@ test("getProductFaqs generates 5 PDP FAQs with dynamically derived sizes", () =>
     slug: "olive-safari-style-modi-jacket",
     variants: [{ size: "M" }],
   });
-  assert.strictEqual(safariFaqs[0].q, "How do I choose the right Safari jacket size?");
-  assert.strictEqual(safariFaqs[4].q, "How do I care for my Safari jacket?");
+  assert.strictEqual(safariFaqs[0].q, "How do I choose the right Olive Safari Style Modi Jacket size?");
+  assert.strictEqual(safariFaqs[4].q, "How do I care for my Olive Safari Style Modi Jacket?");
+
+  const utilityFaqs = getProductFaqs({
+    name: "Utility Shirt Jacket",
+    slug: "utility-shirt-jacket",
+    variants: [{ size: "S" }, { size: "2XL" }],
+  });
+  assert.strictEqual(utilityFaqs[0].q, "How do I choose the right Utility Shirt Jacket size?");
+  assert.ok(!utilityFaqs[0].q.toLowerCase().includes("safari"));
 });
 
 test("getProductJsonLd emits ProductGroup with hasVariant for multi-variant products", () => {

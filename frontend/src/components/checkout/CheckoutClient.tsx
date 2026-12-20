@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { SignInRequiredState } from "@/components/auth/SignInRequiredState";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { MobileBackButton } from "@/components/ui/MobileBackButton";
 import { CheckCircle2, Circle, Plus, X, BadgeCheck, MapPin, Truck, Lock } from "lucide-react";
 import Image from "next/image";
@@ -15,6 +16,8 @@ import { api } from "@/lib/api";
 import { formatCityStatePin, cleanAddressLine, normalizeIndianPhoneInput } from "@/lib/addressFormat";
 import { INDIAN_STATES_AND_UTS, lookupIndianPincode } from "@/lib/indianStates";
 import { resolveCheckoutVerificationRoute } from "@/lib/checkoutRouting";
+import { canPlaceCheckoutOrder, getCheckoutCartState } from "@/lib/checkoutUtils";
+import { STORE_DELIVERY_ESTIMATE, STORE_DISPATCH_PROMISE } from "@/lib/storeSettingsDefaults";
 import { optimizeCloudinaryUrl } from "@/lib/imageUtils";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import { toast } from "sonner";
@@ -719,7 +722,9 @@ export function CheckoutClient() {
               <div>
                 {serviceability.serviceable ? (
                   <>
-                    <strong className="block font-bold">Standard Delivery Available ({serviceability.estimatedDays || "3-5"} Business Days)</strong>
+                    <strong className="block font-bold">
+                      Standard Express Delivery ({serviceability.estimatedDays ? `${serviceability.estimatedDays} Business Days` : STORE_DELIVERY_ESTIMATE})
+                    </strong>
                     <span>Prepaid online payments supported via Razorpay (UPI, Cards, NetBanking &amp; Wallets).</span>
                   </>
                 ) : (
@@ -766,7 +771,7 @@ export function CheckoutClient() {
             <Truck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-bold text-on-surface">Express Courier Delivery (Trusted Logistics Partners)</p>
-              <p className="text-on-surface-variant">Orders are processed and dispatched from our primary studio within 24-48 business hours.</p>
+              <p className="text-on-surface-variant">{STORE_DISPATCH_PROMISE} from our primary studio. Estimated delivery: {STORE_DELIVERY_ESTIMATE}.</p>
             </div>
           </div>
         </section>
@@ -956,30 +961,46 @@ export function CheckoutClient() {
                 Boolean(gstPublicSummary?.supplierState) &&
                 Boolean(selAddr?.state) &&
                 selAddr!.state.trim().toLowerCase() !== gstPublicSummary!.supplierState!.trim().toLowerCase();
-              if (!isCompositionBlocked) return null;
+              const cartState = getCheckoutCartState(items, finalPayableTotal);
+              const canPlace = canPlaceCheckoutOrder({
+                items,
+                finalPayableTotal,
+                selectedAddressId,
+                isUnserviceable,
+                isLoadingOrder,
+                isPaymentProcessing,
+                isCompositionBlocked,
+              });
               return (
-                <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
-                  Inter-state delivery to <strong>{selAddr?.state}</strong> is currently unavailable under GST Composition Scheme rules. Only deliveries within <strong>{gstPublicSummary?.supplierState}</strong> are permitted.
-                </div>
+                <>
+                  {!cartState.canCheckout && cartState.blockReason && (
+                    <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-900 space-y-2">
+                      <p className="font-semibold">{cartState.blockReason}</p>
+                      <div className="flex flex-wrap gap-3">
+                        <Link href="/cart" className="font-bold underline underline-offset-2 text-red-900">
+                          Return to Bag
+                        </Link>
+                        <Link href="/shop" className="font-bold underline underline-offset-2 text-red-900">
+                          Browse Shop
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                  {isCompositionBlocked && (
+                    <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                      Inter-state delivery to <strong>{selAddr?.state}</strong> is currently unavailable under GST Composition Scheme rules. Only deliveries within <strong>{gstPublicSummary?.supplierState}</strong> are permitted.
+                    </div>
+                  )}
+                  <button
+                    onClick={handlePlaceOrder}
+                    disabled={!canPlace}
+                    className="w-full bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold py-4 rounded-md hover:bg-brand-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    {isLoadingOrder || isPaymentProcessing ? "PROCESSING ORDER..." : "PLACE ORDER & PAY →"}
+                  </button>
+                </>
               );
             })()}
-
-            <button 
-              onClick={handlePlaceOrder}
-              disabled={
-                !selectedAddressId ||
-                isUnserviceable ||
-                isLoadingOrder ||
-                isPaymentProcessing ||
-                (Boolean(gstPublicSummary?.restrictInterstateOutwardSupply) &&
-                  Boolean(gstPublicSummary?.supplierState) &&
-                  (addresses.find((a) => a._id === selectedAddressId)?.state || "").trim().toLowerCase() !==
-                    (gstPublicSummary?.supplierState || "").trim().toLowerCase())
-              }
-              className="w-full bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold py-4 rounded-md hover:bg-brand-hover transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
-            >
-              {isLoadingOrder || isPaymentProcessing ? "PROCESSING ORDER..." : "PLACE ORDER & PAY →"}
-            </button>
             
             <div className="mt-4 flex items-center justify-center gap-1.5 font-sans text-xs text-on-surface-variant">
               <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -1000,14 +1021,33 @@ export function CheckoutClient() {
               ₹{finalPayableTotal.toLocaleString("en-IN")}
             </p>
           </div>
-          <button
-            onClick={handlePlaceOrder}
-            disabled={!selectedAddressId || isUnserviceable || isLoadingOrder || isPaymentProcessing}
-            className="flex-1 max-w-[220px] h-12 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
-          >
-            <span>{isPaymentProcessing ? "PROCESSING..." : "PAY & ORDER"}</span>
-            <span>&rarr;</span>
-          </button>
+          {(() => {
+            const selAddr = addresses.find((a) => a._id === selectedAddressId);
+            const isCompositionBlocked =
+              Boolean(gstPublicSummary?.restrictInterstateOutwardSupply) &&
+              Boolean(gstPublicSummary?.supplierState) &&
+              Boolean(selAddr?.state) &&
+              selAddr!.state.trim().toLowerCase() !== gstPublicSummary!.supplierState!.trim().toLowerCase();
+            const canPlace = canPlaceCheckoutOrder({
+              items,
+              finalPayableTotal,
+              selectedAddressId,
+              isUnserviceable,
+              isLoadingOrder,
+              isPaymentProcessing,
+              isCompositionBlocked,
+            });
+            return (
+              <button
+                onClick={handlePlaceOrder}
+                disabled={!canPlace}
+                className="flex-1 max-w-[220px] h-12 bg-brand text-white font-sans text-xs uppercase tracking-wider font-bold rounded-lg shadow-sm hover:bg-brand-hover active:scale-95 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+              >
+                <span>{isPaymentProcessing ? "PROCESSING..." : "PAY & ORDER"}</span>
+                <span>&rarr;</span>
+              </button>
+            );
+          })()}
         </div>
       </div>
     </main>
