@@ -181,6 +181,59 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   for (const inv of [...(linkedInvoices as unknown as IInvoice[]), ...invoices]) {
     if (inv._id) invoiceById.set(inv._id.toString(), inv);
   }
+
+  // Apply the same register filters to Credit Notes (via their linked Invoice)
+  // so filtered views never show negative phantom rows from excluded states/types.
+  const hasRegisterFilter = Boolean(
+    params.stateCode ||
+      params.documentType ||
+      params.documentStatus ||
+      typeof params.isB2B === 'boolean' ||
+      params.registrationMode ||
+      params.hsnCode ||
+      typeof params.gstRate === 'number' ||
+      params.paymentMethod ||
+      params.paymentStatus
+  );
+  const filteredCreditNotes = hasRegisterFilter
+    ? creditNotes.filter((cn) => {
+        const origInv = cn.invoiceId ? invoiceById.get(cn.invoiceId.toString()) : undefined;
+        if (!origInv) return false;
+        if (params.stateCode && origInv.placeOfSupplyStateCode !== params.stateCode) return false;
+        if (params.documentType) {
+          const origDocType = origInv.documentType || (Number(origInv.tax || 0) > 0 ? 'TAX_INVOICE' : 'COMMERCIAL_BILL');
+          if (origDocType !== params.documentType) return false;
+        }
+        if (params.documentStatus && origInv.status !== params.documentStatus) return false;
+        if (typeof params.isB2B === 'boolean' && Boolean(origInv.isB2B) !== params.isB2B) return false;
+        if (params.registrationMode && origInv.supplierSnapshot?.registrationMode !== params.registrationMode) return false;
+        if (
+          params.hsnCode &&
+          !(cn.items || []).some((it) => it.hsnCode === params.hsnCode) &&
+          !(origInv.itemsSnapshot || []).some((it) => it.hsnCode === params.hsnCode)
+        ) {
+          return false;
+        }
+        if (
+          typeof params.gstRate === 'number' &&
+          !(cn.items || []).some((it) => it.gstRate === params.gstRate) &&
+          !(origInv.itemsSnapshot || []).some((it) => it.gstRate === params.gstRate)
+        ) {
+          return false;
+        }
+        if (params.paymentMethod || params.paymentStatus) {
+          const oid = origInv.orderId?.toString() || '';
+          const canonical = resolveCanonicalPaymentDisplay({
+            payment: oid ? paymentByOrderId.get(oid) : undefined,
+            invoiceSnapshot: origInv.paymentSnapshot,
+            order: oid ? orderById.get(oid) : undefined,
+          });
+          if (params.paymentMethod && canonical.method !== params.paymentMethod) return false;
+          if (params.paymentStatus && canonical.status !== params.paymentStatus) return false;
+        }
+        return true;
+      })
+    : creditNotes;
   const settledRefundByOrderId = new Map<string, number>();
   for (const r of refundsRaw as any[]) {
     if (r.status === 'PROCESSED' && r.orderId) {
@@ -510,7 +563,7 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
   let b2bCnTaxablePaise = 0, b2bCnCgstPaise = 0, b2bCnSgstUtgstPaise = 0, b2bCnIgstPaise = 0;
   let b2cCnTaxablePaise = 0, b2cCnCgstPaise = 0, b2cCnSgstUtgstPaise = 0, b2cCnIgstPaise = 0;
 
-  for (const cn of creditNotes) {
+  for (const cn of filteredCreditNotes) {
     if (cn.status === 'VOID') continue;
     if (cn.documentType === 'DEBIT_NOTE') {
       debitNoteAdjPaise += toPaise(cn.totalRefundAmount);
@@ -859,8 +912,8 @@ export async function buildAccountingDataset(params: AccountingFilterParams) {
     b2bInvoices: invoices.filter((i) => i.isB2B),
     b2cInvoices: invoices.filter((i) => !i.isB2B),
     itemWiseRows,
-    creditNotes: creditNotes.filter((c) => c.documentType !== 'DEBIT_NOTE'),
-    debitNotes: creditNotes.filter((c) => c.documentType === 'DEBIT_NOTE'),
+    creditNotes: filteredCreditNotes.filter((c) => c.documentType !== 'DEBIT_NOTE'),
+    debitNotes: filteredCreditNotes.filter((c) => c.documentType === 'DEBIT_NOTE'),
     hsnSummary: Array.from(hsnMap.values()).sort((a, b) => a.hsnCode.localeCompare(b.hsnCode)),
     stateSummary: Array.from(stateMap.values()).sort((a, b) => a.stateCode.localeCompare(b.stateCode)),
     rateSummary: Array.from(rateMap.values()).sort((a, b) => a.gstRate - b.gstRate),

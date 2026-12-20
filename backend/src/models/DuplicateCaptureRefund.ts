@@ -22,7 +22,7 @@ export interface IDuplicateCaptureRefund extends Document {
 const duplicateCaptureRefundSchema = new Schema<IDuplicateCaptureRefund>({
   orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true, index: true },
   paymentId: { type: Schema.Types.ObjectId, ref: 'Payment', required: true, index: true },
-  paymentAttemptId: { type: Schema.Types.ObjectId, ref: 'PaymentAttempt', required: true, unique: true },
+  paymentAttemptId: { type: Schema.Types.ObjectId, ref: 'PaymentAttempt', required: true, index: true },
   capturePaymentId: { type: String, required: true },
   amount: { type: Number, required: true, min: 0.01 },
   currency: { type: String, required: true },
@@ -38,6 +38,8 @@ const duplicateCaptureRefundSchema = new Schema<IDuplicateCaptureRefund>({
   claimExpiresAt: { type: Date, select: false },
   processedAt: { type: Date },
 }, { timestamps: true });
+
+duplicateCaptureRefundSchema.index({ paymentAttemptId: 1, capturePaymentId: 1 }, { unique: true });
 
 export const DuplicateCaptureRefund = mongoose.model<IDuplicateCaptureRefund>(
   'DuplicateCaptureRefund',

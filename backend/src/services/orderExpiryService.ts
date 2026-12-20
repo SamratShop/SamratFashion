@@ -411,7 +411,7 @@ export async function expireStalePendingOrders(
         {
           _id: orderId,
           status: 'PENDING',
-          paymentStatus: 'PENDING',
+          paymentStatus: { $in: ['PENDING', 'FAILED'] },
           createdAt: { $lte: cutoff },
           $or: [
             { paymentAttemptLockExpiresAt: { $exists: false } },

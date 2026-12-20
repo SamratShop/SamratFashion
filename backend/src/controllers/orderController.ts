@@ -285,6 +285,67 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     allItemsFreeDelivery,
   });
 
+  const payableBeforePoints = Math.max(0, calculatedSubtotal - discount + shipping);
+
+  // Guard against zero-cost / negative invoicing: every checkout must have a payable amount.
+  if (payableBeforePoints < 1) {
+    throw new AppError('Checkout total must be at least ₹1', 400);
+  }
+
+  // Loyalty points redemption (authoritative server-side balance & cap validation)
+  // Resolved BEFORE GST calculation so loyalty points act as a discount on the taxable supply.
+  const useLoyaltyPoints = Boolean(req.body?.useLoyaltyPoints);
+  const rawRequestedPoints = req.body?.requestedLoyaltyPoints;
+  let loyaltyPointsUsed = 0;
+
+  if (rawRequestedPoints !== undefined) {
+    if (
+      typeof rawRequestedPoints !== 'number' ||
+      !Number.isInteger(rawRequestedPoints) ||
+      rawRequestedPoints < 0
+    ) {
+      throw new AppError('Invalid loyalty points amount requested', 400, 'INVALID_LOYALTY_POINTS');
+    }
+  }
+
+  if (useLoyaltyPoints) {
+    if (
+      typeof rawRequestedPoints !== 'number' ||
+      !Number.isInteger(rawRequestedPoints) ||
+      rawRequestedPoints <= 0
+    ) {
+      throw new AppError(
+        'requestedLoyaltyPoints must be a positive whole number when useLoyaltyPoints is true',
+        400,
+        'INVALID_LOYALTY_POINTS'
+      );
+    }
+  }
+
+  if (useLoyaltyPoints || (typeof rawRequestedPoints === 'number' && rawRequestedPoints > 0)) {
+    const ledgerBalance = await getLedgerBalance(req.user.id);
+    const maxPayableCap = Math.floor(payableBeforePoints);
+    const requestedPoints = rawRequestedPoints as number;
+
+    if (requestedPoints > ledgerBalance) {
+      throw new AppError(
+        `Requested ${requestedPoints} reward points exceed your available balance of ${ledgerBalance} points.`,
+        400,
+        'INVALID_LOYALTY_POINTS'
+      );
+    }
+    if (requestedPoints > maxPayableCap) {
+      throw new AppError(
+        `Requested ${requestedPoints} reward points exceed the payable order total.`,
+        400,
+        'INVALID_LOYALTY_POINTS'
+      );
+    }
+
+    const rawApplied = Math.min(requestedPoints, ledgerBalance, maxPayableCap);
+    loyaltyPointsUsed = payableBeforePoints - rawApplied < 1 ? Math.max(0, maxPayableCap - 1) : rawApplied;
+  }
+
   // Authoritative GST-inclusive reverse calculation & Composition interstate check
   const billingAddressInput = req.body?.billingAddress && typeof req.body.billingAddress === 'object'
     ? req.body.billingAddress
@@ -295,6 +356,7 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
     {
       items: gstLineInputs,
       orderDiscount: discount,
+      loyaltyPointsUsed,
       shipping,
       shippingAddress: {
         fullName: address.fullName,
@@ -349,70 +411,6 @@ export const createOrder = catchAsync(async (req: AuthRequest, res: Response) =>
 
   // Customer payable total NEVER increases; tax is reverse-calculated from GST-inclusive prices
   const tax = gstResult.totals.customerTaxShown;
-  const payableBeforePoints = Math.max(0, calculatedSubtotal - discount + shipping);
-
-  // Guard against zero-cost / negative invoicing: every checkout must have a payable amount.
-  if (payableBeforePoints < 1) {
-    throw new AppError('Checkout total must be at least ₹1', 400);
-  }
-
-  // Loyalty points redemption (authoritative server-side balance & cap validation)
-  const useLoyaltyPoints = Boolean(req.body?.useLoyaltyPoints);
-  const rawRequestedPoints = req.body?.requestedLoyaltyPoints;
-  let loyaltyPointsUsed = 0;
-
-  if (rawRequestedPoints !== undefined) {
-    if (
-      typeof rawRequestedPoints !== 'number' ||
-      !Number.isInteger(rawRequestedPoints) ||
-      rawRequestedPoints < 0
-    ) {
-      throw new AppError('Invalid loyalty points amount requested', 400, 'INVALID_LOYALTY_POINTS');
-    }
-  }
-
-  if (useLoyaltyPoints) {
-    if (
-      typeof rawRequestedPoints !== 'number' ||
-      !Number.isInteger(rawRequestedPoints) ||
-      rawRequestedPoints <= 0
-    ) {
-      throw new AppError(
-        'requestedLoyaltyPoints must be a positive whole number when useLoyaltyPoints is true',
-        400,
-        'INVALID_LOYALTY_POINTS'
-      );
-    }
-  }
-
-  if (useLoyaltyPoints || (typeof rawRequestedPoints === 'number' && rawRequestedPoints > 0)) {
-    const ledgerBalance = await getLedgerBalance(req.user.id);
-    // Razorpay requires at least ₹1 payable, so cap redeemable points at payableBeforePoints - 1
-    // when balance would otherwise reduce payable below ₹1; still reject tampered requests > payableBeforePoints.
-    const maxPayableCap = Math.floor(payableBeforePoints);
-    const requestedPoints = rawRequestedPoints as number;
-
-    if (requestedPoints > ledgerBalance) {
-      throw new AppError(
-        `Requested ${requestedPoints} reward points exceed your available balance of ${ledgerBalance} points.`,
-        400,
-        'INVALID_LOYALTY_POINTS'
-      );
-    }
-    if (requestedPoints > maxPayableCap) {
-      throw new AppError(
-        `Requested ${requestedPoints} reward points exceed the payable order total.`,
-        400,
-        'INVALID_LOYALTY_POINTS'
-      );
-    }
-
-    const rawApplied = Math.min(requestedPoints, ledgerBalance, maxPayableCap);
-
-    // Ensure final total stays >= ₹1 so Razorpay checkout succeeds
-    loyaltyPointsUsed = payableBeforePoints - rawApplied < 1 ? Math.max(0, maxPayableCap - 1) : rawApplied;
-  }
-
   const calculatedTotal = Math.max(0, payableBeforePoints - loyaltyPointsUsed);
 
   // 5. Create Order

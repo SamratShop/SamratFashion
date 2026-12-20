@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { Order } from '../models/Order';
 import { Payment } from '../models/Payment';
 import { PaymentAttempt } from '../models/PaymentAttempt';
+import { StockReservation, StockReservationStatus } from '../models/StockReservation';
 import { razorpayProvider, isMockPaymentPermitted } from '../services/payment/RazorpayProvider';
 import { isStrictProductionOrStaging } from '../config/env';
 import { processPaymentSuccess, clearPaymentReconciliationIfSettled } from '../services/payment/paymentProcessor';
@@ -120,13 +121,38 @@ export const createPaymentOrder = async (req: AuthRequest, res: Response) => {
       throw new AppError('Order amount must be at least 100 paise (₹1)', 400);
     }
 
-    // N-M16: Re-validate stock availability immediately before creating/reusing payment attempt
-    const allocations = order.items.map((item: any) => ({
-      productId: item.productId,
-      variantId: item.variantId,
-      totalQuantity: item.quantity || 1,
-    }));
-    await InventoryAllocationService.validateAvailability(allocations);
+    // N-M16: Re-validate stock availability immediately before creating/reusing payment attempt,
+    // excluding quantities already reserved by this order so last-unit / >=50% orders stay payable.
+    const activeReservations = await StockReservation.find({
+      orderId: order._id,
+      status: StockReservationStatus.RESERVED,
+    })
+      .select('variantId quantity')
+      .lean();
+    const reservedByVariant = new Map<string, number>();
+    for (const r of activeReservations) {
+      const k = r.variantId.toString();
+      reservedByVariant.set(k, (reservedByVariant.get(k) || 0) + Number(r.quantity || 0));
+    }
+    const allocations = order.items
+      .map((item: any) => {
+        const k = item.variantId.toString();
+        const needed = item.quantity || 1;
+        const alreadyHeld = reservedByVariant.get(k) || 0;
+        const remainingToValidate = Math.max(0, needed - alreadyHeld);
+        if (alreadyHeld > 0) {
+          reservedByVariant.set(k, Math.max(0, alreadyHeld - needed));
+        }
+        return {
+          productId: item.productId,
+          variantId: item.variantId,
+          totalQuantity: remainingToValidate,
+        };
+      })
+      .filter((a) => a.totalQuantity > 0);
+    if (allocations.length > 0) {
+      await InventoryAllocationService.validateAvailability(allocations);
+    }
 
     const activeAttempt = await PaymentAttempt.findOne({
       orderId: order._id,

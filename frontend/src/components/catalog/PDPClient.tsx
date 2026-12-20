@@ -62,6 +62,7 @@ interface Variant {
   hexCode?: string;
   sku: string;
   stock?: number;
+  maxQuantity?: number;
   additionalPrice?: number;
   images?: string[];
   imageAlts?: string[];
@@ -340,6 +341,19 @@ export function PDPClient({
       }) || null
     );
   }, [selectedSize, selectedColor, product.variants, colors.length]);
+
+  const maxOrderQty = useMemo(() => {
+    if (!selectedVariant) return null;
+    if (typeof selectedVariant.stock === "number") return Math.max(0, selectedVariant.stock);
+    if (typeof selectedVariant.maxQuantity === "number") return Math.max(0, selectedVariant.maxQuantity);
+    return null;
+  }, [selectedVariant]);
+
+  useEffect(() => {
+    if (maxOrderQty !== null && maxOrderQty > 0 && quantity > maxOrderQty) {
+      setQuantity(maxOrderQty);
+    }
+  }, [maxOrderQty, quantity]);
 
   // Derive the wishlist state for the CURRENTLY SELECTED VARIANT from the
   // subscribed `wishlistItems` slice so React hydration uses Zustand's initial
@@ -1232,15 +1246,21 @@ export function PDPClient({
             <div className="flex items-center justify-between border-2 border-outline-variant/60 rounded-lg h-12 w-28 sm:w-32 bg-surface-container-lowest font-sans px-1 shrink-0">
               <button
                 type="button"
+                disabled={quantity <= 1}
                 onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors text-base"
+                className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface disabled:opacity-35 disabled:cursor-not-allowed transition-colors text-base"
                 aria-label="Decrease quantity"
               >-</button>
               <span className="font-bold text-on-surface text-sm tabular-nums">{quantity}</span>
               <button
                 type="button"
-                onClick={() => setQuantity(selectedVariant && selectedVariant.stock !== undefined ? Math.min(selectedVariant.stock, quantity + 1) : quantity + 1)}
-                className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors text-base"
+                disabled={!selectedVariant || !isSelectedVariantAvailable || (maxOrderQty !== null && quantity >= maxOrderQty)}
+                onClick={() =>
+                  setQuantity(
+                    maxOrderQty !== null ? Math.min(maxOrderQty, quantity + 1) : quantity + 1
+                  )
+                }
+                className="w-9 h-full flex items-center justify-center text-on-surface-variant hover:text-on-surface disabled:opacity-35 disabled:cursor-not-allowed transition-colors text-base"
                 aria-label="Increase quantity"
               >+</button>
             </div>
@@ -1273,6 +1293,11 @@ export function PDPClient({
               </button>
             )}
           </div>
+          {selectedVariant && isSelectedVariantAvailable && maxOrderQty !== null && maxOrderQty > 0 && quantity >= maxOrderQty && (
+            <p className="text-xs font-medium text-amber-700" role="status">
+              Maximum available quantity ({maxOrderQty}) reached for this option.
+            </p>
+          )}
 
           {/* Row 2: Instant Buy Now (High-Impact Primary CTA) */}
           <button

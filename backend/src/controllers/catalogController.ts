@@ -81,7 +81,12 @@ function sanitizePublicProduct<T extends Record<string, any>>(product: T): T {
         gstTaxConfig: _vg,
         ...cleanVariant
       } = v;
-      return { ...cleanVariant, isAvailable, isLowStock };
+      return {
+        ...cleanVariant,
+        isAvailable,
+        isLowStock,
+        maxQuantity: isAvailable ? Math.min(numericStock, 10) : 0,
+      };
     });
   }
   return rest as T;

@@ -78,7 +78,7 @@ export interface CancelOrderItemsOutcome {
   operationId: string;
 }
 
-const BLOCKED_ORDER_STATUSES = ['SHIPPED', 'DELIVERED', 'CANCELLED'];
+const BLOCKED_ORDER_STATUSES = ['SHIPPED', 'DELIVERED', 'CANCELLED', 'EXPIRED'];
 const HANDED_OFF_SHIPMENT_STATUSES = ['PICKED_UP', 'SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
 function errorMessage(err: unknown): string {
@@ -1471,13 +1471,16 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
         quantity: p.cancelQuantity,
       }));
 
-      // Reservation-aware restoration (O-H2): reduce/release StockReservation(RESERVED)
-      // before restoring so later releaseInventoryReservation cannot double-restore.
+      // Reservation-aware restoration (O-H2): for unpaid orders, only restock up to the
+      // quantity still held in StockReservation(RESERVED) so expired/released orders never
+      // double-restock. For PAID orders, StockReservation is already CONSUMED upon payment.
       const qtyByVariant = new Map<string, number>();
       for (const it of itemsToRestore) {
         const k = it.variantId.toString();
         qtyByVariant.set(k, (qtyByVariant.get(k) || 0) + it.quantity);
       }
+      const isPaidOrder = updatedOrder.paymentStatus === 'PAID';
+      const cappedItemsToRestore: Array<{ productId: mongoose.Types.ObjectId; variantId: mongoose.Types.ObjectId; quantity: number }> = [];
       for (const [vIdStr, cancelQty] of qtyByVariant.entries()) {
         if (cancelQty <= 0) continue;
         const vId = new mongoose.Types.ObjectId(vIdStr);
@@ -1493,6 +1496,12 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
           variantId: vId,
           status: StockReservationStatus.RESERVED,
         });
+        const restockQty = isPaidOrder
+          ? cancelQty
+          : activeRes
+            ? Math.min(cancelQty, Number(activeRes.quantity || 0))
+            : 0;
+
         if (activeRes) {
           if (cancelQty >= activeRes.quantity) {
             await StockReservation.updateOne(
@@ -1513,12 +1522,24 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
             );
           }
         }
+        if (restockQty > 0) {
+          const sampleItem = itemsToRestore.find((it) => it.variantId.toString() === vIdStr);
+          if (sampleItem) {
+            cappedItemsToRestore.push({
+              productId: sampleItem.productId,
+              variantId: vId,
+              quantity: restockQty,
+            });
+          }
+        }
       }
 
-      await InventoryAllocationService.restoreCancelledItemQuantities(updatedOrder._id, itemsToRestore, {
-        operationId: opId,
-        reason: `${source === 'CUSTOMER' ? 'Customer' : 'Admin'} Item Cancellation: ${reason}`,
-      });
+      if (cappedItemsToRestore.length > 0) {
+        await InventoryAllocationService.restoreCancelledItemQuantities(updatedOrder._id, cappedItemsToRestore, {
+          operationId: opId,
+          reason: `${source === 'CUSTOMER' ? 'Customer' : 'Admin'} Item Cancellation: ${reason}`,
+        });
+      }
       await Order.updateOne(
         { _id: updatedOrder._id, 'cancellationOperations.operationId': opId },
         { $set: { 'cancellationOperations.$.inventoryRestored': true } }
