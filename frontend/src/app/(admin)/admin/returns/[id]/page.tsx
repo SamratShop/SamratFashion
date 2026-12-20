@@ -105,8 +105,8 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
             <h2 className="font-headline-lg text-headline-lg text-on-surface">
               {ret.requestType === "EXCHANGE" ? "Exchange" : "Return"} #{ret._id}
             </h2>
-            <span className={`px-3 py-1 border rounded-full font-label-caps text-[10px] flex items-center gap-1 ${getStatusColor(ret.status)}`}>
-              {ret.status}
+            <span className={`px-3 py-1 border rounded-full font-label-caps text-[10px] flex items-center gap-1 ${getStatusColor(ret.effectiveStatus || ret.status)}`}>
+              {ret.effectiveStatus || ret.status}
             </span>
             {ret.requestType === "EXCHANGE" && (
               <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold uppercase">
@@ -148,14 +148,35 @@ export default function AdminReturnDetail({ params }: { params: Promise<{ id: st
             <div className="p-4 space-y-4">
               {ret.items.map((item: any, i: number) => (
                 <div key={i} className="flex flex-col sm:flex-row items-start gap-4 pb-4 border-b border-outline-variant/20 last:border-0 last:pb-0">
-                  <div className="w-20 h-24 bg-surface-container-low rounded border border-outline-variant/20 flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-outline">image</span>
+                  <div className="w-20 h-24 bg-surface-container-low rounded border border-outline-variant/20 flex items-center justify-center shrink-0 overflow-hidden">
+                    {item.productImage ? (
+                      <img src={item.productImage} alt={item.productName || "Returned item"} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="material-symbols-outlined text-outline">image</span>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0 w-full">
                     <div className="flex justify-between items-start">
                       <div>
-                        <h4 className="font-headline-sm text-[16px] text-on-surface pr-2">Variant ID: {item.variantId}</h4>
-                        <div className="flex items-center gap-2 mt-2">
+                        <h4 className="font-headline-sm text-[16px] text-on-surface pr-2">
+                          {item.productName || `Variant ID: ${item.variantId}`}
+                        </h4>
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                          {item.selectedColor && (
+                            <span className="px-2 py-0.5 bg-surface-container rounded text-[10px] font-mono text-on-surface-variant">
+                              Color: {item.selectedColor}
+                            </span>
+                          )}
+                          {item.selectedSize && (
+                            <span className="px-2 py-0.5 bg-surface-container rounded text-[10px] font-mono text-on-surface-variant">
+                              Size: {item.selectedSize}
+                            </span>
+                          )}
+                          {item.sku && (
+                            <span className="px-2 py-0.5 bg-surface-container rounded text-[10px] font-mono text-on-surface-variant">
+                              SKU: {item.sku}
+                            </span>
+                          )}
                           <span className="px-2 py-0.5 bg-surface-container-high rounded text-[10px] font-label-caps text-on-surface">Qty: {item.quantity}</span>
                         </div>
                       </div>

@@ -666,11 +666,11 @@ export function sanitizeCustomerOrder(orderDoc: any): Record<string, unknown> {
   };
 }
 
-function sanitizeCustomerReturn(returnDoc: any): Record<string, unknown> {
+export function sanitizeCustomerReturn(returnDoc: any): Record<string, unknown> {
   return serializeCustomerReturn(returnDoc) as unknown as Record<string, unknown>;
 }
 
-function sanitizeCustomerRefund(refundDoc: any): Record<string, unknown> {
+export function sanitizeCustomerRefund(refundDoc: any): Record<string, unknown> {
   const obj = typeof refundDoc.toObject === 'function' ? refundDoc.toObject() : { ...refundDoc };
   delete obj.initiatedByRole;
   delete obj.initiatedBy;

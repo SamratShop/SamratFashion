@@ -4,6 +4,7 @@ import { z } from "zod";
 import { SupportTicket, SupportCategory, SupportPriority, SupportStatus } from "../models/SupportTicket";
 import { Order } from "../models/Order";
 import { AppError } from "../utils/AppError";
+import { sanitizeCustomerReturn, sanitizeCustomerRefund } from "./orderController";
 
 interface AuthRequest extends Request {
   user?: {
@@ -93,10 +94,47 @@ export const getMyTickets = async (req: AuthRequest, res: Response, next: NextFu
       .sort({ createdAt: -1 })
       .populate("orderId", "orderNumber status total");
 
-    const recentOrders = await Order.find({ userId: req.user.id })
+    const rawRecentOrders = await Order.find({
+      userId: req.user.id,
+      $nor: [{ status: "EXPIRED", paymentStatus: { $nin: ["PAID", "REFUNDED"] } }],
+    })
       .sort({ createdAt: -1 })
       .limit(5)
-      .select("orderNumber items status total createdAt");
+      .select("orderNumber items status paymentStatus total createdAt")
+      .lean();
+
+    const recentOrderIds = rawRecentOrders.map((o: any) => o._id);
+    const [orderReturns, orderRefunds] =
+      recentOrderIds.length > 0
+        ? await Promise.all([
+            mongoose.model("ReturnRequest").find({ orderId: { $in: recentOrderIds }, userId: req.user.id }).lean(),
+            mongoose.model("Refund").find({ orderId: { $in: recentOrderIds }, userId: req.user.id }).lean(),
+          ])
+        : [[], []];
+
+    const returnsByOrder = new Map<string, unknown[]>();
+    for (const ret of orderReturns as any[]) {
+      const k = String(ret.orderId);
+      const list = returnsByOrder.get(k) ?? [];
+      list.push(sanitizeCustomerReturn(ret));
+      returnsByOrder.set(k, list);
+    }
+    const refundsByOrder = new Map<string, unknown[]>();
+    for (const ref of orderRefunds as any[]) {
+      const k = String(ref.orderId);
+      const list = refundsByOrder.get(k) ?? [];
+      list.push(sanitizeCustomerRefund(ref));
+      refundsByOrder.set(k, list);
+    }
+
+    const recentOrders = rawRecentOrders.map((ord: any) => {
+      const k = String(ord._id);
+      return {
+        ...ord,
+        returns: returnsByOrder.get(k) ?? [],
+        refunds: refundsByOrder.get(k) ?? [],
+      };
+    });
 
     res.status(200).json({
       success: true,

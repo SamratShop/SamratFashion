@@ -399,7 +399,7 @@ export default function AdminReturnsPage() {
                       {ret.reason || "—"}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <AdminStatusBadge status={ret.status} />
+                      <AdminStatusBadge status={ret.effectiveStatus || ret.status} />
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap text-xs font-mono">
                       {(() => {

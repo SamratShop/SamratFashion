@@ -74,7 +74,15 @@ const ORDER_STATUS_FILTERS: { key: OrderStatusFilter; label: string }[] = [
 export function OrdersClient() {
   const router = useRouter();
   const { isAuthenticated, isLoading: authLoading } = useAuthStore();
-  const { orders, fetchOrders, isLoading } = useOrderStore();
+  const {
+    orders,
+    fetchOrders,
+    fetchMoreOrders,
+    hasMore: hasMoreServerOrders,
+    isLoadingMore: isLoadingMoreServerOrders,
+    activeOrdersCount: storeActiveOrdersCount,
+    isLoading,
+  } = useOrderStore();
 
   // Filter & Search State
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("ALL");
@@ -370,8 +378,8 @@ export function OrdersClient() {
   };
 
   const activeOrderCount = useMemo(
-    () => countActiveCustomerOrders(orders),
-    [orders]
+    () => Math.max(storeActiveOrdersCount || 0, countActiveCustomerOrders(orders)),
+    [storeActiveOrdersCount, orders]
   );
 
   const renderOrderCard = (order: Order, index: number) => {
@@ -1064,20 +1072,28 @@ export function OrdersClient() {
           {/* INFINITE SCROLL SENTINEL & LAZY LOADING INDICATOR (Gated on orders.length > 5) */}
           {isInfiniteMode && orders.length > 5 && (
             <div ref={sentinelRef} className="pt-6 pb-4">
-              {isLoadingMore ? (
+              {isLoadingMore || isLoadingMoreServerOrders ? (
                 /* Lazy loading spinner card */
                 <div className="p-6 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xs flex items-center justify-center gap-3 text-on-surface-variant animate-pulse">
                   <Loader2 className="w-5 h-5 animate-spin text-on-surface" />
                   <span className="font-sans text-xs font-bold uppercase tracking-wider">
-                    Loading more orders ({visibleOrders.length} of {primaryOrders.length})...
+                    Loading more orders ({visibleOrders.length} of {activeOrderCount})...
                   </span>
                 </div>
-              ) : hasMoreOrders ? (
-                /* Sentinel in waiting state */
-                <div className="text-center py-4">
+              ) : hasMoreOrders || hasMoreServerOrders ? (
+                <div className="text-center py-4 flex flex-col items-center gap-3">
                   <span className="font-sans text-xs text-on-surface-variant uppercase tracking-[0.08em]">
-                    Scroll down for more orders...
+                    Showing {visibleOrders.length} of {activeOrderCount} orders
                   </span>
+                  {hasMoreServerOrders && (
+                    <button
+                      type="button"
+                      onClick={() => fetchMoreOrders()}
+                      className="px-5 py-2.5 bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-sans text-xs font-bold uppercase tracking-wider rounded-xl border border-outline-variant/40 transition-colors cursor-pointer"
+                    >
+                      Load Older Orders
+                    </button>
+                  )}
                 </div>
               ) : (
                 /* All orders loaded message */

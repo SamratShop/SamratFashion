@@ -330,7 +330,7 @@ async function enrichAdminReturns(returns: any[]) {
   if (refundIds.length > 0) refundOrClauses.push({ _id: { $in: refundIds } });
   if (returnOrderIds.length > 0) refundOrClauses.push({ orderId: { $in: returnOrderIds } });
 
-  const [returnCreditNotes, relatedRefunds] = await Promise.all([
+  const [returnCreditNotes, relatedRefunds, relatedOrders] = await Promise.all([
     returnOrderIds.length > 0
       ? CreditNote.find({ orderId: { $in: returnOrderIds }, status: { $ne: 'VOID' } })
           .select('creditNoteNumber orderId refundId operationId totalRefundAmount gstAdjustmentEligible')
@@ -342,7 +342,36 @@ async function enrichAdminReturns(returns: any[]) {
           .sort({ createdAt: -1 })
           .lean()
       : Promise.resolve([]),
+    returnOrderIds.length > 0
+      ? Order.find({ _id: { $in: returnOrderIds } })
+          .select('orderNumber items')
+          .lean()
+      : Promise.resolve([]),
   ]);
+
+  const orderById = new Map<string, any>();
+  const productIds = new Set<string>();
+  for (const ord of relatedOrders as any[]) {
+    orderById.set(String(ord._id), ord);
+    for (const it of ord.items || []) {
+      if (it.productId) productIds.add(String(it.productId));
+    }
+  }
+  for (const ret of returns) {
+    for (const it of (ret as any).items || []) {
+      if (it.productId) productIds.add(String(it.productId));
+    }
+  }
+  const relatedProducts =
+    productIds.size > 0
+      ? await Product.find({ _id: { $in: Array.from(productIds) } })
+          .select('name variants._id variants.sku variants.size variants.color')
+          .lean()
+      : [];
+  const productById = new Map<string, any>();
+  for (const prod of relatedProducts as any[]) {
+    productById.set(String(prod._id), prod);
+  }
 
   const STATUS_RANK: Record<string, number> = { PROCESSED: 4, PROCESSING: 3, PENDING: 2, UNKNOWN: 1, FAILED: 0 };
 
@@ -402,10 +431,45 @@ async function enrichAdminReturns(returns: any[]) {
             ? rawCnAmt
             : null;
 
+    const effectiveStatus =
+      effectiveRefundStatus === 'PROCESSED' &&
+      !['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED'].includes(obj.status)
+        ? 'COMPLETED'
+        : obj.status;
+
+    const linkedOrder = oidStr ? orderById.get(oidStr) : undefined;
+    const enrichedItems = Array.isArray(obj.items)
+      ? obj.items.map((item: any) => {
+          const vidStr = item.variantId ? String(item.variantId) : '';
+          const pidStr = item.productId ? String(item.productId) : '';
+          const orderItem = (linkedOrder?.items || []).find(
+            (oi: any) =>
+              (vidStr && String(oi.variantId) === vidStr) ||
+              (pidStr && String(oi.productId) === pidStr)
+          );
+          const prod =
+            (pidStr ? productById.get(pidStr) : undefined) ||
+            (orderItem?.productId ? productById.get(String(orderItem.productId)) : undefined);
+          const prodVariant = (prod?.variants || []).find(
+            (v: any) => vidStr && String(v._id) === vidStr
+          );
+          return {
+            ...item,
+            productName: item.productName || orderItem?.productName || prod?.name || undefined,
+            selectedColor: item.selectedColor || orderItem?.selectedColor || prodVariant?.color || undefined,
+            selectedSize: item.selectedSize || orderItem?.selectedSize || prodVariant?.size || undefined,
+            sku: item.sku || orderItem?.sku || prodVariant?.sku || undefined,
+            productImage: item.productImage || orderItem?.productImage || undefined,
+          };
+        })
+      : obj.items;
+
     return {
       ...obj,
+      items: enrichedItems,
+      effectiveStatus,
       orderId: oidStr,
-      orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
+      orderNumber: popOrder?.orderNumber || linkedOrder?.orderNumber || obj.orderNumber || undefined,
       refundStatus: effectiveRefundStatus,
       refundAmount: effectiveRefundAmount,
       refundProvider: matchedRefund?.manualPaymentMode || matchedRefund?.refundMode || undefined,

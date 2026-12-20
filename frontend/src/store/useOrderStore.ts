@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { countActiveCustomerOrders } from "@/lib/orderStatus";
 import { Address } from "./useAddressStore";
 
 export interface OrderItemSnapshot {
@@ -91,9 +92,16 @@ interface OrderState {
   orders: Order[];
   currentOrder: Order | null;
   isLoading: boolean;
+  isLoadingMore: boolean;
   error: string | null;
-  
+  page: number;
+  totalPages: number;
+  totalOrders: number;
+  activeOrdersCount: number;
+  hasMore: boolean;
+
   fetchOrders: () => Promise<void>;
+  fetchMoreOrders: () => Promise<void>;
   fetchOrder: (id: string) => Promise<void>;
   createOrder: (
     addressId: string,
@@ -107,19 +115,72 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
   currentOrder: null,
   isLoading: false,
+  isLoadingMore: false,
   error: null,
+  page: 1,
+  totalPages: 1,
+  totalOrders: 0,
+  activeOrdersCount: 0,
+  hasMore: false,
 
   fetchOrders: async () => {
     set({ isLoading: true, error: null });
     try {
-      const res = await api.get("/orders");
-      set({ orders: res.data?.data ?? [] });
+      const res = await api.get("/orders?page=1&limit=20");
+      const items: Order[] = res.data?.data ?? [];
+      const pagination = res.data?.pagination || {};
+      const totalPages = Math.max(1, Number(pagination.totalPages) || 1);
+      const totalOrders = Number(pagination.total ?? items.length);
+      const activeOrdersCount = Number(
+        pagination.activeTotal ?? countActiveCustomerOrders(items)
+      );
+      set({
+        orders: items,
+        page: 1,
+        totalPages,
+        totalOrders,
+        activeOrdersCount,
+        hasMore: 1 < totalPages,
+      });
     } catch (error: any) {
       if (error.response?.status !== 401) {
         set({ error: error.response?.data?.message || "Failed to load orders" });
       }
     } finally {
       set({ isLoading: false });
+    }
+  },
+
+  fetchMoreOrders: async () => {
+    const { isLoadingMore, hasMore, page, orders } = get();
+    if (isLoadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    set({ isLoadingMore: true, error: null });
+    try {
+      const res = await api.get(`/orders?page=${nextPage}&limit=20`);
+      const nextItems: Order[] = res.data?.data ?? [];
+      const pagination = res.data?.pagination || {};
+      const existingIds = new Set(orders.map((o) => o._id));
+      const merged = [...orders, ...nextItems.filter((o) => !existingIds.has(o._id))];
+      const totalPages = Math.max(1, Number(pagination.totalPages) || get().totalPages);
+      const totalOrders = Number(pagination.total ?? merged.length);
+      const activeOrdersCount = Number(
+        pagination.activeTotal ?? countActiveCustomerOrders(merged)
+      );
+      set({
+        orders: merged,
+        page: nextPage,
+        totalPages,
+        totalOrders,
+        activeOrdersCount,
+        hasMore: nextPage < totalPages,
+      });
+    } catch (error: any) {
+      if (error.response?.status !== 401) {
+        set({ error: error.response?.data?.message || "Failed to load more orders" });
+      }
+    } finally {
+      set({ isLoadingMore: false });
     }
   },
 
