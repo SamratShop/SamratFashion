@@ -29,11 +29,20 @@ export interface IPricingSnapshot {
   calculatedAt: Date;
 }
 
+export interface ICartItemVariantSnapshot {
+  size?: string;
+  color?: string;
+  hexCode?: string;
+  sku?: string;
+  image?: string;
+}
+
 export interface ICartItem {
   _id?: mongoose.Types.ObjectId;
   productId: mongoose.Types.ObjectId;
   variantId: mongoose.Types.ObjectId;
   quantity: number; // For normal items
+  variantDetails?: ICartItemVariantSnapshot;
   
   // Customization additions (backward compatible)
   isCustomized?: boolean;
@@ -75,6 +84,13 @@ const cartItemSchema = new Schema<ICartItem>(
       required: true,
       min: 1,
       default: 1,
+    },
+    variantDetails: {
+      size: { type: String },
+      color: { type: String },
+      hexCode: { type: String },
+      sku: { type: String },
+      image: { type: String },
     },
     customDesignId: {
       type: Schema.Types.ObjectId,

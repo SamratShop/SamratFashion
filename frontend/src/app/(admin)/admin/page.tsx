@@ -1466,7 +1466,7 @@ export default function AdminDashboard() {
           className="bg-surface border border-outline-variant hover:border-primary rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors active:scale-[0.98]"
         >
           <div className="flex justify-between items-start gap-2">
-            <span className="text-xs font-semibold text-on-surface-variant">Total Customers</span>
+            <span className="text-xs font-semibold text-on-surface-variant">Registered Customers</span>
             <div className="p-1.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 flex items-center justify-center shrink-0">
               <Users className="w-4 h-4" />
             </div>
@@ -1476,7 +1476,7 @@ export default function AdminDashboard() {
               {(metrics.totalCustomers ?? 0).toLocaleString()}
             </div>
             <div className="flex items-center gap-1.5 mt-1.5 text-on-surface-variant text-xs">
-              <span>Registered buyers</span>
+              <span>Customer-role accounts</span>
             </div>
           </div>
         </Link>

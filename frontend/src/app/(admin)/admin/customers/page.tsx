@@ -271,7 +271,7 @@ function AdminCustomersContent() {
             status === "" ? "border-primary ring-2 ring-primary/20 bg-primary/[0.02]" : "border-outline-variant/30 hover:border-outline-variant hover:shadow-sm"
           }`}
         >
-          <p className="font-mono text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Total Customers</p>
+          <p className="font-mono text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Customers (incl. order-placing accounts)</p>
           <p className="font-mono text-2xl font-bold text-on-surface mt-1">
             {loading ? "—" : summary.total.toLocaleString("en-IN")}
           </p>
@@ -592,7 +592,7 @@ function AdminCustomersContent() {
         {!loading && (
           <div className="p-3.5 border-t border-outline-variant/20 flex items-center justify-between bg-surface-container-lowest">
             <p className="font-mono text-xs text-on-surface-variant">
-              {total > 0 ? `Showing page ${page} of ${totalPages} (${total.toLocaleString()} total customers)` : "No results"}
+              {total > 0 ? `Showing page ${page} of ${totalPages} (${total.toLocaleString()} customers & order-placing accounts)` : "No results"}
             </p>
             <div className="flex gap-1 items-center">
               <button

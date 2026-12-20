@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { Cart } from "../models/Cart";
-import { ProductStatus } from "../models/Product";
+import { Product, ProductStatus } from "../models/Product";
 import { AppError } from "../utils/AppError";
 import mongoose from "mongoose";
 import { validateAndCalculateCouponDiscount } from "../utils/couponEngine";
@@ -191,8 +191,15 @@ const getCalculatedCart = async (userId: string) => {
         allItemsFreeDelivery = false;
       }
 
-      // Attach updated snapshot to cart
+      // Attach updated snapshot & variant details to cart so future redeploys preserve colour/size/SKU
       cart.items[i].pricingSnapshot = snapshot;
+      cart.items[i].variantDetails = {
+        size: variant.size,
+        color: variant.color,
+        hexCode: variant.hexCode || "",
+        sku: variant.sku || "",
+        image: displayImage,
+      };
 
       subtotal += snapshot.total; // The total per item group (includes bulk discounts)
 
@@ -311,6 +318,20 @@ export const addItemToCart = async (req: Request, res: Response, next: NextFunct
     let cart = await Cart.findOne({ userId });
     if (!cart) cart = new Cart({ userId, items: [] });
 
+    const productDoc: any = await Product.findById(productId).select("variants images").lean();
+    const matchedVariant = Array.isArray(productDoc?.variants)
+      ? productDoc.variants.find((v: any) => v._id.toString() === String(variantId))
+      : undefined;
+    const variantSnapshot = matchedVariant
+      ? {
+          size: matchedVariant.size,
+          color: matchedVariant.color,
+          hexCode: matchedVariant.hexCode || "",
+          sku: matchedVariant.sku || "",
+          image: resolveVariantDisplayImage(productDoc, matchedVariant),
+        }
+      : undefined;
+
     if (isCustomized) {
       if (!Array.isArray(customConfigurations)) {
         throw new AppError("Invalid custom configurations", 400, "VALIDATION_ERROR");
@@ -345,12 +366,16 @@ export const addItemToCart = async (req: Request, res: Response, next: NextFunct
       );
       if (existingItemIndex > -1) {
         cart.items[existingItemIndex].quantity += parsedQty;
+        if (variantSnapshot) {
+          cart.items[existingItemIndex].variantDetails = variantSnapshot;
+        }
       } else {
         cart.items.push({
           productId: new mongoose.Types.ObjectId(productId),
           variantId: new mongoose.Types.ObjectId(variantId),
           quantity: parsedQty,
           isCustomized: false,
+          variantDetails: variantSnapshot,
           pricingSnapshot: snapshot,
         });
       }
