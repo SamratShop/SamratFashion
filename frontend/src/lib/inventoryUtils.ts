@@ -465,3 +465,20 @@ export function validateStockAdjustment(
   }
   return { valid: true };
 }
+
+/**
+ * Normalizes the signed quantity for an inventory ledger movement.
+ * SALE entries always deduct stock (negative), while adjustments/restocks
+ * preserve their stored sign without double-prefixing "+-" on negatives.
+ */
+export function formatLedgerQuantity(type: string, quantity: number): string {
+  const num = Number(quantity) || 0;
+  if (num === 0) return "0";
+  const signed = type === "SALE" ? -Math.abs(num) : num;
+  return signed > 0 ? `+${signed}` : String(signed);
+}
+
+export function isNegativeLedgerMovement(type: string, quantity: number): boolean {
+  const num = Number(quantity) || 0;
+  return type === "SALE" ? num !== 0 : num < 0;
+}

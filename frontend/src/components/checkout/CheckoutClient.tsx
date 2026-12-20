@@ -892,8 +892,10 @@ export function CheckoutClient() {
                 <span className="text-primary">{summary.shipping === 0 ? 'FREE' : `₹${Math.round(summary.shipping).toLocaleString("en-IN")}`}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-on-surface-variant">Estimated Tax</span>
-                <span>₹{Math.round(summary.tax).toLocaleString("en-IN")}</span>
+                <span className="text-on-surface-variant">Taxes (GST)</span>
+                <span className="text-on-surface-variant">
+                  {summary.tax > 0 ? `₹${Math.round(summary.tax).toLocaleString("en-IN")}` : "Included in prices"}
+                </span>
               </div>
 
               {loyaltyBalance > 0 && (

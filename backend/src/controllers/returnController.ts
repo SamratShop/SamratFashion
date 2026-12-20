@@ -5,6 +5,7 @@ import { Order } from '../models/Order';
 import { Product } from '../models/Product';
 import { Invoice } from '../models/Invoice';
 import { CreditNote } from '../models/CreditNote';
+import { Refund } from '../models/Refund';
 import { ReturnRequest, IReturnRequest } from '../models/ReturnRequest';
 import { ReverseShipment } from '../models/ReverseShipment';
 import { Shipment } from '../models/Shipment';
@@ -309,6 +310,399 @@ export const cancelReturn = catchAsync(async (req: AuthRequest, res: Response) =
 
 // ADMIN APIs
 
+async function enrichAdminReturns(returns: any[]) {
+  if (returns.length === 0) return [];
+  const returnIds = returns.map((r) => r._id).filter(Boolean);
+  const refundIds = returns.map((r) => r.refundId).filter(Boolean);
+  const returnOrderIds = Array.from(
+    new Set(
+      returns
+        .map((r) => {
+          const o: any = r.orderId;
+          return o && typeof o === 'object' ? String(o._id) : String(o || '');
+        })
+        .filter(Boolean)
+    )
+  );
+
+  const refundOrClauses: any[] = [];
+  if (returnIds.length > 0) refundOrClauses.push({ returnId: { $in: returnIds } });
+  if (refundIds.length > 0) refundOrClauses.push({ _id: { $in: refundIds } });
+  if (returnOrderIds.length > 0) refundOrClauses.push({ orderId: { $in: returnOrderIds } });
+
+  const [returnCreditNotes, relatedRefunds] = await Promise.all([
+    returnOrderIds.length > 0
+      ? CreditNote.find({ orderId: { $in: returnOrderIds }, status: { $ne: 'VOID' } })
+          .select('creditNoteNumber orderId refundId operationId totalRefundAmount gstAdjustmentEligible')
+          .lean()
+      : Promise.resolve([]),
+    refundOrClauses.length > 0
+      ? Refund.find({ $or: refundOrClauses })
+          .select('orderId returnId amount status refundMode manualPaymentMode manualReferenceId razorpayRefundId createdAt')
+          .sort({ createdAt: -1 })
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const STATUS_RANK: Record<string, number> = { PROCESSED: 4, PROCESSING: 3, PENDING: 2, UNKNOWN: 1, FAILED: 0 };
+
+  return returns.map((ret) => {
+    const obj = typeof ret.toObject === 'function' ? (ret.toObject() as any) : { ...ret };
+    const retIdStr = String(obj._id);
+    const popOrder = obj.orderId && typeof obj.orderId === 'object' ? obj.orderId : null;
+    const oidStr = popOrder ? String(popOrder._id) : String(obj.orderId || '');
+    const expectedOpId = `RETURN-${retIdStr}`;
+
+    const matchedCn =
+      (returnCreditNotes as any[]).find((cn) => cn.operationId === expectedOpId) ||
+      (obj.refundId &&
+        (returnCreditNotes as any[]).find((cn) => cn.refundId && String(cn.refundId) === String(obj.refundId))) ||
+      (obj.refundStatus === 'PROCESSED'
+        ? (returnCreditNotes as any[]).find(
+            (cn) =>
+              String(cn.orderId) === oidStr &&
+              (!cn.operationId || !String(cn.operationId).startsWith('RETURN-'))
+          )
+        : undefined);
+
+    const claimedRefundIds = new Set(
+      returns.map((r) => (r.refundId ? String(r.refundId) : '')).filter(Boolean)
+    );
+    const directRefunds = (relatedRefunds as any[]).filter(
+      (r) =>
+        (r.returnId && String(r.returnId) === retIdStr) ||
+        (obj.refundId && String(r._id) === String(obj.refundId))
+    );
+    const allowOrderFallback =
+      obj.refundStatus === 'PROCESSED' || obj.status === 'COMPLETED';
+    const fallbackOrderRefunds =
+      directRefunds.length === 0 && allowOrderFallback && oidStr
+        ? (relatedRefunds as any[]).filter(
+            (r) =>
+              String(r.orderId) === oidStr &&
+              !r.returnId &&
+              !claimedRefundIds.has(String(r._id)) &&
+              r.status === 'PROCESSED'
+          )
+        : [];
+    const candidateRefunds = directRefunds.length > 0 ? directRefunds : fallbackOrderRefunds;
+    const matchedRefund = candidateRefunds.sort(
+      (a, b) => (STATUS_RANK[b.status] ?? -1) - (STATUS_RANK[a.status] ?? -1)
+    )[0];
+
+    const effectiveRefundStatus = matchedRefund?.status || obj.refundStatus || 'PENDING';
+    const rawCalcAmt = Number(obj.calculatedRefundAmount ?? 0);
+    const rawCnAmt = Number(matchedCn?.totalRefundAmount ?? 0);
+    const effectiveRefundAmount =
+      matchedRefund && typeof matchedRefund.amount === 'number' && matchedRefund.amount > 0
+        ? matchedRefund.amount
+        : rawCalcAmt > 0
+          ? rawCalcAmt
+          : rawCnAmt > 0
+            ? rawCnAmt
+            : null;
+
+    return {
+      ...obj,
+      orderId: oidStr,
+      orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
+      refundStatus: effectiveRefundStatus,
+      refundAmount: effectiveRefundAmount,
+      refundProvider: matchedRefund?.manualPaymentMode || matchedRefund?.refundMode || undefined,
+      creditNoteNumber: matchedCn?.creditNoteNumber || undefined,
+      creditNoteId: matchedCn?._id ? String(matchedCn._id) : undefined,
+      createdAt: obj.createdAt || obj.requestedAt || undefined,
+    };
+  });
+}
+
+async function computeAdminReturnCounts(): Promise<{
+  total: number;
+  pending: number;
+  approved: number;
+  completed: number;
+  rejected: number;
+  refundedAmount: number;
+}> {
+  const agg = await ReturnRequest.aggregate([
+    {
+      $lookup: {
+        from: Refund.collection.name,
+        let: { retId: '$_id', refId: '$refundId', oid: '$orderId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $or: [
+                  { $eq: ['$returnId', '$$retId'] },
+                  { $and: [{ $ne: ['$$refId', null] }, { $eq: ['$_id', '$$refId'] }] },
+                  {
+                    $and: [
+                      { $eq: ['$orderId', '$$oid'] },
+                      { $eq: [{ $ifNull: ['$returnId', null] }, null] },
+                      { $eq: ['$status', 'PROCESSED'] },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            $addFields: {
+              isDirect: {
+                $or: [
+                  { $eq: ['$returnId', '$$retId'] },
+                  { $and: [{ $ne: ['$$refId', null] }, { $eq: ['$_id', '$$refId'] }] },
+                ],
+              },
+              statusRank: {
+                $switch: {
+                  branches: [
+                    { case: { $eq: ['$status', 'PROCESSED'] }, then: 4 },
+                    { case: { $eq: ['$status', 'PROCESSING'] }, then: 3 },
+                    { case: { $eq: ['$status', 'PENDING'] }, then: 2 },
+                    { case: { $eq: ['$status', 'UNKNOWN'] }, then: 1 },
+                    { case: { $eq: ['$status', 'FAILED'] }, then: 0 },
+                  ],
+                  default: -1,
+                },
+              },
+            },
+          },
+          { $sort: { statusRank: -1, createdAt: -1 } },
+          { $project: { amount: 1, status: 1, isDirect: 1 } },
+        ],
+        as: '_allRefunds',
+      },
+    },
+    {
+      $lookup: {
+        from: ReturnRequest.collection.name,
+        let: { oid: '$orderId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$orderId', '$$oid'] },
+                  { $ne: [{ $ifNull: ['$refundId', null] }, null] },
+                ],
+              },
+            },
+          },
+          { $project: { refundId: 1 } },
+        ],
+        as: '_siblingReturns',
+      },
+    },
+    {
+      $addFields: {
+        _claimedRefundIds: {
+          $map: { input: '$_siblingReturns', as: 's', in: '$$s.refundId' },
+        },
+        _directRefunds: {
+          $filter: { input: '$_allRefunds', as: 'r', cond: '$$r.isDirect' },
+        },
+        _allowFallback: {
+          $or: [
+            { $eq: ['$refundStatus', 'PROCESSED'] },
+            { $eq: ['$status', 'COMPLETED'] },
+          ],
+        },
+      },
+    },
+    {
+      $addFields: {
+        _fallbackRefunds: {
+          $cond: [
+            { $and: [{ $eq: [{ $size: '$_directRefunds' }, 0] }, '$_allowFallback'] },
+            {
+              $filter: {
+                input: '$_allRefunds',
+                as: 'r',
+                cond: {
+                  $and: [
+                    { $not: '$$r.isDirect' },
+                    { $not: { $in: ['$$r._id', '$_claimedRefundIds'] } },
+                  ],
+                },
+              },
+            },
+            [],
+          ],
+        },
+      },
+    },
+    {
+      $addFields: {
+        _matchedRefund: {
+          $ifNull: [
+            { $arrayElemAt: ['$_directRefunds', 0] },
+            { $arrayElemAt: ['$_fallbackRefunds', 0] },
+          ],
+        },
+      },
+    },
+    {
+      $lookup: {
+        from: CreditNote.collection.name,
+        let: {
+          oid: '$orderId',
+          expectedOpId: { $concat: ['RETURN-', { $toString: '$_id' }] },
+          refId: '$refundId',
+          retRefStatus: '$refundStatus',
+        },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$orderId', '$$oid'] },
+              status: { $ne: 'VOID' },
+            },
+          },
+          {
+            $addFields: {
+              cnPriority: {
+                $cond: [
+                  { $eq: ['$operationId', '$$expectedOpId'] },
+                  3,
+                  {
+                    $cond: [
+                      { $and: [{ $ne: ['$$refId', null] }, { $eq: ['$refundId', '$$refId'] }] },
+                      2,
+                      {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ['$$retRefStatus', 'PROCESSED'] },
+                              {
+                                $not: {
+                                  $regexMatch: {
+                                    input: { $ifNull: ['$operationId', ''] },
+                                    regex: '^RETURN-',
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          { $match: { cnPriority: { $gt: 0 } } },
+          { $sort: { cnPriority: -1 } },
+          { $limit: 1 },
+          { $project: { totalRefundAmount: 1 } },
+        ],
+        as: '_matchedCn',
+      },
+    },
+    {
+      $addFields: {
+        _effectiveRefundStatus: {
+          $ifNull: ['$_matchedRefund.status', { $ifNull: ['$refundStatus', 'PENDING'] }],
+        },
+        _effectiveRefundAmount: {
+          $let: {
+            vars: {
+              refAmt: { $ifNull: ['$_matchedRefund.amount', 0] },
+              calcAmt: { $ifNull: ['$calculatedRefundAmount', 0] },
+              cnAmt: { $ifNull: [{ $arrayElemAt: ['$_matchedCn.totalRefundAmount', 0] }, 0] },
+            },
+            in: {
+              $cond: [
+                { $gt: ['$$refAmt', 0] },
+                '$$refAmt',
+                {
+                  $cond: [
+                    { $gt: ['$$calcAmt', 0] },
+                    '$$calcAmt',
+                    { $cond: [{ $gt: ['$$cnAmt', 0] }, '$$cnAmt', 0] },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+    {
+      $addFields: {
+        _isRefundProcessed: { $eq: ['$_effectiveRefundStatus', 'PROCESSED'] },
+        _isCompleted: {
+          $or: [
+            { $eq: ['$status', 'COMPLETED'] },
+            {
+              $and: [
+                { $eq: ['$_effectiveRefundStatus', 'PROCESSED'] },
+                { $not: { $in: ['$status', ['REJECTED', 'REJECTED_AFTER_INSPECTION', 'CANCELLED']] } },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        completed: { $sum: { $cond: ['$_isCompleted', 1, 0] } },
+        pending: {
+          $sum: {
+            $cond: [
+              { $and: [{ $not: '$_isCompleted' }, { $in: ['$status', ['REQUESTED', 'INSPECTING']] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        approved: {
+          $sum: {
+            $cond: [
+              { $and: [{ $not: '$_isCompleted' }, { $in: ['$status', ['APPROVED', 'RECEIVED', 'ACCEPTED']] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        rejected: {
+          $sum: {
+            $cond: [
+              { $and: [{ $not: '$_isCompleted' }, { $in: ['$status', ['REJECTED', 'REJECTED_AFTER_INSPECTION']] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        refundedAmount: {
+          $sum: {
+            $cond: [
+              { $and: ['$_isRefundProcessed', { $gt: ['$_effectiveRefundAmount', 0] }] },
+              '$_effectiveRefundAmount',
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+
+  const row = agg[0];
+  return {
+    total: row?.total || 0,
+    pending: row?.pending || 0,
+    approved: row?.approved || 0,
+    completed: row?.completed || 0,
+    rejected: row?.rejected || 0,
+    refundedAmount: Math.round((row?.refundedAmount || 0) * 100) / 100,
+  };
+}
+
 export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
@@ -346,7 +740,7 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
     }
   }
 
-  const [returns, total, statusAgg] = await Promise.all([
+  const [returns, total, counts] = await Promise.all([
     ReturnRequest.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
@@ -354,57 +748,10 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
       .populate('userId', 'name email')
       .populate('orderId', 'orderNumber'),
     ReturnRequest.countDocuments(filter),
-    ReturnRequest.aggregate([
-      { $group: { _id: '$status', count: { $sum: 1 } } },
-    ]),
+    computeAdminReturnCounts(),
   ]);
 
-  const byStatus = new Map<string, number>(statusAgg.map((row: any) => [String(row._id), Number(row.count)]));
-  const allTotal = Array.from(byStatus.values()).reduce((s, c) => s + c, 0);
-  const counts = {
-    total: allTotal,
-    pending: (byStatus.get('REQUESTED') || 0) + (byStatus.get('INSPECTING') || 0),
-    approved: (byStatus.get('APPROVED') || 0) + (byStatus.get('RECEIVED') || 0) + (byStatus.get('ACCEPTED') || 0),
-    completed: byStatus.get('COMPLETED') || 0,
-    rejected: byStatus.get('REJECTED') || 0,
-  };
-
-  const returnOrderIds = Array.from(
-    new Set(
-      returns
-        .map((r) => {
-          const o: any = r.orderId;
-          return o && typeof o === 'object' ? String(o._id) : String(o || '');
-        })
-        .filter(Boolean)
-    )
-  );
-  const returnCreditNotes =
-    returnOrderIds.length > 0
-      ? await CreditNote.find({ orderId: { $in: returnOrderIds }, status: { $ne: 'VOID' } })
-          .select('creditNoteNumber orderId refundId operationId totalRefundAmount gstAdjustmentEligible')
-          .lean()
-      : [];
-
-  const serializedReturns = returns.map((ret) => {
-    const obj = ret.toObject() as any;
-    const popOrder = obj.orderId && typeof obj.orderId === 'object' ? obj.orderId : null;
-    const oidStr = popOrder ? String(popOrder._id) : String(obj.orderId || '');
-    const expectedOpId = `RETURN-${String(obj._id)}`;
-    const matchedCn =
-      (returnCreditNotes as any[]).find((cn) => cn.operationId === expectedOpId) ||
-      (obj.refundId &&
-        (returnCreditNotes as any[]).find((cn) => cn.refundId && String(cn.refundId) === String(obj.refundId))) ||
-      (returnCreditNotes as any[]).find((cn) => String(cn.orderId) === oidStr);
-    return {
-      ...obj,
-      orderId: oidStr,
-      orderNumber: popOrder?.orderNumber || obj.orderNumber || undefined,
-      creditNoteNumber: matchedCn?.creditNoteNumber || undefined,
-      creditNoteId: matchedCn?._id ? String(matchedCn._id) : undefined,
-      createdAt: obj.createdAt || obj.requestedAt || undefined,
-    };
-  });
+  const serializedReturns = await enrichAdminReturns(returns);
 
   res.status(200).json({
     success: true,
@@ -420,9 +767,12 @@ export const getAdminReturns = catchAsync(async (req: AuthRequest, res: Response
 });
 
 export const getAdminReturnById = catchAsync(async (req: AuthRequest, res: Response) => {
-  const returnRequest = await ReturnRequest.findById(req.params.id).populate('userId', 'name email');
+  const returnRequest = await ReturnRequest.findById(req.params.id)
+    .populate('userId', 'name email')
+    .populate('orderId', 'orderNumber');
   if (!returnRequest) throw new AppError('Return request not found', 404);
-  res.status(200).json({ success: true, data: returnRequest });
+  const [enriched] = await enrichAdminReturns([returnRequest]);
+  res.status(200).json({ success: true, data: enriched });
 });
 
 export const approveReturn = catchAsync(async (req: AuthRequest, res: Response) => {

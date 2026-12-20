@@ -297,3 +297,13 @@ export function isExpiredUnpaidOrder(
     paymentStatus !== "REFUNDED"
   );
 }
+
+/**
+ * Counts customer orders excluding expired unpaid checkout attempts.
+ * Shared across /account overview and /account/orders list/badge.
+ */
+export function countActiveCustomerOrders(
+  orders: Array<Pick<OrderStatusSource, "status" | "paymentStatus">>
+): number {
+  return orders.filter((o) => !isExpiredUnpaidOrder(o)).length;
+}

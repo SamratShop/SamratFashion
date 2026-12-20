@@ -8,6 +8,7 @@ import {
   getOrderStatusBadges,
   getCustomerOrderPresentation,
   isExpiredUnpaidOrder,
+  countActiveCustomerOrders,
   ORDER_STATUS_TONE_CLASSES,
   type OrderDisplayStatusKey,
 } from "@/lib/orderStatus";
@@ -369,7 +370,7 @@ export function OrdersClient() {
   };
 
   const activeOrderCount = useMemo(
-    () => orders.filter((o) => !isExpiredUnpaidOrder(o)).length,
+    () => countActiveCustomerOrders(orders),
     [orders]
   );
 

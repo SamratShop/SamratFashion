@@ -141,6 +141,38 @@ export default function AdminSystemHealthPage() {
     };
   };
 
+  if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -184,7 +216,39 @@ export default function AdminSystemHealthPage() {
           const usedMb = data?.databaseDetails?.storageSizeMb ?? data?.databaseDetails?.dataSizeMb;
           const limitMb = data?.databaseDetails?.limitMb ?? 512;
           const pct = usedMb != null ? Math.min(100, Math.round((usedMb / limitMb) * 100)) : null;
-          return (
+          if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
             <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
               <div className="flex justify-between items-start gap-2">
                 <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
@@ -241,7 +305,39 @@ export default function AdminSystemHealthPage() {
           const Icon = badge.icon;
           const settled = data?.paymentProvider?.latestSettlementRupees;
           const captured = data?.paymentProvider?.capturedTotalRupees;
-          return (
+          if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
             <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
               <div className="flex justify-between items-start gap-2">
                 <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
@@ -276,7 +372,39 @@ export default function AdminSystemHealthPage() {
           const badge = getServiceBadge(data?.logisticsProvider?.status);
           const Icon = badge.icon;
           const wallet = data?.logisticsProvider?.walletBalanceRupees;
-          return (
+          if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
             <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
               <div className="flex justify-between items-start gap-2">
                 <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
@@ -310,7 +438,39 @@ export default function AdminSystemHealthPage() {
           const badge = getServiceBadge(data?.emailProvider?.status);
           const Icon = badge.icon;
           const credits = data?.emailProvider?.remainingCredits;
-          return (
+          if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
             <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
               <div className="flex justify-between items-start gap-2">
                 <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
@@ -354,7 +514,39 @@ export default function AdminSystemHealthPage() {
           const storageUsed = data?.mediaProvider?.storageUsedMb;
           const creditsUsed = data?.mediaProvider?.creditsUsed;
           const creditsLimit = data?.mediaProvider?.creditsLimit;
-          return (
+          if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
             <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between min-h-[11.5rem] gap-3">
               <div className="flex justify-between items-start gap-2">
                 <div className="p-2 rounded-lg bg-surface-container-low border border-outline-variant/40">
@@ -402,7 +594,39 @@ export default function AdminSystemHealthPage() {
         const attemptsPending = reconSummary?.attempts?.pending ?? paymentHealth?.attempts?.pending ?? 0;
         const attemptsFailed = reconSummary?.attempts?.failed ?? paymentHealth?.attempts?.failed ?? 0;
 
-        return (
+        if (loading && !data && !services) {
+    return (
+      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading system health">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/20 pb-4">
+          <div className="space-y-2">
+            <div className="h-8 w-72 bg-surface-container rounded" />
+            <div className="h-4 w-96 max-w-full bg-surface-container-low rounded" />
+          </div>
+          <div className="h-10 w-44 bg-surface-container rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/30 rounded-xl p-5 min-h-[11.5rem] flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div className="w-8 h-8 rounded-lg bg-surface-container" />
+                <div className="w-24 h-5 rounded-full bg-surface-container" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-32 bg-surface-container rounded" />
+                <div className="h-3 w-24 bg-surface-container-low rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+          <div className="bg-surface border border-outline-variant rounded-xl p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
             {/* Payment Reconciliation Health */}
             <div className={`bg-surface border rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5 ${
@@ -498,11 +722,13 @@ export default function AdminSystemHealthPage() {
                   <div className="flex justify-between items-center">
                     <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">DATABASE</span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                      services?.database?.connected
+                      loading && !services
+                        ? "bg-neutral-100 text-neutral-600 border border-neutral-200"
+                        : services?.database?.connected
                         ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                         : "bg-red-50 text-red-700 border border-red-200"
                     }`}>
-                      {services?.database?.connected ? "CONNECTED" : "DISCONNECTED"}
+                      {loading && !services ? "CHECKING..." : services?.database?.connected ? "CONNECTED" : "DISCONNECTED"}
                     </span>
                   </div>
                   <span className="text-[11px] text-on-surface-variant truncate">MongoDB core replica</span>
@@ -512,11 +738,13 @@ export default function AdminSystemHealthPage() {
                   <div className="flex justify-between items-center">
                     <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">RAZORPAY GATEWAY</span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                      services?.razorpay?.configured
+                      loading && !services
+                        ? "bg-neutral-100 text-neutral-600 border border-neutral-200"
+                        : services?.razorpay?.configured
                         ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                         : "bg-amber-50 text-amber-700 border border-amber-200"
                     }`}>
-                      {services?.razorpay?.configured ? "CONFIGURED" : "MISSING KEY"}
+                      {loading && !services ? "CHECKING..." : services?.razorpay?.configured ? "CONFIGURED" : "MISSING KEY"}
                     </span>
                   </div>
                   <span className="text-[11px] text-on-surface-variant truncate">
@@ -530,15 +758,19 @@ export default function AdminSystemHealthPage() {
                       EMAIL ({services?.email?.provider || "BREVO"})
                     </span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                      services?.email?.recentFailures
+                      loading && !services
+                        ? "bg-neutral-100 text-neutral-600 border border-neutral-200"
+                        : services?.email?.recentFailures
                         ? "bg-red-50 text-red-700 border border-red-200"
                         : services?.email?.configured
                           ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                           : "bg-amber-50 text-amber-700 border border-amber-200"
                     }`}>
-                      {services?.email?.recentFailures
-                        ? "SENDS FAILING"
-                        : services?.email?.configured ? "ACTIVE" : "UNCONFIGURED"}
+                      {loading && !services
+                        ? "CHECKING..."
+                        : services?.email?.recentFailures
+                          ? "SENDS FAILING"
+                          : services?.email?.configured ? "ACTIVE" : "UNCONFIGURED"}
                     </span>
                   </div>
                   <span className="text-[11px] text-on-surface-variant truncate">
@@ -550,11 +782,13 @@ export default function AdminSystemHealthPage() {
                   <div className="flex justify-between items-center">
                     <span className="font-label-caps font-bold text-on-surface-variant text-[10px]">RECOVERY SCHEDULER</span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                      services?.recoveryScheduler?.running
+                      loading && !services
+                        ? "bg-neutral-100 text-neutral-600 border border-neutral-200"
+                        : services?.recoveryScheduler?.running
                         ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                         : "bg-neutral-100 text-neutral-600 border border-neutral-300"
                     }`}>
-                      {services?.recoveryScheduler?.running ? "RUNNING" : "NOT RUNNING"}
+                      {loading && !services ? "CHECKING..." : services?.recoveryScheduler?.running ? "RUNNING" : "NOT RUNNING"}
                     </span>
                   </div>
                   <span className="text-[11px] text-on-surface-variant truncate">

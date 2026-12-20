@@ -18,6 +18,12 @@ import {
 } from "@/lib/trackingHistory";
 import { isOrderArchivable } from "@/lib/orderArchive";
 import { buildAdminOrderWhatsAppMessage, type WhatsAppOrderItem } from "@/lib/whatsappOrderMessage";
+import {
+  buildAdminOrderTimelineStages,
+  shouldShowInitiateReturn,
+  getAdminOrderFinancialDisplay,
+  getWarehouseCompletionLabel,
+} from "@/lib/adminOrderDetailUtils";
 import { fetchAdminPermissions, can, canManage, type AdminPermissionsData } from "@/lib/adminPermissions";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -1273,24 +1279,13 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
     }
   };
 
-  // Order Lifecycle Timeline Stage helper
-  const getTimelineStages = () => {
-    const isPaid = order.paymentStatus === 'PAID';
-    const isConfirmed = ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status);
-    const isShipped = ['SHIPPED', 'DELIVERED'].includes(order.status);
-    const isDelivered = order.status === 'DELIVERED';
-    const isCancelled = order.status === 'CANCELLED';
-
-    return [
-      { id: 'placed', label: 'Order Placed', date: order.createdAt, status: 'complete' },
-      { id: 'payment', label: 'Payment Received', date: isPaid ? (payment?.updatedAt || order.updatedAt) : null, status: isPaid ? 'complete' : isCancelled ? 'failed' : 'pending' },
-      { id: 'confirmed', label: 'Order Confirmed', date: isConfirmed ? order.updatedAt : null, status: isConfirmed ? 'complete' : isCancelled ? 'failed' : 'pending' },
-      { id: 'shipped', label: 'Order Shipped', date: isShipped ? (shipment?.shippedAt || order.updatedAt) : null, status: isShipped ? 'complete' : isCancelled ? 'failed' : 'pending' },
-      { id: 'delivered', label: 'Order Delivered', date: isDelivered ? (shipment?.deliveredAt || order.updatedAt) : null, status: isDelivered ? 'complete' : isCancelled ? 'failed' : 'pending' },
-    ];
-  };
-
-  const timelineStages = getTimelineStages();
+  const timelineStages = buildAdminOrderTimelineStages({
+    order,
+    payment,
+    shipment,
+    fulfillment,
+    refunds,
+  });
 
   const shipmentProviderIsIntegrated = Boolean(shipment && shipment.provider !== "manual");
   const canSchedulePickup = Boolean(
@@ -1521,7 +1516,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
 
           {/* Sensitive / Destructive Actions (Grouped & Visually Distinct) */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {order.status === 'DELIVERED' && canManageReturnsAction && (
+            {shouldShowInitiateReturn({ order, returns: data.returns, canManageReturnsAction }) && (
               <button
                 type="button"
                 onClick={handleOpenInitiateReturn}
@@ -1821,7 +1816,7 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                 {['READY_TO_SHIP', 'HANDED_OVER'].includes(fulfillment.status) && (
                   <span className="text-xs text-on-surface-variant flex items-center gap-1.5 font-medium">
                     <span className="material-symbols-outlined text-green-600 text-[18px]">check_circle</span>
-                    <span>Fulfillment Complete ({formatStatusLabel(fulfillment.status)})</span>
+                    <span>{getWarehouseCompletionLabel({ fulfillmentStatus: fulfillment.status, orderStatus: order.status })}</span>
                   </span>
                 )}
 
@@ -2603,6 +2598,8 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
               badgeClass = getStatusBadgeClass("PAID");
             }
 
+            const fin = getAdminOrderFinancialDisplay(order);
+
             return (
               <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/20 overflow-hidden shadow-xs">
                 <div className="p-4 border-b border-outline-variant/20 bg-surface-bright flex justify-between items-center">
@@ -2615,22 +2612,22 @@ export default function AdminOrderDetail({ params }: { params: Promise<{ id: str
                   <div className="space-y-3 font-body-sm text-body-sm text-on-surface">
                     <div className="flex justify-between">
                       <span className="text-on-surface-variant">Subtotal</span>
-                      <span>₹{order.subtotal.toLocaleString('en-IN')}</span>
+                      <span className="tabular-nums">₹{fin.subtotal.toLocaleString('en-IN')}</span>
                     </div>
-                    {order.discount > 0 && (
+                    {fin.discount > 0 && (
                       <div className="flex justify-between text-secondary">
                         <span>Discount</span>
-                        <span>-₹{order.discount.toLocaleString('en-IN')}</span>
+                        <span className="tabular-nums">-₹{fin.discount.toLocaleString('en-IN')}</span>
                       </div>
                     )}
                     <div className="flex justify-between">
                       <span className="text-on-surface-variant">Shipping</span>
-                      <span>₹{order.shipping.toLocaleString('en-IN')}</span>
+                      <span className="tabular-nums">₹{fin.shipping.toLocaleString('en-IN')}</span>
                     </div>
                     <div className="h-px bg-outline-variant/20 my-2"></div>
                     <div className="flex justify-between items-center pt-2">
                       <span className="font-headline-sm text-[16px]">Grand Total</span>
-                      <span className="font-price-lg text-[24px]">₹{order.total.toLocaleString('en-IN')}</span>
+                      <span className="font-price-lg text-[24px] tabular-nums">₹{fin.total.toLocaleString('en-IN')}</span>
                     </div>
 
                     {/* Payment Diagnostics Details */}

@@ -484,14 +484,35 @@ export const getDashboardMetrics = async (req: AuthRequest, res: Response) => {
           $group: {
             _id: null,
             totalOrders: { $sum: 1 },
-            pendingOrders: { $sum: { $cond: [{ $eq: ["$status", "PENDING"] }, 1, 0] } },
+            pendingOrders: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $eq: ["$status", "PENDING"] }, { $ne: ["$paymentStatus", "FAILED"] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
             confirmedOrders: { $sum: { $cond: [{ $eq: ["$status", "CONFIRMED"] }, 1, 0] } },
             processingOrders: { $sum: { $cond: [{ $eq: ["$status", "PROCESSING"] }, 1, 0] } },
             shippedOrders: { $sum: { $cond: [{ $eq: ["$status", "SHIPPED"] }, 1, 0] } },
             deliveredOrders: { $sum: { $cond: [{ $eq: ["$status", "DELIVERED"] }, 1, 0] } },
             cancelledOrders: { $sum: { $cond: [{ $eq: ["$status", "CANCELLED"] }, 1, 0] } },
             paidOrders: { $sum: { $cond: [{ $eq: ["$paymentStatus", "PAID"] }, 1, 0] } },
-            failedPayments: { $sum: { $cond: [{ $eq: ["$paymentStatus", "FAILED"] }, 1, 0] } },
+            failedPayments: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $eq: ["$status", "EXPIRED"] },
+                      { $and: [{ $eq: ["$status", "PENDING"] }, { $eq: ["$paymentStatus", "FAILED"] }] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
             revenue: { $sum: { $cond: [{ $eq: ["$paymentStatus", "PAID"] }, "$total", 0] } },
           },
         },
@@ -1097,7 +1118,15 @@ export const getDashboardSalesByRange = async (req: AuthRequest, res: Response) 
           $group: {
             _id: null,
             totalOrders: { $sum: 1 },
-            pendingOrders: { $sum: { $cond: [{ $eq: ['$status', 'PENDING'] }, 1, 0] } },
+            pendingOrders: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $eq: ['$status', 'PENDING'] }, { $ne: ['$paymentStatus', 'FAILED'] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
             confirmedOrders: { $sum: { $cond: [{ $eq: ['$status', 'CONFIRMED'] }, 1, 0] } },
             processingOrders: { $sum: { $cond: [{ $eq: ['$status', 'PROCESSING'] }, 1, 0] } },
             shippedOrders: { $sum: { $cond: [{ $eq: ['$status', 'SHIPPED'] }, 1, 0] } },
@@ -1105,7 +1134,20 @@ export const getDashboardSalesByRange = async (req: AuthRequest, res: Response) 
             cancelledOrders: { $sum: { $cond: [{ $eq: ['$status', 'CANCELLED'] }, 1, 0] } },
             paidOrders: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, 1, 0] } },
             paidRevenue: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, '$total', 0] } },
-            failedPayments: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'FAILED'] }, 1, 0] } },
+            failedPayments: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $eq: ['$status', 'EXPIRED'] },
+                      { $and: [{ $eq: ['$status', 'PENDING'] }, { $eq: ['$paymentStatus', 'FAILED'] }] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
           },
         },
       ]),
@@ -1905,7 +1947,7 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
     const { CreditNote } = await import('../models/CreditNote');
     const { resolveCanonicalPaymentDisplay } = await import('../services/payment/paymentDisplayHelper');
 
-    const [payment, paymentAttempts, refunds, invoiceDoc, creditNotes] = await Promise.all([
+    const [payment, paymentAttempts, refunds, invoiceDoc, creditNotes, returnsList] = await Promise.all([
       Payment.findOne({ orderId: id }),
       PaymentAttempt.find({ orderId: id }),
       Refund.find({ orderId: id }).sort({ createdAt: -1 }),
@@ -1913,6 +1955,10 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
       CreditNote.find({ orderId: id, status: { $ne: 'VOID' } })
         .select('creditNoteNumber documentType issuedAt totalRefundAmount taxRefunded gstAdjustmentEligible refundId')
         .sort({ issuedAt: -1 })
+        .lean(),
+      ReturnRequest.find({ orderId: id })
+        .select('_id status requestType refundStatus items')
+        .sort({ createdAt: -1 })
         .lean(),
     ]);
 
@@ -1974,6 +2020,7 @@ export const getOrderById = async (req: AuthRequest, res: Response) => {
         refunds,
         invoice: invoiceDoc || null,
         creditNotes: creditNotes || [],
+        returns: returnsList || [],
       }
     });
   } catch (error: any) {
