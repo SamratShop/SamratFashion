@@ -723,7 +723,7 @@ export function CheckoutClient() {
                 {serviceability.serviceable ? (
                   <>
                     <strong className="block font-bold">
-                      Standard Express Delivery ({serviceability.estimatedDays ? `${serviceability.estimatedDays} Business Days` : STORE_DELIVERY_ESTIMATE})
+                      Standard Express Delivery ({STORE_DELIVERY_ESTIMATE})
                     </strong>
                     <span>Prepaid online payments supported via Razorpay (UPI, Cards, NetBanking &amp; Wallets).</span>
                   </>

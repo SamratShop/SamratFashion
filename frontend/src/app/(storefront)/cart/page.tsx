@@ -252,11 +252,17 @@ export default function CartPage() {
                         </div>
                       ))
                     ) : (
-                      <p className="flex flex-wrap items-center gap-x-2">
-                        {item.variantDetails?.color && <span>Color: {item.variantDetails.color}</span>}
-                        {item.variantDetails?.color && item.variantDetails?.size && <span aria-hidden="true" className="text-outline-variant">·</span>}
-                        {item.variantDetails?.size && <span>Size: {item.variantDetails.size}</span>}
-                      </p>
+                      (item.variantDetails?.color || item.variantDetails?.size || (!item.isAvailable && item.variantDetails?.sku)) && (
+                        <p className="flex flex-wrap items-center gap-x-2">
+                          {[
+                            item.variantDetails?.color ? `Color: ${item.variantDetails.color}` : null,
+                            item.variantDetails?.size ? `Size: ${item.variantDetails.size}` : null,
+                            !item.isAvailable && item.variantDetails?.sku ? `SKU: ${item.variantDetails.sku}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )
                     )}
                     {!item.isAvailable && (
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">

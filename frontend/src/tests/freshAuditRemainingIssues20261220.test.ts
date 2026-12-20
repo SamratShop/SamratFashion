@@ -124,3 +124,32 @@ test("Fix 5 & 6: Product-specific FAQs, S-2XL size range, no unverifiable fabric
   assert.ok(footerSrc.includes("VIRASAT CLUB. ALL RIGHTS RESERVED."));
   assert.ok(!footerSrc.includes('{"© "}{new Date().getFullYear()}{" VIRASAT CLUB'));
 });
+
+test("Corrections 1-3: Cart SKU/empty-label guard, consistent Checkout delivery title, and distinct customer labels", () => {
+  const cartSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/app/(storefront)/cart/page.tsx"),
+    "utf8"
+  );
+  assert.ok(cartSrc.includes("SKU: ${item.variantDetails.sku}"));
+  assert.ok(cartSrc.includes("item.variantDetails?.color || item.variantDetails?.size"));
+
+  const checkoutSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/checkout/CheckoutClient.tsx"),
+    "utf8"
+  );
+  assert.ok(checkoutSrc.includes("Standard Express Delivery ({STORE_DELIVERY_ESTIMATE})"));
+  assert.ok(!checkoutSrc.includes("serviceability.estimatedDays ?"));
+
+  const adminDashSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/app/(admin)/admin/page.tsx"),
+    "utf8"
+  );
+  assert.ok(adminDashSrc.includes("Registered Customers"));
+  assert.ok(adminDashSrc.includes("Customer-role accounts"));
+
+  const adminCustSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/app/(admin)/admin/customers/page.tsx"),
+    "utf8"
+  );
+  assert.ok(adminCustSrc.includes("Customers (incl. order-placing accounts)"));
+});
