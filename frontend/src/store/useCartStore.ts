@@ -24,6 +24,8 @@ export interface CartItem {
   unitPrice: number;
   lineTotal: number;
   isAvailable: boolean;
+  unavailableReason?: "PRODUCT_UNAVAILABLE" | "VARIANT_DELETED" | "OUT_OF_STOCK" | "INSUFFICIENT_STOCK" | string;
+  unavailableMessage?: string;
 
   // Custom design fields
   isCustomized?: boolean;

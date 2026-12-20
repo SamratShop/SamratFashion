@@ -23,7 +23,11 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { CategoryItem, getActiveCategories, filterStorefrontCategories } from "@/lib/catalog";
 import { api } from "@/lib/api";
 import { useStoreSettings } from "@/lib/useStoreSettings";
-import { formatFreeShippingRule } from "@/lib/storeSettingsDefaults";
+import {
+  formatFreeShippingRule,
+  STORE_DISPATCH_PROMISE,
+  STORE_STUDIO_LOCATION_SHORT,
+} from "@/lib/storeSettingsDefaults";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { m, AnimatePresence } from "motion/react";
 import { FLY_LANDED_EVENT, type FlyLandedDetail } from "@/components/catalog/FlyToTarget";
@@ -45,7 +49,11 @@ export function Navbar({
   useEffect(() => setMounted(true), []);
 
   const isGuest = mounted && !authLoading && !isAuthenticated;
-  const cartCount = mounted && isAuthenticated ? cartItems.reduce((acc, item) => acc + item.quantity, 0) : 0;
+  const cartCount = mounted && isAuthenticated
+    ? cartItems
+        .filter((item) => item.isAvailable !== false)
+        .reduce((acc, item) => acc + item.quantity, 0)
+    : 0;
   const wishlistCount = mounted && isAuthenticated ? wishlistItems.length : 0;
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -241,7 +249,7 @@ export function Navbar({
       {/* Announcement Bar */}
       <div className="bg-on-surface text-surface-dim py-2 px-4 text-center font-sans text-xs tracking-[0.08em] uppercase border-b border-on-secondary-fixed-variant/60">
         <div className="max-w-container-max mx-auto flex justify-between items-center px-margin-mobile md:px-margin-desktop">
-          <span className="hidden md:inline text-secondary-fixed-dim">RAEBARELI, LUCKNOW // IN</span>
+          <span className="hidden md:inline text-secondary-fixed-dim">{STORE_STUDIO_LOCATION_SHORT}</span>
           {announcementBanner ? (
             <Link
               href={announcementBanner.ctaUrl || "/offers"}
@@ -264,7 +272,7 @@ export function Navbar({
               <span className="whitespace-nowrap">PAN-INDIA EXPRESS DISPATCH</span>
             </span>
           )}
-          <span className="hidden md:inline text-secondary-fixed-dim">DISPATCH IN 24–48 HRS</span>
+          <span className="hidden md:inline text-secondary-fixed-dim">{STORE_DISPATCH_PROMISE.toUpperCase()}</span>
         </div>
       </div>
 

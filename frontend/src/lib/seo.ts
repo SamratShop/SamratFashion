@@ -1,4 +1,9 @@
 import { translateCloudinaryUrlToR2 } from "./imageUtils.ts";
+import {
+  STORE_DELIVERY_ESTIMATE,
+  STORE_DISPATCH_PROMISE,
+  STORE_STUDIO_LOCATION,
+} from "./storeSettingsDefaults.ts";
 
 export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") || "https://virasatclub.com";
@@ -17,7 +22,7 @@ export const SITE_CONFIG = {
   email: "support@virasatclub.com",
   geo: {
     region: "IN-UP",
-    placename: "Raebareli, Lucknow, Uttar Pradesh, India",
+    placename: STORE_STUDIO_LOCATION,
     latitude: 26.2345,
     longitude: 81.2409,
     position: "26.2345;81.2409",
@@ -650,7 +655,7 @@ export function getCategoryFaqs(categorySlug?: string): Array<{ q: string; a: st
       },
       {
         q: "How long does shipping take and what is the return policy?",
-        a: "All orders are dispatched within 24–48 hours with free express shipping across India on orders above ₹399. Virasat Club provides 7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a 'Size Exchange & Returns' support ticket and our team will arrange a manual exchange.",
+        a: `${STORE_DISPATCH_PROMISE} with free express shipping across India on orders above ₹399 (estimated delivery: ${STORE_DELIVERY_ESTIMATE}). Virasat Club provides 7-day easy returns for unworn, unwashed garments with original tags intact. Submit a return from My Orders; after pickup and quality check the refund is credited within 5–7 business days and you can re-order the right size. For a direct size swap without re-ordering, raise a 'Size Exchange & Returns' support ticket and our team will arrange a manual exchange.`,
       },
     ];
   }
@@ -794,23 +799,14 @@ export function getProductFaqs(product?: {
     )
   );
   const sizeText = sizes.length > 0 ? ` (sizes ${sizes.join(", ")})` : "";
-  const descriptor = `${product?.slug || ""} ${product?.name || ""} ${
-    typeof product?.category === "string" ? product.category : product?.category?.slug || product?.category?.name || ""
-  }`.toLowerCase();
-  const isSafari = /safari|modi|utility/.test(descriptor);
-  const isNehru = !isSafari && /nehru|coti/.test(descriptor);
-  const isWaistcoat = !isSafari && !isNehru && /waistcoat/.test(descriptor);
   const categoryLabel =
     typeof product?.category === "object" ? product?.category?.name?.trim() : typeof product?.category === "string" ? product.category.trim() : "";
-  const garmentLabel = isSafari
-    ? "Safari jacket"
-    : isNehru
-      ? "Nehru jacket"
-      : isWaistcoat
-        ? "waistcoat"
-        : categoryLabel
-          ? categoryLabel.toLowerCase().replace(/s$/, "")
-          : "garment";
+  const productName = (product?.name || "").trim();
+  const garmentLabel = productName
+    ? productName
+    : categoryLabel
+      ? categoryLabel.toLowerCase().replace(/s$/, "")
+      : "garment";
 
   return [
     {
@@ -823,7 +819,7 @@ export function getProductFaqs(product?: {
     },
     {
       q: "How long does delivery take, and is shipping free?",
-      a: "Orders are dispatched within 24–48 hours. Free express shipping on orders ₹399 and above; orders below that carry a flat ₹45 shipping fee. Metro delivery takes about 3–5 business days, non-metro 4–7 business days.",
+      a: `${STORE_DISPATCH_PROMISE}. Free express shipping on orders ₹399 and above; orders below that carry a flat ₹45 shipping fee. Estimated delivery: ${STORE_DELIVERY_ESTIMATE}.`,
     },
     {
       q: "What payment methods do you accept?",

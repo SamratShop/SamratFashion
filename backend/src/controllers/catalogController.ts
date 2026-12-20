@@ -286,7 +286,8 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
       }
     }
 
-    // Category filter
+    // Category filter (also capture validActiveCategoryIds for facet counts)
+    const validActiveCategoryIds = await getCachedValidActiveCategoryIds();
     if (query.category) {
       const trimmedCat = query.category.trim();
       const category = await Category.findOne({
@@ -318,7 +319,6 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
       }
     } else {
       // General catalog: only include products from active categories
-      const validActiveCategoryIds = await getCachedValidActiveCategoryIds();
       filter.categoryId = { $in: validActiveCategoryIds };
     }
 
@@ -356,7 +356,14 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
     if (query.sort === "-createdAt" || query.sort === "newest") sortOption = { createdAt: -1 };
     if (query.sort === "-averageRating") sortOption = { averageRating: -1 };
 
-    const [products, total] = await Promise.all([
+    const categoryFacetFilter: Record<string, unknown> = {
+      ...filter,
+      categoryId: { $in: validActiveCategoryIds },
+    };
+    const themeFacetFilter: Record<string, unknown> = { ...filter };
+    delete themeFacetFilter.themeIds;
+
+    const [products, total, categoryFacetAgg, themeFacetAgg] = await Promise.all([
       Product.find(filter)
         .select("-variants.sku -variants.reorderThreshold -variants.warehouseLocation -variants.recentTxIds -variants.pendingTxIds -variants.gstTaxConfig -gstTaxConfig -primaryTaxCategoryId")
         .sort(sortOption)
@@ -365,9 +372,27 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
         .populate("categoryId", "name slug")
         .populate("themeIds", "name slug")
         .lean(),
-      Product.countDocuments(filter)
+      Product.countDocuments(filter),
+      Product.aggregate([
+        { $match: categoryFacetFilter },
+        { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+      ]),
+      Product.aggregate([
+        { $match: themeFacetFilter },
+        { $unwind: "$themeIds" },
+        { $group: { _id: "$themeIds", count: { $sum: 1 } } },
+      ]),
     ]);
     setCacheHeaders(res, "public, max-age=30, s-maxage=30, stale-while-revalidate=120");
+
+    const categoryFacets: Record<string, number> = {};
+    for (const row of categoryFacetAgg as Array<{ _id?: unknown; count?: number }>) {
+      if (row._id) categoryFacets[String(row._id)] = Number(row.count || 0);
+    }
+    const themeFacets: Record<string, number> = {};
+    for (const row of themeFacetAgg as Array<{ _id?: unknown; count?: number }>) {
+      if (row._id) themeFacets[String(row._id)] = Number(row.count || 0);
+    }
 
     const responseData = {
       items: products.map((p) => sanitizePublicProduct(p as Record<string, any>)),
@@ -376,7 +401,11 @@ export const getProducts = async (req: Request, res: Response, next: NextFunctio
       total,
       totalPages: Math.ceil(total / limit),
       hasNext: page * limit < total,
-      hasPrevious: page > 1
+      hasPrevious: page > 1,
+      facets: {
+        categories: categoryFacets,
+        themes: themeFacets,
+      },
     };
 
     setInCache(cacheKey, responseData, 30000);

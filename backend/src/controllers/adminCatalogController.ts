@@ -239,19 +239,22 @@ export const updateCategory = async (req: AuthRequest, res: Response, next: Next
       ["name", "slug", "status", "displayOrder", "parentCategory", "description"]
     );
 
-    await AuditLog.create({
-      actorId: req.user!.id,
-      actorRole: req.user!.role,
-      action: "ADMIN_CATEGORY_UPDATED",
-      entityType: "CATEGORY",
-      entityId: category._id,
-      metadata: {
-        name: category.name,
-        slug: category.slug,
-        changedFields: Object.keys(categoryChanges),
-        changes: categoryChanges,
-      },
-    });
+    const changedCategoryFields = Object.keys(categoryChanges);
+    if (changedCategoryFields.length > 0) {
+      await AuditLog.create({
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        action: "ADMIN_CATEGORY_UPDATED",
+        entityType: "CATEGORY",
+        entityId: category._id,
+        metadata: {
+          name: category.name,
+          slug: category.slug,
+          changedFields: changedCategoryFields,
+          changes: categoryChanges,
+        },
+      });
+    }
     invalidateCatalogCache();
 
     res.status(200).json({ success: true, data: category });
@@ -417,19 +420,22 @@ export const updateTheme = async (req: AuthRequest, res: Response, next: NextFun
       ["name", "slug", "status", "description"]
     );
 
-    await AuditLog.create({
-      actorId: req.user!.id,
-      actorRole: req.user!.role,
-      action: "ADMIN_THEME_UPDATED",
-      entityType: "THEME",
-      entityId: theme._id,
-      metadata: {
-        name: theme.name,
-        slug: theme.slug,
-        changedFields: Object.keys(themeChanges),
-        changes: themeChanges,
-      },
-    });
+    const changedThemeFields = Object.keys(themeChanges);
+    if (changedThemeFields.length > 0) {
+      await AuditLog.create({
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        action: "ADMIN_THEME_UPDATED",
+        entityType: "THEME",
+        entityId: theme._id,
+        metadata: {
+          name: theme.name,
+          slug: theme.slug,
+          changedFields: changedThemeFields,
+          changes: themeChanges,
+        },
+      });
+    }
     invalidateCatalogCache();
 
     res.status(200).json({ success: true, data: theme });
@@ -741,19 +747,22 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
       productChanges.totalStock = { before: prevTotalStock, after: nextTotalStock };
     }
 
-    await AuditLog.create({
-      actorId: req.user!.id,
-      actorRole: req.user!.role,
-      action: "ADMIN_PRODUCT_UPDATED",
-      entityType: "PRODUCT",
-      entityId: product._id,
-      metadata: {
-        name: product.name,
-        slug: product.slug,
-        changedFields: Object.keys(productChanges),
-        changes: productChanges,
-      },
-    });
+    const changedProductFields = Object.keys(productChanges);
+    if (changedProductFields.length > 0) {
+      await AuditLog.create({
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        action: "ADMIN_PRODUCT_UPDATED",
+        entityType: "PRODUCT",
+        entityId: product._id,
+        metadata: {
+          name: product.name,
+          slug: product.slug,
+          changedFields: changedProductFields,
+          changes: productChanges,
+        },
+      });
+    }
     invalidateCatalogCache();
     void triggerFrontendRevalidation(product.slug);
 

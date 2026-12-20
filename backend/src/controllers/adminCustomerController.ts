@@ -75,12 +75,30 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
 
     if (status) query.status = status;
 
-    // Default to CUSTOMER if role filter is missing, unless explicitly requesting ADMIN/SUPER_ADMIN
+    // Default to CUSTOMER + any user (e.g. ADMIN/SUPER_ADMIN) who has placed at least one order,
+    // so customer totals reconcile with dashboard Paid Sales & Paid Orders.
+    let baseScopeQuery: Record<string, unknown>;
     if (role) {
-      query.role = role;
+      baseScopeQuery = { role };
     } else {
-      query.role = UserRole.CUSTOMER;
+      const buyerIds = await Order.distinct('userId');
+      baseScopeQuery =
+        buyerIds.length > 0
+          ? { $or: [{ role: UserRole.CUSTOMER }, { _id: { $in: buyerIds } }] }
+          : { role: UserRole.CUSTOMER };
     }
+
+    const andConditions: Record<string, unknown>[] = [baseScopeQuery];
+    if (query.$or) {
+      andConditions.push({ $or: query.$or });
+      delete query.$or;
+    }
+    if (status) {
+      andConditions.push({ status });
+      delete query.status;
+    }
+    const finalQuery: Record<string, unknown> =
+      andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
     const sortField = (req.query.sortField as string) || 'createdAt';
     const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
@@ -91,15 +109,15 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
     const sortSpec: Record<string, 1 | -1> = { [finalSortField]: sortOrder, _id: sortOrder };
 
     const [customers, total, summaryAgg] = await Promise.all([
-      User.find(query)
+      User.find(finalQuery)
         .select('-passwordHash') // NEVER return passwordHash
         .sort(sortSpec)
         .skip(skip)
         .limit(limit)
         .lean(),
-      User.countDocuments(query),
+      User.countDocuments(finalQuery),
       User.aggregate([
-        { $match: { role: UserRole.CUSTOMER } },
+        { $match: baseScopeQuery },
         {
           $facet: {
             total: [{ $count: "count" }],
@@ -119,7 +137,7 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
       disabled: firstFacet?.disabled?.[0]?.count || 0,
     };
 
-    // Enhance with order stats safely via aggregation
+    // Enhance with order stats safely via aggregation (paidOrders/paidAmount match dashboard definitions)
     const customerIds = customers.map((c) => c._id);
     const orderStats = customerIds.length > 0
       ? await Order.aggregate([
@@ -128,6 +146,11 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
             $group: {
               _id: '$userId',
               totalOrders: { $sum: 1 },
+              paidOrders: {
+                $sum: {
+                  $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, 1, 0]
+                }
+              },
               paidAmount: {
                 $sum: {
                   $cond: [{ $eq: ['$paymentStatus', 'PAID'] }, '$total', 0]
@@ -141,10 +164,11 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
     const statsMap = new Map(orderStats.map((stat) => [stat._id.toString(), stat]));
 
     const items = customers.map((c) => {
-      const stats = statsMap.get(c._id.toString()) || { totalOrders: 0, paidAmount: 0 };
+      const stats = statsMap.get(c._id.toString()) || { totalOrders: 0, paidOrders: 0, paidAmount: 0 };
       return {
         ...c,
         orderCount: stats.totalOrders,
+        paidOrderCount: stats.paidOrders,
         totalPaidAmount: stats.paidAmount
       };
     });

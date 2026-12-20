@@ -8,6 +8,19 @@ import { applyCouponSchema } from "../utils/couponValidation";
 import { PricingService } from "../services/pricingService";
 import { calculateShipping, getStoreSettings } from "../services/storeSettingsService";
 
+const resolveVariantDisplayImage = (product: any, variant: any): string | undefined => {
+  if (variant?.images && variant.images.length > 0) {
+    return variant.images[0];
+  }
+  if (variant?.color && Array.isArray(product?.variants)) {
+    const sameColor = product.variants.find(
+      (v: any) => v.color === variant.color && Array.isArray(v.images) && v.images.length > 0
+    );
+    if (sameColor) return sameColor.images[0];
+  }
+  return Array.isArray(product?.images) ? product.images[0] : undefined;
+};
+
 const getCalculatedCart = async (userId: string) => {
   let cart = await Cart.findOne({ userId });
   if (!cart) {
@@ -27,10 +40,139 @@ const getCalculatedCart = async (userId: string) => {
   for (let i = 0; i < cart.items.length; i++) {
     const item: any = cart.items[i];
     const product = item.productId;
+    const rawItemObj = typeof item.toObject === "function" ? item.toObject() : { ...item };
 
     if (!product || product.status !== ProductStatus.ACTIVE) {
       allItemsFreeDelivery = false;
-      itemsWithPrices.push({ ...item.toObject(), isAvailable: false, unitPrice: 0, lineTotal: 0 });
+      itemsWithPrices.push({
+        ...rawItemObj,
+        productId: product
+          ? {
+              _id: product._id,
+              name: product.name,
+              slug: product.slug,
+              images: product.images || [],
+              basePrice: product.basePrice || 0,
+            }
+          : {
+              _id: String(rawItemObj.productId || ""),
+              name: "Unavailable Product",
+              slug: "",
+              images: [],
+              basePrice: 0,
+            },
+        variantDetails: {
+          size: rawItemObj.variantDetails?.size || "",
+          color: rawItemObj.variantDetails?.color || "",
+          hexCode: rawItemObj.variantDetails?.hexCode || "",
+          sku: rawItemObj.variantDetails?.sku || "",
+          stock: 0,
+          image: Array.isArray(product?.images) ? product.images[0] : rawItemObj.variantDetails?.image,
+        },
+        isAvailable: false,
+        unavailableReason: "PRODUCT_UNAVAILABLE",
+        unavailableMessage: "This item is no longer available",
+        unitPrice: 0,
+        lineTotal: 0,
+      });
+      continue;
+    }
+
+    const variant = Array.isArray(product.variants)
+      ? product.variants.find((v: any) => v._id.toString() === item.variantId.toString())
+      : undefined;
+
+    if (!variant) {
+      allItemsFreeDelivery = false;
+      itemsWithPrices.push({
+        ...rawItemObj,
+        productId: {
+          _id: product._id,
+          name: product.name,
+          slug: product.slug,
+          images: product.images || [],
+          basePrice: product.basePrice,
+          categoryId: product.categoryId,
+          themeIds: product.themeIds,
+        },
+        variantDetails: {
+          size: rawItemObj.variantDetails?.size || "",
+          color: rawItemObj.variantDetails?.color || "",
+          hexCode: rawItemObj.variantDetails?.hexCode || "",
+          sku: rawItemObj.variantDetails?.sku || "",
+          stock: 0,
+          image: Array.isArray(product.images) ? product.images[0] : undefined,
+        },
+        isAvailable: false,
+        unavailableReason: "VARIANT_DELETED",
+        unavailableMessage: "This item is no longer available — please choose another option",
+        unitPrice: 0,
+        lineTotal: 0,
+      });
+      continue;
+    }
+
+    const displayImage = resolveVariantDisplayImage(product, variant);
+    const refreshedVariantDetails = {
+      size: variant.size,
+      color: variant.color,
+      hexCode: variant.hexCode || "",
+      sku: variant.sku || "",
+      stock: Number(variant.stock ?? 0),
+      image: displayImage,
+    };
+    const productSummary = {
+      _id: product._id,
+      name: product.name,
+      slug: product.slug,
+      images: product.images,
+      basePrice: product.basePrice,
+      categoryId: product.categoryId,
+      themeIds: product.themeIds,
+    };
+
+    const computedQty = item.isCustomized
+      ? (item.customConfigurations?.reduce(
+          (acc: number, c: any) => acc + (c.sizeDistribution?.reduce((s: number, d: any) => s + (d.quantity || 0), 0) || 0),
+          0
+        ) || item.quantity || 1)
+      : item.quantity;
+
+    if (!item.isCustomized && (variant.isAvailable === false || Number(variant.stock ?? 0) <= 0)) {
+      allItemsFreeDelivery = false;
+      itemsWithPrices.push({
+        _id: item._id,
+        productId: productSummary,
+        variantId: item.variantId,
+        isCustomized: item.isCustomized,
+        customConfigurations: item.customConfigurations,
+        variantDetails: refreshedVariantDetails,
+        quantity: computedQty,
+        isAvailable: false,
+        unavailableReason: "OUT_OF_STOCK",
+        unavailableMessage: "Out of stock",
+        unitPrice: 0,
+        lineTotal: 0,
+      });
+      continue;
+    }
+
+    if (!item.isCustomized && Number(variant.stock ?? 0) < computedQty) {
+      allItemsFreeDelivery = false;
+      itemsWithPrices.push({
+        _id: item._id,
+        productId: productSummary,
+        variantId: item.variantId,
+        isCustomized: item.isCustomized,
+        customConfigurations: item.customConfigurations,
+        variantDetails: refreshedVariantDetails,
+        quantity: computedQty,
+        isAvailable: false,
+        unavailableReason: "INSUFFICIENT_STOCK",
+        unavailableMessage: `Only ${Number(variant.stock ?? 0)} left in stock`,
+        unitPrice: 0,
+        lineTotal: 0,
+      });
       continue;
     }
 
@@ -51,58 +193,38 @@ const getCalculatedCart = async (userId: string) => {
 
       // Attach updated snapshot to cart
       cart.items[i].pricingSnapshot = snapshot;
-      
-      subtotal += snapshot.total; // The total per item group (includes bulk discounts)
-      
-      // Determine display image logic
-      let displayImage: string | undefined = undefined;
-      const variant = product.variants.find((v: any) => v._id.toString() === item.variantId.toString());
-      if (variant && variant.images && variant.images.length > 0) {
-        displayImage = variant.images[0];
-      } else if (variant && variant.color) {
-        const sameColor = product.variants.find((v: any) => v.color === variant.color && v.images?.length > 0);
-        if (sameColor) displayImage = sameColor.images[0];
-        else displayImage = product.images[0];
-      } else {
-        displayImage = product.images[0];
-      }
 
-      const computedQty = item.isCustomized
-        ? (item.customConfigurations?.reduce(
-            (acc: number, c: any) => acc + (c.sizeDistribution?.reduce((s: number, d: any) => s + (d.quantity || 0), 0) || 0),
-            0
-          ) || item.quantity || 1)
-        : item.quantity;
+      subtotal += snapshot.total; // The total per item group (includes bulk discounts)
 
       itemsWithPrices.push({
         _id: item._id,
-        productId: {
-          _id: product._id,
-          name: product.name,
-          slug: product.slug,
-          images: product.images,
-          basePrice: product.basePrice,
-          categoryId: product.categoryId,
-          themeIds: product.themeIds,
-        },
+        productId: productSummary,
         variantId: item.variantId,
         isCustomized: item.isCustomized,
         customConfigurations: item.customConfigurations,
-        variantDetails: {
-          size: variant?.size,
-          color: variant?.color,
-          stock: variant?.stock,
-          image: displayImage,
-        },
+        variantDetails: refreshedVariantDetails,
         quantity: computedQty,
         unitPrice: snapshot.subtotal / (computedQty || 1), // Approximate unit for display
         lineTotal: snapshot.total,
         isAvailable: true,
       });
     } catch (err) {
-      // If validation fails, mark as unavailable
+      // If validation fails, mark as unavailable with refreshed metadata
       allItemsFreeDelivery = false;
-      itemsWithPrices.push({ ...item.toObject(), isAvailable: false, unitPrice: 0, lineTotal: 0 });
+      itemsWithPrices.push({
+        _id: item._id,
+        productId: productSummary,
+        variantId: item.variantId,
+        isCustomized: item.isCustomized,
+        customConfigurations: item.customConfigurations,
+        variantDetails: refreshedVariantDetails,
+        quantity: computedQty,
+        isAvailable: false,
+        unavailableReason: "OUT_OF_STOCK",
+        unavailableMessage: "Out of stock",
+        unitPrice: 0,
+        lineTotal: 0,
+      });
     }
   }
 
@@ -124,9 +246,11 @@ const getCalculatedCart = async (userId: string) => {
   }
 
   const storeSettings = await getStoreSettings();
-  const shipping = calculateShipping(subtotal, discount, storeSettings, {
-    allItemsFreeDelivery: availableItemCount > 0 && allItemsFreeDelivery,
-  });
+  const shipping = availableItemCount > 0
+    ? calculateShipping(subtotal, discount, storeSettings, {
+        allItemsFreeDelivery,
+      })
+    : 0;
   const total = Math.max(0, subtotal - discount + shipping);
 
   return {

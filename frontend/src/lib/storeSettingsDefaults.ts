@@ -13,6 +13,18 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 };
 
 /**
+ * Canonical delivery promise & studio location copy shared across PDP, Checkout,
+ * Navbar, Footer, Support, Terms, Shipping Policy, and SEO schemas.
+ * Conservative estimate used across all customer-facing surfaces.
+ */
+export const STORE_DISPATCH_PROMISE = "Dispatched within 24–48 business hours";
+export const STORE_DELIVERY_ESTIMATE =
+  "3–5 business days (metro) and 4–7 business days (non-metro) across India";
+export const STORE_STUDIO_LOCATION = "Raebareli, Uttar Pradesh, India";
+export const STORE_STUDIO_LOCATION_CITY_STATE = "Raebareli, Uttar Pradesh";
+export const STORE_STUDIO_LOCATION_SHORT = "RAEBARELI, UP, INDIA";
+
+/**
  * Formats the free-shipping threshold consistently with backend eligibility
  * (`eligibleSubtotal >= freeShippingThreshold`, and `threshold <= 0` means all orders ship free).
  */

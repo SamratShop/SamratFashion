@@ -9,6 +9,11 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { getOrderStatusBadges, isExpiredUnpaidOrder } from "@/lib/orderStatus";
 import { loadFormDraft, saveFormDraft, clearFormDraft } from "@/lib/formDraft";
 import {
+  STORE_DELIVERY_ESTIMATE,
+  STORE_DISPATCH_PROMISE,
+  STORE_STUDIO_LOCATION,
+} from "@/lib/storeSettingsDefaults";
+import {
   Search,
   Plus,
   Package,
@@ -228,7 +233,7 @@ export default function CustomerSupportClient() {
     {
       category: "DELIVERY",
       q: "How do I track my order delivery?",
-      a: "All orders are dispatched within 24–48 hours via our trusted express courier partners. You can view real-time tracking milestones in your 'Orders' section or through the tracking link sent via email.",
+      a: `${STORE_DISPATCH_PROMISE} via our trusted express courier partners (estimated delivery: ${STORE_DELIVERY_ESTIMATE}). You can view real-time tracking milestones in your 'Orders' section or through the tracking link sent via email.`,
     },
     {
       category: "RETURN",
@@ -335,7 +340,7 @@ export default function CustomerSupportClient() {
           <div className="min-w-0">
             <p className="font-sans text-xs uppercase tracking-wider text-on-surface-variant font-bold">Support Hours</p>
             <p className="text-xs sm:text-sm font-bold text-on-surface mt-0.5">Mon–Sat, 10 AM – 7 PM IST</p>
-            <p className="text-[11px] text-on-surface-variant mt-0.5">Virasat Club &bull; Raebareli, Lucknow, IN</p>
+            <p className="text-[11px] text-on-surface-variant mt-0.5">{`Virasat Club • ${STORE_STUDIO_LOCATION}`}</p>
           </div>
         </div>
       </div>

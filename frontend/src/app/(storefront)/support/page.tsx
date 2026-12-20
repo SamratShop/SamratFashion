@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import CustomerSupportClient from "@/components/support/CustomerSupportClient";
 import { getBreadcrumbJsonLd, getFaqPageJsonLd } from "@/lib/seo";
 import { JsonLd } from "@/components/seo/JsonLd";
+import {
+  STORE_DELIVERY_ESTIMATE,
+  STORE_DISPATCH_PROMISE,
+  STORE_STUDIO_LOCATION_CITY_STATE,
+} from "@/lib/storeSettingsDefaults";
 
 export const revalidate = 60;
 
@@ -24,7 +29,7 @@ export const metadata: Metadata = {
 const SUPPORT_FAQS = [
   {
     q: "How do I track my order delivery?",
-    a: "All orders are dispatched within 24–48 hours via our trusted express courier partners. You can view real-time tracking milestones in your 'Orders' section or through the tracking link sent via email.",
+    a: `${STORE_DISPATCH_PROMISE} via our trusted express courier partners (estimated delivery: ${STORE_DELIVERY_ESTIMATE}). You can view real-time tracking milestones in your 'Orders' section or through the tracking link sent via email.`,
   },
   {
     q: "What is the return policy?",
@@ -68,7 +73,7 @@ export default function CustomerSupportPage() {
           About Virasat Club
         </h2>
         <p className="text-sm text-on-surface-variant leading-relaxed max-w-[65ch]">
-          Virasat Club crafts tailored Indian menswear, classic Nehru jackets, and festive cotis designed for weddings, celebrations, and everyday elegance. Every garment is tailored in breathable woven fabrics and dispatched Pan-India from our Rae Bareli, Uttar Pradesh studio.
+          Virasat Club crafts tailored Indian menswear, classic Nehru jackets, and festive cotis designed for weddings, celebrations, and everyday elegance. Every garment is tailored in breathable woven fabrics and dispatched Pan-India from our ${STORE_STUDIO_LOCATION_CITY_STATE} studio.
         </p>
       </section>
     </main>
