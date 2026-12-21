@@ -75,10 +75,12 @@ export const getCustomers = async (req: AuthRequest, res: Response) => {
 
     if (status) query.status = status;
 
-    // Default to CUSTOMER + any user (e.g. ADMIN/SUPER_ADMIN) who has placed at least one order,
-    // so customer totals reconcile with dashboard Paid Sales & Paid Orders.
+    // Restrict role filter to customer scope unless caller is SUPER_ADMIN
     let baseScopeQuery: Record<string, unknown>;
     if (role) {
+      if (role !== UserRole.CUSTOMER && req.user?.role !== UserRole.SUPER_ADMIN) {
+        throw new AppError('You do not have permission to enumerate privileged accounts', 403, 'FORBIDDEN');
+      }
       baseScopeQuery = { role };
     } else {
       const buyerIds = await Order.distinct('userId');
@@ -308,6 +310,10 @@ export const getCustomerById = async (req: AuthRequest, res: Response) => {
     const customer = await User.findById(id).select('-passwordHash').lean();
     if (!customer) {
       throw new AppError('Customer not found', 404);
+    }
+
+    if (customer.role !== UserRole.CUSTOMER && req.user?.role !== UserRole.SUPER_ADMIN) {
+      throw new AppError('You do not have permission to view privileged account details', 403, 'FORBIDDEN');
     }
 
     const addresses = await Address.find({ userId: id }).lean();

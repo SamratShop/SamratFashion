@@ -1022,6 +1022,7 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
       }
       const hasRealEmail = Boolean(user.email && !user.email.toLowerCase().endsWith(".local"));
       if (!hasRealEmail) {
+        assertRecentAuth(req, "Please re-authenticate before adding an email address to your account.");
         const existingEmail = await User.findOne({
           email: cleanEmail,
           _id: { $ne: userId },
@@ -1029,7 +1030,8 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
         if (existingEmail) {
           return next(new AppError("This email address is already linked to another account", 409, "EMAIL_ALREADY_EXISTS"));
         }
-        user.email = cleanEmail;
+        // Keep pendingEmail unverified and do NOT make it login-capable (user.email) until verified
+        user.pendingEmail = cleanEmail;
         user.emailVerified = false;
 
         const otp = crypto.randomInt(100000, 1000000).toString();
@@ -1341,6 +1343,21 @@ export const verifyEmail = async (req: Request, res: Response, next: NextFunctio
     if (!user) {
       return next(new AppError("User account not found", 404, "USER_NOT_FOUND"));
     }
+    if (user.status !== UserStatus.ACTIVE) {
+      return next(new AppError("Your account is not active. Please contact support.", 403, "ACCOUNT_INACTIVE"));
+    }
+
+    const tokenEmail = (tokenDoc.email || "").trim().toLowerCase();
+    const expectedEmail = (user.pendingEmail || user.email || "").trim().toLowerCase();
+    if (!tokenEmail || !expectedEmail || tokenEmail !== expectedEmail) {
+      return next(
+        new AppError(
+          "Verification token does not match the pending email address on this account.",
+          400,
+          "INVALID_VERIFICATION_CODE"
+        )
+      );
+    }
 
     // N-L2: Atomic consumption to prevent race condition on usedAt
     const consumedToken = await EmailVerificationToken.findOneAndUpdate(
@@ -1357,6 +1374,17 @@ export const verifyEmail = async (req: Request, res: Response, next: NextFunctio
       );
     }
 
+    if (user.pendingEmail) {
+      const existingOther = await User.findOne({
+        email: tokenEmail,
+        _id: { $ne: user._id },
+      }).lean();
+      if (existingOther) {
+        return next(new AppError("This email address is already linked to another account", 409, "EMAIL_ALREADY_EXISTS"));
+      }
+      user.email = tokenEmail;
+      user.pendingEmail = undefined;
+    }
     user.emailVerified = true;
     await user.save();
 

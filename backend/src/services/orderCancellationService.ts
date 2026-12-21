@@ -1249,13 +1249,21 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
     }
     let calculatedRefundAmount = cancellationPlans.reduce((sum, p) => sum + p.refundAmount, 0);
 
-    // If fully cancelled, refund whatever remains of the paid order (including shipping)
+    // If fully cancelled, refund whatever remains of the paid order (including shipping).
+    // Only settled or in-flight (non-FAILED, non-CANCELLED) refunds reduce the remaining balance.
+    const settledOrInFlightRefunds = await Refund.find({
+      orderId: order._id,
+      status: { $in: ['PROCESSED', 'PENDING', 'PROCESSING', 'UNKNOWN'] },
+    })
+      .select('amount')
+      .lean();
+    const pastRefundsPaise = settledOrInFlightRefunds.reduce(
+      (sum, r) => sum + Math.round((r.amount || 0) * 100),
+      0
+    );
+
     if (fullyCancelled && order.paymentStatus === 'PAID') {
       const payment = await Payment.findOne({ orderId: order._id });
-      const pastRefundsPaise = (order.cancellationOperations || []).reduce(
-        (sum, op) => sum + Math.round((op.refundAmount || 0) * 100),
-        0
-      );
       const initialTotalPaise = Math.round(initialTotal * 100);
       const remainingOrderBalancePaise = Math.max(0, initialTotalPaise - pastRefundsPaise);
       const remainingOrderBalance = remainingOrderBalancePaise / 100;
@@ -1287,10 +1295,6 @@ export async function cancelOrderItemsWithRefund(input: CancelOrderItemsInput): 
         remainingSubtotalPaise += activeQty * unitPaise;
       }
 
-      const pastRefundsPaise = (order.cancellationOperations || []).reduce(
-        (sum, op) => sum + Math.round((op.refundAmount || 0) * 100),
-        0
-      );
       const totalRefundedSoFarPaise = pastRefundsPaise + Math.round(calculatedRefundAmount * 100);
       const initialTotalPaise = Math.round(initialTotal * 100);
 

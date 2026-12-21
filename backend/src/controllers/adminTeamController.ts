@@ -17,15 +17,40 @@ interface AuthRequest extends Request {
   };
 }
 
+let superAdminMutationQueue: Promise<void> = Promise.resolve();
+
 /**
- * Helper to ensure the last SUPER_ADMIN cannot be demoted or locked out.
+ * Serializes SUPER_ADMIN role/status mutations so concurrent demotions/suspensions
+ * cannot race past the last-ACTIVE-SUPER_ADMIN check.
+ */
+async function withSuperAdminMutationLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void;
+  const nextGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const prevGate = superAdminMutationQueue;
+  superAdminMutationQueue = nextGate;
+  await prevGate;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Helper to ensure the last ACTIVE SUPER_ADMIN cannot be demoted, removed, or suspended.
  */
 async function ensureNotLastSuperAdmin(targetUserId: string): Promise<void> {
-  const superAdminCount = await User.countDocuments({ role: UserRole.SUPER_ADMIN });
-  if (superAdminCount <= 1) {
-    const target = await User.findById(targetUserId);
+  const otherActiveSuperAdmins = await User.countDocuments({
+    role: UserRole.SUPER_ADMIN,
+    status: UserStatus.ACTIVE,
+    _id: { $ne: new mongoose.Types.ObjectId(targetUserId) },
+  });
+  if (otherActiveSuperAdmins < 1) {
+    const target = await User.findById(targetUserId).select('role').lean();
     if (target && target.role === UserRole.SUPER_ADMIN) {
-      throw new AppError("Cannot demote or remove the last SUPER_ADMIN of the store.", 400, "LAST_SUPER_ADMIN");
+      throw new AppError("Cannot demote, remove, or suspend the last active SUPER_ADMIN of the store.", 400, "LAST_SUPER_ADMIN");
     }
   }
 }
@@ -107,26 +132,33 @@ export const assignStaffRole = async (req: AuthRequest, res: Response, next: Nex
       );
     }
 
-    // Safety: if target is SUPER_ADMIN and someone tries to change their role
-    if (targetUser.role === UserRole.SUPER_ADMIN) {
-      if (req.user?.id === targetUser._id.toString()) {
-        throw new AppError("The store owner cannot alter or demote their own SUPER_ADMIN role.", 403, "CANNOT_DEMOTE_SELF");
-      }
-      await ensureNotLastSuperAdmin(userId);
-    }
-
     const role = await Role.findById(roleId);
     if (!role) {
       throw new AppError("Custom role not found", 404, "ROLE_NOT_FOUND");
     }
 
-    const previousRole = targetUser.role;
-    const previousCustomRoleId = targetUser.customRoleId;
+    const { previousRole, previousCustomRoleId } = await withSuperAdminMutationLock(async () => {
+      const freshTarget = await User.findById(userId);
+      if (!freshTarget) {
+        throw new AppError("User not found", 404, "NOT_FOUND");
+      }
+      if (freshTarget.role === UserRole.SUPER_ADMIN) {
+        if (req.user?.id === freshTarget._id.toString()) {
+          throw new AppError("The store owner cannot alter or demote their own SUPER_ADMIN role.", 403, "CANNOT_DEMOTE_SELF");
+        }
+        await ensureNotLastSuperAdmin(userId);
+      }
 
-    targetUser.customRoleId = role._id as mongoose.Types.ObjectId;
-    targetUser.role = UserRole.ADMIN;
-    targetUser.tokenVersion = (targetUser.tokenVersion || 0) + 1;
-    await targetUser.save();
+      const prevRole = freshTarget.role;
+      const prevCustomRoleId = freshTarget.customRoleId;
+
+      freshTarget.customRoleId = role._id as mongoose.Types.ObjectId;
+      freshTarget.role = UserRole.ADMIN;
+      freshTarget.tokenVersion = (freshTarget.tokenVersion || 0) + 1;
+      await freshTarget.save();
+
+      return { previousRole: prevRole, previousCustomRoleId: prevCustomRoleId };
+    });
 
     await AuditLog.create({
       actorId: new mongoose.Types.ObjectId(req.user!.id),
@@ -177,17 +209,26 @@ export const removeStaffRole = async (req: AuthRequest, res: Response, next: Nex
     if (req.user?.id === targetUser._id.toString()) {
       throw new AppError("You cannot remove your own admin access.", 403, "CANNOT_DEMOTE_SELF");
     }
-    if (targetUser.role === UserRole.SUPER_ADMIN) {
-      await ensureNotLastSuperAdmin(userId);
-    }
 
-    const previousRole = targetUser.role;
-    const previousCustomRoleId = targetUser.customRoleId;
+    const { previousRole, previousCustomRoleId } = await withSuperAdminMutationLock(async () => {
+      const freshTarget = await User.findById(userId);
+      if (!freshTarget) {
+        throw new AppError("User not found", 404, "NOT_FOUND");
+      }
+      if (freshTarget.role === UserRole.SUPER_ADMIN) {
+        await ensureNotLastSuperAdmin(userId);
+      }
 
-    targetUser.customRoleId = null;
-    targetUser.role = UserRole.CUSTOMER;
-    targetUser.tokenVersion = (targetUser.tokenVersion || 0) + 1;
-    await targetUser.save();
+      const prevRole = freshTarget.role;
+      const prevCustomRoleId = freshTarget.customRoleId;
+
+      freshTarget.customRoleId = null;
+      freshTarget.role = UserRole.CUSTOMER;
+      freshTarget.tokenVersion = (freshTarget.tokenVersion || 0) + 1;
+      await freshTarget.save();
+
+      return { previousRole: prevRole, previousCustomRoleId: prevCustomRoleId };
+    });
 
     // Revoke all active sessions immediately
     await Session.updateMany(
@@ -237,23 +278,30 @@ export const updateStaffStatus = async (req: AuthRequest, res: Response, next: N
       throw new AppError("User not found", 404, "NOT_FOUND");
     }
 
-    // Safety: Cannot suspend self or last SUPER_ADMIN
+    // Safety: Cannot suspend self or last active SUPER_ADMIN
     if (req.user?.id === targetUser._id.toString()) {
       throw new AppError("You cannot suspend your own account.", 403, "CANNOT_SUSPEND_SELF");
     }
-    if (targetUser.role === UserRole.SUPER_ADMIN) {
-      await ensureNotLastSuperAdmin(userId);
-    }
 
-    targetUser.status = status;
-    if (status === UserStatus.SUSPENDED) {
-      targetUser.tokenVersion = (targetUser.tokenVersion || 0) + 1;
-      await Session.updateMany(
-        { userId: targetUser._id, revokedAt: { $exists: false } },
-        { $set: { revokedAt: new Date() } }
-      );
-    }
-    await targetUser.save();
+    await withSuperAdminMutationLock(async () => {
+      const freshTarget = await User.findById(userId);
+      if (!freshTarget) {
+        throw new AppError("User not found", 404, "NOT_FOUND");
+      }
+      if (freshTarget.role === UserRole.SUPER_ADMIN && status !== UserStatus.ACTIVE) {
+        await ensureNotLastSuperAdmin(userId);
+      }
+
+      freshTarget.status = status;
+      if (status === UserStatus.SUSPENDED) {
+        freshTarget.tokenVersion = (freshTarget.tokenVersion || 0) + 1;
+        await Session.updateMany(
+          { userId: freshTarget._id, revokedAt: { $exists: false } },
+          { $set: { revokedAt: new Date() } }
+        );
+      }
+      await freshTarget.save();
+    });
 
     await AuditLog.create({
       actorId: new mongoose.Types.ObjectId(req.user!.id),
