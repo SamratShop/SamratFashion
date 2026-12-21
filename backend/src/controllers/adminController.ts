@@ -22,7 +22,11 @@ import { InventoryAllocationService } from '../services/inventory/inventoryAlloc
 import { calculateShipping, getStoreSettings } from '../services/storeSettingsService';
 import { generateTrackingToken } from './orderController';
 import { Coupon } from '../models/Coupon';
-import { reserveCouponForOrder } from '../services/coupon/couponReservationService';
+import {
+  reserveCouponForOrder,
+  releaseCouponReservation,
+  confirmCouponReservation,
+} from '../services/coupon/couponReservationService';
 import { PricingService } from '../services/pricingService';
 import crypto from 'crypto';
 import { AppError } from '../utils/AppError';
@@ -3038,6 +3042,29 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
     });
     const customerGstinInput =
       typeof req.body?.customerGstin === 'string' ? req.body.customerGstin.trim() : undefined;
+    const rawBillingAddress =
+      req.body?.billingAddress && typeof req.body.billingAddress === 'object'
+        ? req.body.billingAddress
+        : req.body?.billingSameAsShipping === true
+          ? shippingAddress
+          : undefined;
+    const resolvedBillingAddress = rawBillingAddress
+      ? {
+          fullName: String(rawBillingAddress.fullName || shippingAddress.fullName || '').trim(),
+          phone:
+            String(rawBillingAddress.phone || shippingAddress.phone || cleanPhone)
+              .replace(/\D/g, '')
+              .slice(-10) || cleanPhone,
+          addressLine1: String(rawBillingAddress.addressLine1 || shippingAddress.addressLine1 || '').trim(),
+          addressLine2: rawBillingAddress.addressLine2?.trim() || undefined,
+          city: String(rawBillingAddress.city || shippingAddress.city || '').trim(),
+          state: String(rawBillingAddress.state || '').trim(),
+          postalCode: String(rawBillingAddress.postalCode || shippingAddress.postalCode || '').trim(),
+          country: 'India',
+          addressType: (rawBillingAddress.addressType as 'HOME' | 'WORK' | 'OTHER') || 'HOME',
+        }
+      : undefined;
+
     const gstResult = await calculateOrderGst(
       {
         items: gstLineInputs,
@@ -3052,6 +3079,7 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
           postalCode: String(shippingAddress.postalCode).trim(),
           country: 'India',
         },
+        ...(resolvedBillingAddress ? { billingAddress: resolvedBillingAddress } : {}),
         customerGstin: customerGstinInput,
       },
       storeSettings.gstConfig
@@ -3092,6 +3120,22 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
 
     await InventoryAllocationService.reserveInventoryForOrder(orderId, allocations);
 
+    let couponReserved = false;
+    if (couponDetails && discount > 0) {
+      try {
+        await reserveCouponForOrder({
+          couponId: couponDetails.id,
+          userId: targetUser._id,
+          orderId,
+          discountAmount: discount,
+        });
+        couponReserved = true;
+      } catch (couponErr) {
+        await InventoryAllocationService.releaseInventoryReservation(orderId, 'ASSISTED_ORDER_COUPON_FAILED').catch(() => {});
+        throw couponErr;
+      }
+    }
+
     const actorDoc = await User.findById(req.user!.id).select('name email').lean();
     const actorName = actorDoc?.name || 'Admin Staff';
     const actorEmail = actorDoc?.email || undefined;
@@ -3104,105 +3148,110 @@ export const adminCreateOrderOnBehalf = async (req: AuthRequest, res: Response) 
       createdAt: new Date(),
     };
 
-    const createdOrder = await new Order({
-      _id: orderId,
-      trackingTokenHash: tokenHash,
-      trackingTokenCreatedAt: new Date(),
-      trackingTokenExpiresAt: trackingExpiresAt,
-      orderNumber,
-      userId: targetUser._id,
-      items: orderItems,
-      shippingAddress: {
-        fullName: shippingAddress.fullName.trim(),
-        phone: addrPhone,
-        addressLine1: shippingAddress.addressLine1.trim(),
-        addressLine2: shippingAddress.addressLine2?.trim() || undefined,
-        city: shippingAddress.city.trim(),
-        state: shippingAddress.state.trim(),
-        postalCode: String(shippingAddress.postalCode).trim(),
-        country: 'India',
-      },
-      subtotal,
-      discount,
-      shipping,
-      tax: gstResult.totals.customerTaxShown,
-      total,
-      customerGstin: gstResult.customerGstin,
-      gstSummarySnapshot: {
-        registrationMode: gstResult.registrationMode,
-        documentType: gstResult.documentType,
-        financialYear: gstResult.financialYear,
-        isB2B: gstResult.isB2B,
-        customerGstin: gstResult.customerGstin,
-        supplierState: gstResult.supplierState,
-        supplierStateCode: gstResult.supplierStateCode,
-        placeOfSupply: gstResult.placeOfSupply,
-        placeOfSupplyStateCode: gstResult.placeOfSupplyStateCode,
-        isInterState: gstResult.isInterState,
-        isUtgst: gstResult.isUtgst,
-        mandatoryDeclaration: gstResult.mandatoryDeclaration,
-        taxableValue: gstResult.totals.taxableValue,
-        cgst: gstResult.totals.cgst,
-        sgst: gstResult.totals.sgst,
-        utgst: gstResult.totals.utgst,
-        igst: gstResult.totals.igst,
-        cess: gstResult.totals.cess,
-        totalGst: gstResult.totals.totalGst,
-        shippingTaxable: gstResult.totals.shippingTaxable,
-        shippingGst: gstResult.totals.shippingGst,
-        compositionLiabilityWorking: gstResult.totals.compositionLiabilityWorking,
-        configVersion: gstResult.supplierSnapshot.configVersion,
-        supplierSnapshot: gstResult.supplierSnapshot,
-        taxDeterminationAt: new Date(),
-        exceptions: gstResult.exceptions,
-      },
-      initialSubtotal: subtotal,
-      initialDiscount: discount,
-      initialShipping: shipping,
-      initialTotal: total,
-      freeShippingThresholdSnapshot: storeSettings.freeShippingThreshold,
-      shippingFeeSnapshot: storeSettings.standardShippingFee,
-      qualifiedForFreeShipping: shipping === 0,
-      freeShippingReason: shipping === 0 ? (allItemsFreeDelivery ? 'ALL_ITEMS_FREE' : 'THRESHOLD') : 'NONE',
-      currency: 'INR',
-      status: isPrepaidOffline ? 'CONFIRMED' : 'PENDING',
-      paymentStatus: isPrepaidOffline ? 'PAID' : 'PENDING',
-      paymentMethod: isPrepaidOffline ? offlineMethod : 'RAZORPAY',
-      placedByStaff: {
-        id: new mongoose.Types.ObjectId(req.user!.id),
-        name: actorName,
-        ...(actorEmail ? { email: actorEmail } : {}),
-      },
-      idempotencyKey: `admin_${crypto.randomUUID()}`,
-      ...orderCouponFields,
-      staffNotes: [autoStaffNote],
-    }).save();
-
-    if (couponDetails && discount > 0) {
-      await reserveCouponForOrder({
-        couponId: couponDetails.id,
+    let createdOrder: any = null;
+    try {
+      createdOrder = await new Order({
+        _id: orderId,
+        trackingTokenHash: tokenHash,
+        trackingTokenCreatedAt: new Date(),
+        trackingTokenExpiresAt: trackingExpiresAt,
+        orderNumber,
         userId: targetUser._id,
-        orderId: createdOrder._id,
-        discountAmount: discount,
-      });
+        items: orderItems,
+        shippingAddress: {
+          fullName: shippingAddress.fullName.trim(),
+          phone: addrPhone,
+          addressLine1: shippingAddress.addressLine1.trim(),
+          addressLine2: shippingAddress.addressLine2?.trim() || undefined,
+          city: shippingAddress.city.trim(),
+          state: shippingAddress.state.trim(),
+          postalCode: String(shippingAddress.postalCode).trim(),
+          country: 'India',
+        },
+        ...(resolvedBillingAddress ? { billingAddress: resolvedBillingAddress } : {}),
+        subtotal,
+        discount,
+        shipping,
+        tax: gstResult.totals.customerTaxShown,
+        total,
+        customerGstin: gstResult.customerGstin,
+        gstSummarySnapshot: {
+          registrationMode: gstResult.registrationMode,
+          documentType: gstResult.documentType,
+          financialYear: gstResult.financialYear,
+          isB2B: gstResult.isB2B,
+          customerGstin: gstResult.customerGstin,
+          supplierState: gstResult.supplierState,
+          supplierStateCode: gstResult.supplierStateCode,
+          placeOfSupply: gstResult.placeOfSupply,
+          placeOfSupplyStateCode: gstResult.placeOfSupplyStateCode,
+          isInterState: gstResult.isInterState,
+          isUtgst: gstResult.isUtgst,
+          mandatoryDeclaration: gstResult.mandatoryDeclaration,
+          taxableValue: gstResult.totals.taxableValue,
+          cgst: gstResult.totals.cgst,
+          sgst: gstResult.totals.sgst,
+          utgst: gstResult.totals.utgst,
+          igst: gstResult.totals.igst,
+          cess: gstResult.totals.cess,
+          totalGst: gstResult.totals.totalGst,
+          shippingTaxable: gstResult.totals.shippingTaxable,
+          shippingGst: gstResult.totals.shippingGst,
+          compositionLiabilityWorking: gstResult.totals.compositionLiabilityWorking,
+          configVersion: gstResult.supplierSnapshot.configVersion,
+          supplierSnapshot: gstResult.supplierSnapshot,
+          taxDeterminationAt: new Date(),
+          exceptions: gstResult.exceptions,
+        },
+        initialSubtotal: subtotal,
+        initialDiscount: discount,
+        initialShipping: shipping,
+        initialTotal: total,
+        freeShippingThresholdSnapshot: storeSettings.freeShippingThreshold,
+        shippingFeeSnapshot: storeSettings.standardShippingFee,
+        qualifiedForFreeShipping: shipping === 0,
+        freeShippingReason: shipping === 0 ? (allItemsFreeDelivery ? 'ALL_ITEMS_FREE' : 'THRESHOLD') : 'NONE',
+        currency: 'INR',
+        status: isPrepaidOffline ? 'CONFIRMED' : 'PENDING',
+        paymentStatus: isPrepaidOffline ? 'PAID' : 'PENDING',
+        paymentMethod: isPrepaidOffline ? offlineMethod : 'RAZORPAY',
+        placedByStaff: {
+          id: new mongoose.Types.ObjectId(req.user!.id),
+          name: actorName,
+          ...(actorEmail ? { email: actorEmail } : {}),
+        },
+        idempotencyKey: `admin_${crypto.randomUUID()}`,
+        ...orderCouponFields,
+        staffNotes: [autoStaffNote],
+      }).save();
+
       if (isPrepaidOffline) {
-        const { confirmCouponReservation } = await import('../services/coupon/couponReservationService');
-        await confirmCouponReservation(createdOrder._id).catch(() => {});
+        await Payment.create({
+          orderId: createdOrder._id,
+          userId: targetUser._id,
+          amount: total,
+          currency: 'INR',
+          status: 'CAPTURED',
+          provider: offlineMethod,
+          isOffline: true,
+          manualPaymentMode: offlineMethod,
+          manualReferenceId: refId,
+        });
       }
+    } catch (persistErr) {
+      if (createdOrder?._id) {
+        await Payment.deleteMany({ orderId: createdOrder._id }).catch(() => {});
+        await Order.deleteOne({ _id: createdOrder._id }).catch(() => {});
+      }
+      if (couponReserved) {
+        await releaseCouponReservation(orderId, 'ASSISTED_ORDER_SAVE_FAILED').catch(() => {});
+      }
+      await InventoryAllocationService.releaseInventoryReservation(orderId, 'ASSISTED_ORDER_SAVE_FAILED').catch(() => {});
+      throw persistErr;
     }
 
-    if (isPrepaidOffline) {
-      await Payment.create({
-        orderId: createdOrder._id,
-        userId: targetUser._id,
-        amount: total,
-        currency: 'INR',
-        status: 'CAPTURED',
-        provider: offlineMethod,
-        isOffline: true,
-        manualPaymentMode: offlineMethod,
-        manualReferenceId: refId,
-      });
+    if (couponReserved && isPrepaidOffline) {
+      await confirmCouponReservation(createdOrder._id).catch(() => {});
     }
 
     await AuditLog.create({

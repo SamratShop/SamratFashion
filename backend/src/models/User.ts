@@ -15,6 +15,7 @@ export enum UserStatus {
 export interface IUser extends Document {
   name: string;
   email?: string;
+  pendingEmail?: string;
   phone?: string;
   passwordHash?: string;
   googleId?: string;
@@ -44,6 +45,7 @@ const userSchema = new Schema<IUser>(
   {
     name: { type: String, required: true, trim: true },
     email: { type: String, required: false, unique: true, sparse: true, lowercase: true, trim: true },
+    pendingEmail: { type: String, required: false, lowercase: true, trim: true },
     phone: { type: String, unique: true, sparse: true, trim: true },
     passwordHash: { type: String, required: false },
     googleId: { type: String, unique: true, sparse: true },
